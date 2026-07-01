@@ -1,5 +1,9 @@
 /*.md
 !/README.md
+# Governance files are public and tracked; LICENSING_STRATEGY.md stays internal.
+!/CONTRIBUTING.md
+!/CLA-individual.md
+!/CLA-corporate.md
 .claude/
 
 # Python
