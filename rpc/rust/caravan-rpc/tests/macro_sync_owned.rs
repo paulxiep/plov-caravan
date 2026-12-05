@@ -1,37 +1,70 @@
-//! Verify the Session-3 proc-macro emits a working sync HttpClient +
-//! router for a trait whose args and returns are all owned. The trait
-//! shape here mirrors what code-rag's Embedder would look like *if* it
-//! used owned types; the real `&str` / `&[&str]` borrowed-arg support
-//! lands in Session 4.
+//! Verify owned sync `#[wagon]` traits on Wire 2, including safe integer bounds,
+//! closed structs with `#[serde(skip)]` and `#[serde(rename = ...)]`, optional
+//! `#[default = ...]` parameters, and acronym-aware router builder naming.
 
 #![cfg(all(feature = "client", feature = "server"))]
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use thiserror::Error;
 
-use caravan_rpc::wagon;
+use caravan_rpc::codec::{
+    HEADER_INTERFACE, HEADER_WIRE_VERSION, MAX_SAFE_INT, MIN_SAFE_INT, PATH_PREFIX, WIRE_VERSION,
+};
+use caravan_rpc::{Bytes, RpcContractError, RpcError, RpcRemoteError, wagon};
 
-// User error type — must be Serialize+Deserialize so the macro-generated
-// adapter can carry Result<T, E> across the wire.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Error)]
 pub enum DemoError {
+    #[error("input was empty")]
     Empty,
+    #[error("input too long: {0}")]
     TooLong(usize),
+    #[error(transparent)]
+    Rpc(#[from] RpcError),
 }
 
-// Synthetic sync trait with fully-owned types. Matches the Session-3
-// macro support window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Record {
+    pub count: i64,
+    #[serde(rename = "short_label")]
+    pub label: String,
+    pub payload: Bytes,
+    #[serde(skip)]
+    pub server_only: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum ModeWithOther {
+    Known,
+    #[serde(other)]
+    Other,
+}
+
 #[wagon]
 pub trait DemoEmbedder: Send + Sync {
     fn embed(&self, text: String) -> Result<Vec<f32>, DemoError>;
-    fn batch(&self, texts: Vec<String>) -> Result<Vec<Vec<f32>>, DemoError>;
-    fn dimension(&self) -> usize;
+    fn echo_record(
+        &self,
+        rec: Record,
+        #[default = 7] factor: i64,
+    ) -> Result<(Record, i64), DemoError>;
+    fn echo_nested_bytes(
+        &self,
+        chunks: Vec<Vec<u8>>,
+        named: BTreeMap<String, Vec<u8>>,
+    ) -> Result<(Vec<Vec<u8>>, BTreeMap<String, Vec<u8>>), DemoError>;
+    fn check_mode(&self, mode: ModeWithOther) -> Result<ModeWithOther, DemoError>;
+    fn dimension(&self) -> Result<usize, DemoError>;
 }
 
-// Test impl: byte-floats, padded to dim 4.
-struct DemoImpl;
+struct DemoImpl {
+    mode_invoked: Arc<AtomicBool>,
+}
 
 impl DemoEmbedder for DemoImpl {
     fn embed(&self, text: String) -> Result<Vec<f32>, DemoError> {
@@ -45,11 +78,40 @@ impl DemoEmbedder for DemoImpl {
         v.resize(4, 0.0);
         Ok(v)
     }
-    fn batch(&self, texts: Vec<String>) -> Result<Vec<Vec<f32>>, DemoError> {
-        texts.into_iter().map(|t| self.embed(t)).collect()
+
+    fn echo_record(&self, mut rec: Record, factor: i64) -> Result<(Record, i64), DemoError> {
+        rec.server_only = "must-not-leak".to_string();
+        Ok((rec, factor))
     }
-    fn dimension(&self) -> usize {
-        4
+
+    fn echo_nested_bytes(
+        &self,
+        chunks: Vec<Vec<u8>>,
+        named: BTreeMap<String, Vec<u8>>,
+    ) -> Result<(Vec<Vec<u8>>, BTreeMap<String, Vec<u8>>), DemoError> {
+        Ok((chunks, named))
+    }
+
+    fn check_mode(&self, mode: ModeWithOther) -> Result<ModeWithOther, DemoError> {
+        self.mode_invoked.store(true, Ordering::SeqCst);
+        Ok(mode)
+    }
+
+    fn dimension(&self) -> Result<usize, DemoError> {
+        Ok(4)
+    }
+}
+
+/// Acronym-aware naming check: `LLMExtraction` -> `build_llm_extraction_router`.
+#[wagon]
+pub trait LLMExtraction: Send + Sync {
+    fn extract(&self, text: String) -> Result<String, RpcError>;
+}
+
+struct StubLLM;
+impl LLMExtraction for StubLLM {
+    fn extract(&self, text: String) -> Result<String, RpcError> {
+        Ok(text)
     }
 }
 
@@ -62,77 +124,137 @@ async fn spawn_server(impl_arc: Arc<dyn DemoEmbedder>) -> u16 {
     tokio::spawn(async move {
         axum::serve(listener, router).await.expect("serve");
     });
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    tokio::time::sleep(Duration::from_millis(30)).await;
     port
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn macro_generated_embed_roundtrip() {
-    let server_impl: Arc<dyn DemoEmbedder> = Arc::new(DemoImpl);
+async fn owned_roundtrip_defaults_bounds_and_closed_structs() {
+    let mode_invoked = Arc::new(AtomicBool::new(false));
+    let server_impl: Arc<dyn DemoEmbedder> = Arc::new(DemoImpl {
+        mode_invoked: mode_invoked.clone(),
+    });
     let port = spawn_server(server_impl).await;
     let base_url = format!("http://127.0.0.1:{port}");
+    let client = DemoEmbedderHttpClient::new(&base_url);
 
-    let result = tokio::task::spawn_blocking(move || {
-        let client = DemoEmbedderHttpClient::new(base_url);
-        client.embed("hi".to_string())
-    })
-    .await
-    .expect("blocking task");
+    assert_eq!(client.embed("hi".into()), Ok(vec![104.0, 105.0, 0.0, 0.0]));
+    assert_eq!(client.dimension(), Ok(4));
 
-    // 'h'=104, 'i'=105, padded to dim 4.
-    assert_eq!(result, Ok(vec![104.0, 105.0, 0.0, 0.0]));
-}
+    // Plain Display error maps to Remote with short type name as code.
+    assert_eq!(
+        client.embed(String::new()),
+        Err(DemoError::Rpc(RpcError::Remote(RpcRemoteError::new(
+            "DemoError",
+            "input was empty"
+        ))))
+    );
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn macro_generated_batch_roundtrip() {
-    let server_impl: Arc<dyn DemoEmbedder> = Arc::new(DemoImpl);
-    let port = spawn_server(server_impl).await;
-    let base_url = format!("http://127.0.0.1:{port}");
+    // Closed struct round-trip: `#[serde(skip)]` stays off the wire,
+    // `#[serde(rename = "short_label")]` round-trips, and omitted `factor` takes default 7.
+    let rec = Record {
+        count: MAX_SAFE_INT,
+        label: "keep".into(),
+        payload: Bytes::from(&[0xff, 0x00][..]),
+        server_only: "client-only".into(),
+    };
+    let (echoed, factor) = client.echo_record_call(rec.clone()).send().unwrap();
+    assert_eq!(echoed.count, MAX_SAFE_INT);
+    assert_eq!(echoed.label, "keep");
+    assert_eq!(echoed.payload, Bytes::from(&[0xff, 0x00][..]));
+    assert_eq!(echoed.server_only, "");
+    assert_eq!(factor, 7);
 
-    let result = tokio::task::spawn_blocking(move || {
-        let client = DemoEmbedderHttpClient::new(base_url);
-        client.batch(vec!["a".to_string(), "bb".to_string()])
-    })
-    .await
-    .expect("blocking task");
+    // Out-of-range integer on client outbound fails with Contract bad-argument.
+    let bad_rec = Record {
+        count: MIN_SAFE_INT - 1,
+        label: "bad".into(),
+        payload: Bytes::default(),
+        server_only: String::new(),
+    };
+    assert!(matches!(
+        client.echo_record(bad_rec, 1),
+        Err(DemoError::Rpc(RpcError::Contract(RpcContractError {
+            status: 0,
+            ref code,
+            ..
+        }))) if code == "bad-argument"
+    ));
+
+    // Nested Vec<Vec<u8>> and BTreeMap<String, Vec<u8>> round-trip and encode
+    // as base64 strings on the wire (not JSON integer arrays).
+    let chunks = vec![vec![0xff, 0x00], vec![0x01, 0x02, 0x03]];
+    let mut named = BTreeMap::new();
+    named.insert("a".to_string(), vec![0xff, 0x00]);
+    named.insert("b".to_string(), vec![]);
+    let (got_chunks, got_named) = client
+        .echo_nested_bytes(chunks.clone(), named.clone())
+        .unwrap();
+    assert_eq!(got_chunks, chunks);
+    assert_eq!(got_named, named);
+
+    // Inspect raw wire JSON directly to verify base64 encoding (not integer arrays).
+    let raw_client = reqwest::Client::new();
+    let resp = raw_client
+        .post(format!("{base_url}{PATH_PREFIX}DemoEmbedder/echo_nested_bytes"))
+        .header(HEADER_WIRE_VERSION, WIRE_VERSION)
+        .header(HEADER_INTERFACE, "DemoEmbedder")
+        .header("Content-Type", "application/json")
+        .body(
+            json!({
+                "args": {
+                    "chunks": ["/wA=", "AQID"],
+                    "named": { "a": "/wA=", "b": "" }
+                }
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(
+        body,
+        json!({
+            "ok": true,
+            "result": [["/wA=", "AQID"], { "a": "/wA=", "b": "" }]
+        })
+    );
+
+    // Enum with `#[serde(other)]`: undeclared `"Unknown"` returns 400 bad-argument
+    // before the service method runs; declared `"Known"` succeeds.
+    let bad_mode_resp = raw_client
+        .post(format!("{base_url}{PATH_PREFIX}DemoEmbedder/check_mode"))
+        .header(HEADER_WIRE_VERSION, WIRE_VERSION)
+        .header(HEADER_INTERFACE, "DemoEmbedder")
+        .header("Content-Type", "application/json")
+        .body(json!({ "args": { "mode": "Unknown" } }).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_mode_resp.status(), 400);
+    let bad_mode_body: Value = bad_mode_resp.json().await.unwrap();
+    assert_eq!(bad_mode_body["error"]["code"], "bad-argument");
+    assert!(
+        !mode_invoked.load(Ordering::SeqCst),
+        "service method must not run for undeclared enum variant"
+    );
 
     assert_eq!(
-        result,
-        Ok(vec![vec![97.0, 0.0, 0.0, 0.0], vec![98.0, 98.0, 0.0, 0.0],])
+        client.check_mode(ModeWithOther::Known),
+        Ok(ModeWithOther::Known)
     );
-}
+    assert!(mode_invoked.load(Ordering::SeqCst));
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn macro_generated_dimension_no_args_roundtrip() {
-    let server_impl: Arc<dyn DemoEmbedder> = Arc::new(DemoImpl);
-    let port = spawn_server(server_impl).await;
-    let base_url = format!("http://127.0.0.1:{port}");
-
-    let result = tokio::task::spawn_blocking(move || {
-        let client = DemoEmbedderHttpClient::new(base_url);
-        client.dimension()
-    })
-    .await
-    .expect("blocking task");
-
-    assert_eq!(result, 4);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn macro_generated_user_error_passes_through_result_encoding() {
-    let server_impl: Arc<dyn DemoEmbedder> = Arc::new(DemoImpl);
-    let port = spawn_server(server_impl).await;
-    let base_url = format!("http://127.0.0.1:{port}");
-
-    // Empty string → Err(DemoError::Empty). The macro-generated client
-    // decodes the wire's Result<T,E> JSON via serde, so the Err arm comes
-    // back faithfully (no transport-level failure).
-    let result = tokio::task::spawn_blocking(move || {
-        let client = DemoEmbedderHttpClient::new(base_url);
-        client.embed("".to_string())
-    })
-    .await
-    .expect("blocking task");
-
-    assert_eq!(result, Err(DemoError::Empty));
+    // Acronym-aware router builder name compiles and serves.
+    let llm_router = build_llm_extraction_router(Arc::new(StubLLM));
+    let llm_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let llm_port = llm_listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        axum::serve(llm_listener, llm_router).await.unwrap();
+    });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let llm_client = LLMExtractionHttpClient::new(format!("http://127.0.0.1:{llm_port}"));
+    assert_eq!(llm_client.extract("ok".into()).unwrap(), "ok");
 }

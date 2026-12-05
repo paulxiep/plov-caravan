@@ -1,5 +1,7 @@
 # PoC inter-process RPC SDK (`caravan-rpc`)
 
+> **Note — Historical PoC document (Wire 1).** The HTTP/JSON wire framing in Section 2 below (`X-Caravan-Rpc-Version: 1`, positional `"args"` + `"kwargs"`, `{"_bytes": "..."}` wrappers, and untyped error strings) is superseded by **Wire 2**. **[`wire/wire-v2.md`](../wire/wire-v2.md) is the authoritative wire specification** (`build.caravanserai.rpc` version `2`), and [`conformance/vectors/wire-v2.json`](../conformance/vectors/wire-v2.json) is the authoritative conformance vector suite implemented by the Python (`rpc/python`) and Rust (`rpc/rust`) SDKs.
+
 > The load-bearing primitive of the caravan thesis. User code writes `client::<Interface>().method()` once. The same call site dispatches as in-process function call (when provider lives in the same process), HTTP POST (when in a different container in the same compose runtime), or Lambda Function URL invoke (when in a different Lambda function) — without source-code edits. The yaml decides which.
 >
 > The SDK is the one structural contract caravan asks of the user. Within it, code is whatever the user wrote.

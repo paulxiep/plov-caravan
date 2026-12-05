@@ -1,0 +1,13 @@
+error: #[wagon] parameter type cannot contain references or lifetimes
+ --> tests/trybuild/fail/unsupported_borrowed_arg.rs:5:30
+  |
+5 |     fn process(&self, items: Vec<&str>) -> Result<(), RpcError>;
+  |                              ^^^^^^^^^
+
+warning: unused import: `RpcError`
+ --> tests/trybuild/fail/unsupported_borrowed_arg.rs:1:19
+  |
+1 | use caravan_rpc::{RpcError, wagon};
+  |                   ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

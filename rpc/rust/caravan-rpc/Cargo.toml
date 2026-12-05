@@ -52,7 +52,7 @@ serde = { version = "1.0", features = ["derive"] }
 # preserve_order keeps JSON map field order matching insertion order, which
 # matches Python's `json.dumps` (insertion-ordered dicts). Cross-language
 # wire parity tested at M9.
-serde_json = { version = "1.0", features = ["preserve_order"] }
+serde_json = { version = "1.0", features = ["preserve_order", "raw_value"] }
 thiserror = "1.0"
 
 # Distributed-slice registration: the proc-macro emits `inventory::submit!`
@@ -97,6 +97,9 @@ url = { version = "2", optional = true }
 uuid = { version = "1", features = ["v4"], optional = true }
 # YAML parsing for the optional yaml_fallback dict on auto_register.
 serde_yaml = "0.9"
+http-body = "1"
+tower = { version = "0.5", features = ["util"] }
+trybuild = "1"
 
 [dev-dependencies]
 # Tests use both runtimes — codec / peers / dispatcher unit tests don't need
@@ -104,3 +107,6 @@ serde_yaml = "0.9"
 tokio = { version = "1.48", features = ["rt-multi-thread", "macros"] }
 tempfile = "3"
 serde_yaml = "0.9"
+http-body = "1"
+tower = { version = "0.5", features = ["util"] }
+trybuild = "1"

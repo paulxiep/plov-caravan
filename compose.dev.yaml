@@ -39,20 +39,43 @@ services:
         # 3. Verify conformance kit, Go reference peer, and independent external driver.
         go -C conformance vet ./...
         go -C conformance test -race -v ./...
+        go -C conformance build -o /tmp/conformance-runner ./runner
         go -C conformance build -o /tmp/independent-driver ./testdata/independent_driver
-        go -C conformance run ./runner --vectors vectors/wire-v2.json --self-test
-        go -C conformance run ./runner --vectors vectors/wire-v2.json --client-cmd /tmp/independent-driver
+        /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json --self-test
+        /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json --client-cmd /tmp/independent-driver
 
         # 4. Install Python SDK from checkout and run lint + unit/integration tests.
         pip install --no-deps --no-build-isolation ./rpc/python
         ruff check --target-version py312 --select E,F,W,B,UP --ignore E501 rpc/python conformance/drivers/python
         pytest -v rpc/python/tests
 
-        # 5. Run Wire 2 conformance runner against Python server, Python client, and Python->Python pair.
-        go -C conformance run ./runner --vectors vectors/wire-v2.json \
+        # 5. Run Wire 2 conformance runner against Python server and Python client.
+        /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json \
           --server-cmd "/opt/venv/bin/python /workspace/conformance/drivers/python/server.py" \
-          --client-cmd "/opt/venv/bin/python /workspace/conformance/drivers/python/client_driver.py" \
-          --pair "py:/opt/venv/bin/python /workspace/conformance/drivers/python/client_driver.py=py:/opt/venv/bin/python /workspace/conformance/drivers/python/server.py"
+          --client-cmd "/opt/venv/bin/python /workspace/conformance/drivers/python/client_driver.py"
 
-        # 6. Verify existing compiler tests remain green.
+        # 6. Verify Rust SDK across feature combinations and run workspace tests (including trybuild).
+        cargo check --manifest-path rpc/rust/Cargo.toml -p caravan-rpc --no-default-features
+        cargo check --manifest-path rpc/rust/Cargo.toml -p caravan-rpc --no-default-features --features client
+        cargo check --manifest-path rpc/rust/Cargo.toml -p caravan-rpc --no-default-features --features server
+        cargo check --manifest-path rpc/rust/Cargo.toml -p caravan-rpc --all-features
+        cargo test --manifest-path rpc/rust/Cargo.toml --workspace
+
+        # 7. Build Rust conformance driver and run Wire 2 conformance runner against Rust server and client.
+        cargo build --manifest-path conformance/drivers/rust/Cargo.toml --bins
+        /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json \
+          --server-cmd "/workspace/conformance/drivers/rust/target/debug/conformance-rust-server" \
+          --client-cmd "/workspace/conformance/drivers/rust/target/debug/conformance-rust-client"
+
+        # 8. Run each of the four SDK client-to-server pairings individually (including 2-hop trace forwarding).
+        /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json \
+          --pair "py:/opt/venv/bin/python /workspace/conformance/drivers/python/client_driver.py=py:/opt/venv/bin/python /workspace/conformance/drivers/python/server.py"
+        /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json \
+          --pair "py:/opt/venv/bin/python /workspace/conformance/drivers/python/client_driver.py=rs:/workspace/conformance/drivers/rust/target/debug/conformance-rust-server"
+        /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json \
+          --pair "rs:/workspace/conformance/drivers/rust/target/debug/conformance-rust-client=py:/opt/venv/bin/python /workspace/conformance/drivers/python/server.py"
+        /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json \
+          --pair "rs:/workspace/conformance/drivers/rust/target/debug/conformance-rust-client=rs:/workspace/conformance/drivers/rust/target/debug/conformance-rust-server"
+
+        # 9. Verify existing compiler tests remain green.
         go test ./internal/...

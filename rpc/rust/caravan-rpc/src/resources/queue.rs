@@ -21,6 +21,8 @@ pub enum QueueError {
     Sqs(String),
     #[error("invalid URL: {0}")]
     InvalidUrl(String),
+    #[error(transparent)]
+    Rpc(#[from] crate::RpcError),
 }
 
 impl From<serde_json::Error> for QueueError {

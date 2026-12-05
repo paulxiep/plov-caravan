@@ -26,6 +26,8 @@ pub enum BlobError {
     Io(String),
     #[error("S3 error: {0}")]
     S3(String),
+    #[error(transparent)]
+    Rpc(#[from] crate::RpcError),
 }
 
 impl From<std::io::Error> for BlobError {

@@ -1,0 +1,31 @@
+name: RPC Wire Conformance
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rpc-conformance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Wire 2 Conformance & SDK Matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run containerized conformance and SDK verification
+        run: docker compose -f compose.dev.yaml run --build --rm verify
+
+      - name: Clean up Compose verification resources
+        if: always()
+        run: docker compose -f compose.dev.yaml down -v --rmi local

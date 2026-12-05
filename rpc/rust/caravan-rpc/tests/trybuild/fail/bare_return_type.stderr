@@ -1,0 +1,5 @@
+error: #[wagon] methods must return Result<T, E> with explicit Ok and Err types where E: From<caravan_rpc::RpcError> + Display (or mark the trait #[wagon(local)])
+ --> tests/trybuild/fail/bare_return_type.rs:5:28
+  |
+5 |     fn dimension(&self) -> usize;
+  |                            ^^^^^

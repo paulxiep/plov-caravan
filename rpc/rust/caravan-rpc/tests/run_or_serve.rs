@@ -1,28 +1,21 @@
-//! Verify `run_or_serve` routes between user code and peer-serve mode
-//! based on `CARAVAN_RPC_ROLE`. The thread-local seam from
-//! `peers::__set_table_override_for_tests` doesn't apply here because
-//! `run_or_serve` reads the env var directly; we use a small helper
-//! that sets the env in a subprocess if needed.
-//!
-//! For these tests we instead use a process-internal helper that
-//! tweaks the env temporarily — same Mutex pattern as the registry
-//! integration tests would use, except `run_or_serve` doesn't have a
-//! thread-local seam yet. Edition 2024 makes `set_var` unsafe, so we
-//! use a different approach: split into two test functions, one with
-//! no env (default), and one that spawns a child with env set.
+//! Verify `run_or_serve` routes between user code and peer-serve mode based on
+//! `CARAVAN_RPC_ROLE`, and verify `HttpServerFactory` inventory wiring.
 
 #![cfg(all(feature = "client", feature = "server"))]
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
-use caravan_rpc::wagon;
+use caravan_rpc::{RpcError, wagon};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Error)]
 pub enum RoSError {
+    #[error("input text was empty")]
     Empty,
+    #[error(transparent)]
+    Rpc(#[from] RpcError),
 }
 
 #[wagon]
@@ -43,8 +36,6 @@ impl RoSEmbedder for StubEmbedder {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn run_or_serve_with_no_role_runs_user_main() {
-    // CARAVAN_RPC_ROLE is not set in this process. run_or_serve should
-    // immediately call user_main and return its result.
     caravan_rpc::provide::<dyn RoSEmbedder>(Arc::new(StubEmbedder));
 
     let outcome = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -65,8 +56,6 @@ async fn run_or_serve_with_no_role_runs_user_main() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn server_factory_inventory_has_entry_for_wagon_trait() {
-    // The macro-emitted inventory::submit! should have placed an
-    // HttpServerFactory for RoSEmbedder. Verify by iterating.
     let found = caravan_rpc::__macro_support::inventory::iter::<caravan_rpc::HttpServerFactory>
         .into_iter()
         .any(|f| f.interface_name == "RoSEmbedder");
@@ -75,9 +64,6 @@ async fn server_factory_inventory_has_entry_for_wagon_trait() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn server_factory_build_router_resolves_registered_impl() {
-    // Register impl, then drive the factory's build_router_from_registry
-    // closure directly to confirm it can build an axum Router from the
-    // inproc registry.
     caravan_rpc::provide::<dyn RoSEmbedder>(Arc::new(StubEmbedder));
 
     let factory = caravan_rpc::__macro_support::inventory::iter::<caravan_rpc::HttpServerFactory>
@@ -87,13 +73,7 @@ async fn server_factory_build_router_resolves_registered_impl() {
 
     let _router =
         (factory.build_router_from_registry)().expect("router built from registered impl");
-    // We don't bind here; the existing macro_sync_owned + macro_async
-    // tests already cover full HTTP roundtrips. This test pins the
-    // factory's wiring.
 
-    // Quick consistency check: the factory exists for traits emitted
-    // in the same crate. Also assert that an unknown trait name
-    // returns None from the iter.
     let unknown = caravan_rpc::__macro_support::inventory::iter::<caravan_rpc::HttpServerFactory>
         .into_iter()
         .any(|f| f.interface_name == "ThisTraitDoesNotExist");

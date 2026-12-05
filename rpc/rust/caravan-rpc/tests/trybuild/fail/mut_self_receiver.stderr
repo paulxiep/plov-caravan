@@ -1,0 +1,13 @@
+error: #[wagon] methods must take `&self` (not `self` or `&mut self`)
+ --> tests/trybuild/fail/mut_self_receiver.rs:5:13
+  |
+5 |     fn bump(&mut self) -> Result<usize, RpcError>;
+  |             ^^^^^^^^^
+
+warning: unused import: `RpcError`
+ --> tests/trybuild/fail/mut_self_receiver.rs:1:19
+  |
+1 | use caravan_rpc::{RpcError, wagon};
+  |                   ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

@@ -1,9 +1,14 @@
 FROM golang:1.26.3-bookworm AS go-base
+FROM rust:1.97.1-bookworm AS rust-base
 
 FROM python:3.12-bookworm
 COPY --from=go-base /usr/local/go /usr/local/go
+COPY --from=rust-base /usr/local/rustup /usr/local/rustup
+COPY --from=rust-base /usr/local/cargo /usr/local/cargo
 
-ENV PATH="/opt/venv/bin:/usr/local/go/bin:${PATH}"
+ENV RUSTUP_HOME="/usr/local/rustup" \
+    CARGO_HOME="/usr/local/cargo" \
+    PATH="/usr/local/cargo/bin:/opt/venv/bin:/usr/local/go/bin:${PATH}"
 
 RUN python -m venv /opt/venv \
     && /opt/venv/bin/pip install --no-cache-dir \
