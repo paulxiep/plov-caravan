@@ -1,18 +1,8 @@
-"""Tests for ``client(I)`` dispatch proxy (B0 step 1d).
-
-The load-bearing property is **no-config inertness**: with
-``CARAVAN_RPC_PEERS`` unset, ``client(I).method`` must be the registered
-impl's bound method itself — no wrapper, no overhead. Tests assert value
-equality (``MethodType.__eq__`` compares by ``__func__`` + ``__self__``)
-because each ``getattr(obj, name)`` produces a fresh ``MethodType`` instance.
-
-HTTP dispatch is tested by patching ``urllib.request.urlopen`` so we exercise
-the encode → wire → decode path without binding a real port. Step 1e's
-``serve.py`` will add a subprocess-spawned end-to-end test.
-"""
+"""Tests for Wire 2 ``client(I)`` dispatch proxy."""
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import os
@@ -24,17 +14,18 @@ import pytest
 from pydantic import BaseModel
 
 from caravan_rpc import (
+    RpcAuthError,
+    RpcContractError,
     RpcRemoteError,
     RpcTransportError,
+    _codec,
+    _registry,
     client,
     provide,
+    trace_context,
     wagon,
 )
-from caravan_rpc import _codec, _registry
 
-
-# ---------------------------------------------------------------------------
-# Fixtures shaped like invoice-parse's real types.
 
 @dataclass
 class FakeRawOcr:
@@ -57,12 +48,13 @@ class LLMExtraction:
         self,
         raw_ocr: FakeRawOcr | None = None,
         table_extraction: FakeTableExtraction | None = None,
-    ) -> FakeInvoiceExtraction:
-        ...
+    ) -> FakeInvoiceExtraction: ...
+
+    async def extract_async(self, text: str) -> str: ...
 
 
 class GeminiExtractor:
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls = 0
 
     def extract(
@@ -76,101 +68,45 @@ class GeminiExtractor:
             total=42.0,
         )
 
+    async def extract_async(self, text: str) -> str:
+        self.calls += 1
+        return f"async:{text}"
+
 
 @pytest.fixture(autouse=True)
 def _isolate():
     _registry.clear()
     _codec._clear_cache()
-    # Strip any caravan env vars left by other tests / the host shell.
-    for var in ("CARAVAN_RPC_PEERS", "CARAVAN_RPC_SHARED_SECRET"):
+    for var in ("CARAVAN_RPC_PEERS", "CARAVAN_RPC_SHARED_SECRET", "CARAVAN_RPC_ROLE"):
         os.environ.pop(var, None)
     yield
     _registry.clear()
     _codec._clear_cache()
-    for var in ("CARAVAN_RPC_PEERS", "CARAVAN_RPC_SHARED_SECRET"):
+    for var in ("CARAVAN_RPC_PEERS", "CARAVAN_RPC_SHARED_SECRET", "CARAVAN_RPC_ROLE"):
         os.environ.pop(var, None)
 
 
-# ---------------------------------------------------------------------------
-# No-config inertness — the load-bearing property of B0.
-
-def test_inertness_unset_env_returns_bound_method_of_registered_impl():
-    """With CARAVAN_RPC_PEERS unset, client(I).method must equal impl.method."""
-    impl = GeminiExtractor()
-    provide(LLMExtraction, impl)
-
-    proxy_bound = client(LLMExtraction).extract
-    impl_bound = impl.extract
-    # MethodType equality: same __func__ + __self__.
-    assert proxy_bound == impl_bound
-    assert proxy_bound.__self__ is impl
-
-
-def test_inertness_unset_env_call_goes_to_impl_directly():
-    impl = GeminiExtractor()
-    provide(LLMExtraction, impl)
-
-    raw = FakeRawOcr(text="invoice text")
-    result = client(LLMExtraction).extract(raw_ocr=raw)
-    assert isinstance(result, FakeInvoiceExtraction)
-    assert result.vendor == "gemini:invoice text"
-    assert impl.calls == 1
-
-
-def test_inertness_mode_inproc_explicit_returns_bound_method():
-    """Even with CARAVAN_RPC_PEERS set to inproc, no wrapper is inserted."""
-    impl = GeminiExtractor()
-    provide(LLMExtraction, impl)
-    os.environ["CARAVAN_RPC_PEERS"] = json.dumps({"LLMExtraction": {"mode": "inproc"}})
-
-    proxy_bound = client(LLMExtraction).extract
-    impl_bound = impl.extract
-    assert proxy_bound == impl_bound
-    assert proxy_bound.__self__ is impl
-
-
-def test_inertness_other_interfaces_in_table_dont_affect_us():
-    """If the env var lists another interface but not ours, ours stays inproc."""
-    impl = GeminiExtractor()
-    provide(LLMExtraction, impl)
-    os.environ["CARAVAN_RPC_PEERS"] = json.dumps(
-        {"OtherSeam": {"mode": "http", "url": "http://other:8080"}}
+def _fake_open(
+    response_body: dict | bytes,
+    *,
+    status: int = 200,
+    headers: dict[str, str] | None = None,
+):
+    wire_headers = (
+        headers
+        if headers is not None
+        else {"Content-Type": "application/json", "X-Caravan-Rpc-Version": "2"}
+    )
+    raw = (
+        response_body
+        if isinstance(response_body, bytes)
+        else json.dumps(response_body).encode("utf-8")
     )
 
-    proxy_bound = client(LLMExtraction).extract
-    assert proxy_bound == impl.extract
-
-
-def test_proxy_rejects_non_seam_method():
-    """Strict: only @wagon-declared methods are dispatchable."""
-    provide(LLMExtraction, GeminiExtractor())
-    with pytest.raises(AttributeError, match="not_a_method"):
-        _ = client(LLMExtraction).not_a_method
-
-
-def test_proxy_rejects_non_wagon_interface():
-    class NotAnInterface:
-        def extract(self) -> int: ...
-
-    with pytest.raises(TypeError, match="not @wagon-decorated"):
-        client(NotAnInterface)
-
-
-def test_proxy_inproc_without_provide_raises_clear_error():
-    """Calling client(I).method with no impl registered should LookupError, not crash."""
-    with pytest.raises(LookupError, match="LLMExtraction"):
-        _ = client(LLMExtraction).extract
-
-
-# ---------------------------------------------------------------------------
-# HTTP dispatch — encode → urlopen → decode.
-
-def _fake_urlopen(response_body: dict, status: int = 200):
-    """Build a fake urlopen() context manager returning ``response_body`` as JSON."""
-
     class _FakeResp:
-        def __init__(self, body):
-            self._body = body
+        def __init__(self) -> None:
+            self.status = status
+            self.headers = wire_headers
 
         def __enter__(self):
             return self
@@ -178,149 +114,210 @@ def _fake_urlopen(response_body: dict, status: int = 200):
         def __exit__(self, *exc):
             return False
 
-        def read(self):
-            return self._body
+        def read(self) -> bytes:
+            return raw
 
     def _opener(req, timeout=None):
-        # Stash the captured request on the opener for assertions.
-        _opener.captured.append(req)
-        return _FakeResp(json.dumps(response_body).encode("utf-8"))
+        _opener.captured.append((req, timeout))
+        return _FakeResp()
 
     _opener.captured = []
     return _opener
 
 
-def test_http_mode_encodes_request_and_decodes_response():
+def test_inertness_unset_env_returns_bound_method():
     impl = GeminiExtractor()
-    provide(LLMExtraction, impl)  # not used in http mode, but must be set for inertness fallback safety
+    provide(LLMExtraction, impl)
+
+    proxy_bound = client(LLMExtraction).extract
+    assert proxy_bound == impl.extract
+    assert proxy_bound.__self__ is impl
+
+
+def test_inertness_mode_inproc_and_peer_role_guard():
+    impl = GeminiExtractor()
+    provide(LLMExtraction, impl)
+    os.environ["CARAVAN_RPC_PEERS"] = json.dumps(
+        {"LLMExtraction": {"mode": "http", "url": "http://llm:8080"}}
+    )
+    os.environ["CARAVAN_RPC_ROLE"] = "peer-LLMExtraction"
+
+    assert client(LLMExtraction).extract == impl.extract
+
+
+def test_proxy_rejects_non_seam_method_and_non_wagon():
+    provide(LLMExtraction, GeminiExtractor())
+    with pytest.raises(AttributeError, match="not_a_method"):
+        _ = client(LLMExtraction).not_a_method
+
+    class NotAnInterface:
+        def extract(self) -> int: ...
+
+    with pytest.raises(TypeError, match="not @wagon-decorated"):
+        client(NotAnInterface)
+
+
+def test_proxy_inproc_without_provide_raises_lookup_error():
+    with pytest.raises(LookupError, match="LLMExtraction"):
+        _ = client(LLMExtraction).extract
+
+
+def test_http_mode_sends_wire2_headers_trace_and_named_args():
+    impl = GeminiExtractor()
+    provide(LLMExtraction, impl)
     os.environ["CARAVAN_RPC_PEERS"] = json.dumps(
         {"LLMExtraction": {"mode": "http", "url": "http://llm-extractor:8080"}}
     )
+    os.environ["CARAVAN_RPC_SHARED_SECRET"] = "secret-v2"
 
-    fake_response = {
-        "ok": True,
-        "result": {"vendor": "remote-vendor", "total": 99.5},
-    }
-    opener = _fake_urlopen(fake_response)
-
-    with patch("caravan_rpc._proxy.urllib.request.urlopen", side_effect=opener):
-        result = client(LLMExtraction).extract(
-            raw_ocr=FakeRawOcr(text="http test"),
-            table_extraction=None,
-        )
+    opener = _fake_open({"ok": True, "result": {"vendor": "remote-vendor", "total": 99.5}})
+    with patch("caravan_rpc._proxy._open_request", side_effect=opener):
+        with trace_context("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "rojo=1"):
+            result = client(LLMExtraction).extract(raw_ocr=FakeRawOcr(text="http test"))
 
     assert isinstance(result, FakeInvoiceExtraction)
     assert result.vendor == "remote-vendor"
-    assert result.total == 99.5
-
-    # The impl was NOT called on this side — dispatch went over wire.
     assert impl.calls == 0
 
-    # Inspect the request that was sent.
-    captured = opener.captured
-    assert len(captured) == 1
-    req = captured[0]
+    req, timeout = opener.captured[0]
+    assert timeout == 30.0
     assert req.full_url == "http://llm-extractor:8080/_caravan/rpc/LLMExtraction/extract"
     assert req.get_method() == "POST"
-    assert req.headers["Content-type"] == "application/json"
-    assert req.headers["X-caravan-rpc-version"] == "1"
+    assert req.get_header("Content-type") == "application/json"
+    assert req.get_header("X-caravan-rpc-version") == "2"
+    assert req.get_header("X-caravan-rpc-interface") == "LLMExtraction"
+    assert req.get_header("Authorization") == "Bearer secret-v2"
+    assert req.get_header("Traceparent") == "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+    assert req.get_header("Tracestate") == "rojo=1"
+    # Omitted optional `table_extraction` is omitted on the wire.
+    assert json.loads(req.data) == {"args": {"raw_ocr": {"text": "http test"}}}
 
-    body = json.loads(req.data)
-    assert body["args"] == []
-    assert body["kwargs"]["raw_ocr"] == {"text": "http test"}
-    assert body["kwargs"]["table_extraction"] is None
 
-
-def test_http_mode_injects_bearer_when_secret_set():
-    provide(LLMExtraction, GeminiExtractor())
+def test_http_mode_async_method_dispatch_preserves_trace():
     os.environ["CARAVAN_RPC_PEERS"] = json.dumps(
-        {"LLMExtraction": {"mode": "http", "url": "http://x:1"}}
+        {"LLMExtraction": {"mode": "http", "url": "http://llm:8080"}}
     )
-    os.environ["CARAVAN_RPC_SHARED_SECRET"] = "test-secret-xyz"
+    opener = _fake_open({"ok": True, "result": "pong-async"})
 
-    opener = _fake_urlopen({"ok": True, "result": {"vendor": "v", "total": 0.0}})
-    with patch("caravan_rpc._proxy.urllib.request.urlopen", side_effect=opener):
-        client(LLMExtraction).extract()
+    async def _call() -> str:
+        with trace_context("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", "k=v"):
+            return await client(LLMExtraction).extract_async(text="hi")
 
-    req = opener.captured[0]
-    assert req.headers["Authorization"] == "Bearer test-secret-xyz"
+    with patch("caravan_rpc._proxy._open_request", side_effect=opener):
+        out = asyncio.run(_call())
 
-
-def test_http_mode_omits_bearer_when_secret_unset():
-    provide(LLMExtraction, GeminiExtractor())
-    os.environ["CARAVAN_RPC_PEERS"] = json.dumps(
-        {"LLMExtraction": {"mode": "http", "url": "http://x:1"}}
-    )
-
-    opener = _fake_urlopen({"ok": True, "result": {"vendor": "v", "total": 0.0}})
-    with patch("caravan_rpc._proxy.urllib.request.urlopen", side_effect=opener):
-        client(LLMExtraction).extract()
-
-    req = opener.captured[0]
-    assert "Authorization" not in dict(req.headers)
+    assert out == "pong-async"
+    req, _ = opener.captured[0]
+    assert req.get_header("Traceparent") == "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
 
 
-def test_http_mode_remote_error_envelope_raises_rpc_remote_error():
-    provide(LLMExtraction, GeminiExtractor())
+def test_http_mode_four_error_categories():
     os.environ["CARAVAN_RPC_PEERS"] = json.dumps(
         {"LLMExtraction": {"mode": "http", "url": "http://x:1"}}
     )
 
-    fake_response = {
-        "ok": False,
-        "error": {"code": "ValueError", "message": "bad invoice"},
-    }
-    opener = _fake_urlopen(fake_response)
-    with patch("caravan_rpc._proxy.urllib.request.urlopen", side_effect=opener):
+    # 1. Remote error with details on HTTP 200 ok:false.
+    opener = _fake_open(
+        {
+            "ok": False,
+            "error": {
+                "code": "ValidationFailed",
+                "message": "bad invoice",
+                "details": {"field": "amount"},
+            },
+        }
+    )
+    with patch("caravan_rpc._proxy._open_request", side_effect=opener):
         with pytest.raises(RpcRemoteError) as exc_info:
             client(LLMExtraction).extract()
-    assert exc_info.value.code == "ValueError"
-    assert exc_info.value.message == "bad invoice"
+    assert exc_info.value.code == "ValidationFailed"
+    assert exc_info.value.has_details is True
+    assert exc_info.value.details == {"field": "amount"}
 
+    # 2. Auth error on HTTP 401 (subclasses RpcContractError).
+    def _raise_401(req, timeout=None):
+        raise urllib.error.HTTPError(
+            req.full_url,
+            401,
+            "Unauthorized",
+            {},
+            io.BytesIO(
+                json.dumps(
+                    {"ok": False, "error": {"code": "unauthenticated", "message": "bad token"}}
+                ).encode()
+            ),
+        )
 
-def test_http_mode_http_5xx_raises_transport_error():
-    provide(LLMExtraction, GeminiExtractor())
-    os.environ["CARAVAN_RPC_PEERS"] = json.dumps(
-        {"LLMExtraction": {"mode": "http", "url": "http://x:1"}}
-    )
+    with patch("caravan_rpc._proxy._open_request", side_effect=_raise_401):
+        with pytest.raises(RpcAuthError) as auth_exc:
+            client(LLMExtraction).extract()
+    assert isinstance(auth_exc.value, RpcContractError)
+    assert auth_exc.value.status == 401
+    assert auth_exc.value.code == "unauthenticated"
 
+    # 3. Contract error on HTTP 400 / 404 / 413.
+    def _raise_413(req, timeout=None):
+        raise urllib.error.HTTPError(
+            req.full_url,
+            413,
+            "Payload Too Large",
+            {},
+            io.BytesIO(
+                json.dumps(
+                    {"ok": False, "error": {"code": "payload-too-large", "message": "too big"}}
+                ).encode()
+            ),
+        )
+
+    with patch("caravan_rpc._proxy._open_request", side_effect=_raise_413):
+        with pytest.raises(RpcContractError) as con_exc:
+            client(LLMExtraction).extract()
+    assert not isinstance(con_exc.value, RpcAuthError)
+    assert con_exc.value.status == 413
+    assert con_exc.value.code == "payload-too-large"
+
+    # 4. Transport error on HTTP 500 (even with error JSON envelope — never promoted to remote!).
     def _raise_500(req, timeout=None):
         raise urllib.error.HTTPError(
-            req.full_url, 500, "Internal Server Error", {}, io.BytesIO(b"not json")
+            req.full_url,
+            500,
+            "Internal Server Error",
+            {},
+            io.BytesIO(
+                json.dumps(
+                    {"ok": False, "error": {"code": "internal", "message": "boom"}}
+                ).encode()
+            ),
         )
 
-    with patch("caravan_rpc._proxy.urllib.request.urlopen", side_effect=_raise_500):
-        with pytest.raises(RpcTransportError, match="HTTP 500"):
+    with patch("caravan_rpc._proxy._open_request", side_effect=_raise_500):
+        with pytest.raises(RpcTransportError, match="HTTP 500") as tr_exc:
             client(LLMExtraction).extract()
+    assert tr_exc.value.status == 500
+    assert tr_exc.value.code == "internal"
 
 
-def test_http_mode_http_5xx_with_error_envelope_promoted_to_remote_error():
-    """If 5xx body still carries the {"ok": false, "error": {...}} envelope,
-    surface it as RpcRemoteError (the server intentionally signaled a remote
-    failure), not RpcTransportError (which means transport/infra broke).
-    """
-    provide(LLMExtraction, GeminiExtractor())
+def test_http_mode_malformed_200_envelopes_raise_transport_error():
     os.environ["CARAVAN_RPC_PEERS"] = json.dumps(
         {"LLMExtraction": {"mode": "http", "url": "http://x:1"}}
     )
+    bad_cases = [
+        (b"{not json", None),
+        ({"ok": None, "error": {"code": "Bad", "message": "m"}}, None),
+        ({"ok": False, "error": {"code": "Bad"}}, None),
+        ({"ok": False, "error": {"code": "Bad", "message": None}}, None),
+        ({"ok": True}, None),
+        ({"ok": True, "result": {"vendor": "v", "total": 1.0}}, {"Content-Type": "application/json"}),
+    ]
+    for payload, hdrs in bad_cases:
+        opener = _fake_open(payload, headers=hdrs)
+        with patch("caravan_rpc._proxy._open_request", side_effect=opener):
+            with pytest.raises(RpcTransportError) as exc_info:
+                client(LLMExtraction).extract()
+        assert exc_info.value.status == 200
 
-    err_body = json.dumps(
-        {"ok": False, "error": {"code": "RuntimeError", "message": "remote boom"}}
-    ).encode("utf-8")
 
-    def _raise_500_with_body(req, timeout=None):
-        raise urllib.error.HTTPError(
-            req.full_url, 500, "Internal Server Error", {}, io.BytesIO(err_body)
-        )
-
-    with patch("caravan_rpc._proxy.urllib.request.urlopen", side_effect=_raise_500_with_body):
-        with pytest.raises(RpcRemoteError) as exc_info:
-            client(LLMExtraction).extract()
-    assert exc_info.value.code == "RuntimeError"
-
-
-def test_http_mode_url_error_raises_transport_error():
-    provide(LLMExtraction, GeminiExtractor())
+def test_http_mode_url_error_and_timeout_raise_transport_error():
     os.environ["CARAVAN_RPC_PEERS"] = json.dumps(
         {"LLMExtraction": {"mode": "http", "url": "http://x:1"}}
     )
@@ -328,19 +325,14 @@ def test_http_mode_url_error_raises_transport_error():
     def _refuse(req, timeout=None):
         raise urllib.error.URLError("Connection refused")
 
-    with patch("caravan_rpc._proxy.urllib.request.urlopen", side_effect=_refuse):
-        with pytest.raises(RpcTransportError, match="Connection refused"):
+    with patch("caravan_rpc._proxy._open_request", side_effect=_refuse):
+        with pytest.raises(RpcTransportError, match="Connection refused") as exc_info:
             client(LLMExtraction).extract()
+    assert exc_info.value.status == 0
 
-
-# ---------------------------------------------------------------------------
-# Lambda mode (M7). client(I).method returns a SigV4-signed dispatcher.
-# We don't make a real round-trip here; just verify the dispatcher is built
-# (vs. the M2/B0-era NotImplementedError stub it replaced).
 
 def test_lambda_mode_returns_sigv4_dispatcher():
     pytest.importorskip("botocore")
-    provide(LLMExtraction, GeminiExtractor())
     os.environ["CARAVAN_RPC_PEERS"] = json.dumps(
         {
             "LLMExtraction": {
@@ -351,15 +343,10 @@ def test_lambda_mode_returns_sigv4_dispatcher():
     )
     dispatcher = client(LLMExtraction).extract
     assert callable(dispatcher)
-    # Naming preserved for tracebacks.
     assert dispatcher.__name__ == "LLMExtraction.extract"
 
 
-# ---------------------------------------------------------------------------
-# Malformed env var.
-
 def test_malformed_peers_env_var_raises_at_proxy_construction():
-    provide(LLMExtraction, GeminiExtractor())
     os.environ["CARAVAN_RPC_PEERS"] = "this is not json"
     with pytest.raises(RuntimeError, match="CARAVAN_RPC_PEERS must be valid JSON"):
         client(LLMExtraction)

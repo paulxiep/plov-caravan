@@ -2,7 +2,7 @@
 
 Runtime SDK for the [Caravan](https://github.com/paulxiep/caravan) application-definition compiler.
 
-**Status: 0.1.1.** Functional runtime with `@wagon`, `provide`, `client`, `CARAVAN_RPC_PEERS` env-var dispatch (inproc / HTTP / Lambda Function URL via SigV4), peer-mode self-call guard, base64-encoded `bytes` over the wire, and Caravan-shipped resource adapters (BlobStore, MessageQueue) for S3 / Redis / RabbitMQ / SQS.
+**Status: 0.1.1 (Wire 2).** Requires Python `>=3.12` and `pydantic>=2.11,<3`. Functional runtime with `@wagon`, `provide`, `client`, `CARAVAN_RPC_PEERS` env-var dispatch (inproc / HTTP / Lambda Function URL via SigV4), peer-mode self-call guard, strict Wire 2 codec, and Caravan-shipped resource adapters (BlobStore, MessageQueue) for S3 / Redis / RabbitMQ / SQS.
 
 ## What is Caravan?
 
@@ -55,7 +55,33 @@ def run(pdf_bytes: bytes, ocr_text: str):
     return extractor.extract(ocr_text, pdf_bytes)
 ```
 
-`bytes` arguments are JSON-encoded as base64 over the wire (set via `pydantic.ConfigDict(ser_json_bytes="base64")` on the codec's `TypeAdapter`). Binary payloads — PDFs, images — cross HTTP / Lambda cleanly without UTF-8 decode failures.
+## Wire 2 codec and supported Python types
+
+All remote calls (HTTP and Lambda Function URL) use the Wire 2 envelope (`{"args": {...}}` / `{"ok": true, "result": ...}` / `{"ok": false, "error": {...}}`) with header `X-Caravan-Rpc-Version: 2`. The declared `@wagon` parameter and return annotations determine the wire encoding recursively:
+
+| Python type | Wire 2 JSON representation | Notes |
+|---|---|---|
+| `None` / `type(None)` | `null` | Required nullable parameters must be present; omitted optional parameters take the `@wagon` interface default. |
+| `bool` | JSON boolean | Strict (`1`/`0` rejected). |
+| `int` | JSON integer | Strict (`bool` and strings rejected); safe range `±(2^53 - 1)`. |
+| `float` | Finite JSON number | `int` and `float` accepted (`bool` rejected); `NaN` and `±Infinity` rejected. |
+| `str` | JSON string | Strict. |
+| `bytes` | Canonical RFC 4648 padded base64 string | Decoded to `bytes` recursively at any nesting depth; non-canonical padding and URL-safe alphabets rejected. |
+| `list[T]`, `tuple[...]`, `set[T]`, `frozenset[T]`, `collections.deque[T]`, `NamedTuple` | JSON array | Elements encoded and decoded recursively against their declared element/field types. |
+| `dict[str, T]` | JSON object | String keys required; values encoded and decoded recursively. |
+| `TypedDict` (stdlib and `typing_extensions`) | JSON object | Declared keys only (`Required`, `NotRequired`, `ReadOnly`, and `total` enforced). |
+| `@dataclass` (stdlib and `pydantic.dataclasses.dataclass`) | JSON object | Closed Wire 2 struct supporting mutable, `frozen=True`, and `slots=True` dataclasses. Canonical wire field names must match `^[a-z][a-z0-9_]*$` (invalid keys such as `shortLabel` raise `ContractBindingError` at bind time; a valid alias such as `short_label` round-trips). Only declared wire-visible fields (`init=True`, not `Field(exclude=True)` / `Annotated[..., Field(exclude=True)]`) cross the wire in both directions; supplying undeclared, `init=False`, `InitVar`, or excluded keys fails with `400 bad-argument`, while omitting them runs native Python/Pydantic defaults, dependent factories, and initializers once. Required `InitVar`s and excluded fields without defaults raise `ContractBindingError` at bind time. |
+| `pydantic.BaseModel` (including generics) | JSON object | Closed Wire 2 struct. Canonical wire field names must match `^[a-z][a-z0-9_]*$` (invalid keys raise `ContractBindingError` at bind time). Only declared non-excluded fields cross the wire in both directions: supplying `Field(exclude=True)` or undeclared keys fails with `400 bad-argument` even when `extra="allow"` is set locally, while omitting excluded fields runs native Pydantic default validation and dependent factories once. Field aliases (`Field(alias=...)`) use one canonical wire name symmetrically and map to the Python field name for custom initializers. For extensible data, declare an explicit map field such as `labels: dict[str, str]`. |
+| `pydantic.RootModel[T]` | Wire 2 representation of `T` | Serializes and deserializes its root value directly (not wrapped in `{"root": ...}`). |
+| `enum.Enum` / `StrEnum` / `IntEnum` | JSON string | String-valued enum members use their string value; non-string enums (such as `IntEnum`) use the declared member name. Non-string wire inputs (such as JSON integers) are rejected with `400 bad-argument`. |
+| `Literal[...]` | Exact Wire 2 primitive | Exact type and value match (`True` does not match `1`). |
+| `T \| None`, unions (`A \| B`) | Wire 2 representation of matched branch | Concrete branches are tried in declaration order against the original wire value; `Any` is the fallback. Independent of cache history, nesting, and transport. |
+| `Annotated[T, ...]`, PEP 695 `type Alias = ...`, `NewType` | Wire 2 representation of `T` | Incoming wire type/bounds are checked and decoded to the declared Python type before application validators run. |
+| `Any` / unannotated | Any finite JSON value | Non-finite floats rejected; nested `bytes`, models, dataclasses, and collections encode via Wire 2 rules. |
+
+Application validation order:
+1. Validate incoming Wire 2 type and bounds and decode into the declared Python representation (e.g., `bytes` validators receive decoded `bytes`, not base64 text; a `BeforeValidator(int)` cannot coerce JSON `"7"` into `7`).
+2. Run Pydantic constraints and application validators (`BeforeValidator`, `WrapValidator`, `AfterValidator`, `@field_validator`, `@model_validator`). Exploring a union branch never reruns validators on already-accepted sibling fields.
 
 ## Dispatch modes
 

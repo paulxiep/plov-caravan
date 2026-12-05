@@ -93,7 +93,7 @@ def test_registry_is_thread_safe_for_concurrent_provide():
 
     interfaces = []
     for i in range(20):
-        cls = wagon(type(f"Iface{i}", (), {"m": lambda self: i}))
+        cls = wagon(type(f"Iface{i}", (), {"m": lambda self, idx=i: idx}))
         interfaces.append(cls)
 
     impls = [object() for _ in interfaces]
@@ -107,5 +107,5 @@ def test_registry_is_thread_safe_for_concurrent_provide():
     for t in threads:
         t.join()
 
-    for iface, impl in zip(interfaces, impls):
+    for iface, impl in zip(interfaces, impls, strict=True):
         assert _registry.lookup(iface) is impl

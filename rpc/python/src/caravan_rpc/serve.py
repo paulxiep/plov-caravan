@@ -1,55 +1,39 @@
-"""``python -m caravan_rpc.serve`` — long-running HTTP server hosting one ``@wagon`` impl.
+"""``python -m caravan_rpc.serve`` — long-running Wire 2 HTTP server hosting ``@wagon`` impls.
 
 Usage::
 
     python -m caravan_rpc.serve \\
         --interface LLMExtraction \\
-        --impl invoice_processing.extraction:GeminiExtractor \\
-        [--interface-module invoice_processing.extraction] \\
+        --impl my_app.extraction:Extractor \\
+        [--interface-module my_app.extraction] \\
         [--host 0.0.0.0] \\
-        [--port 8080]
-
-Defaults:
-    --interface-module: the same module as ``--impl`` (works when interface +
-                        impl live in the same file, as in invoice-parse's
-                        ``extraction.py``).
-    --host: 0.0.0.0
-    --port: 8080
-
-Wire contract (matches ``_proxy.py`` and ``docs/poc_rpc_sdk.md``):
-
-    POST /_caravan/rpc/<interface>/<method>
-    Content-Type: application/json
-    X-Caravan-Rpc-Version: 1
-    Authorization: Bearer <shared-secret>     # only enforced when
-                                              # CARAVAN_RPC_SHARED_SECRET is set
-
-    {"args": [], "kwargs": {...}}
-
-    →  200 {"ok": true,  "result": ...}
-       500 {"ok": false, "error": {"code": "<ExcClass>", "message": "..."}}
+        [--port 8080] \\
+        [--max-body-bytes 4194304]
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib
-import json
 import os
 import sys
-import traceback
-from http import HTTPStatus
+from collections.abc import Iterable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from urllib.parse import urlsplit
 
-from . import _codec, _registry, provide
-
-_PATH_PREFIX = "/_caravan/rpc/"
-_WIRE_VERSION = "1"
+from . import provide
+from ._wire import (
+    AUTH_BEARER,
+    AUTH_NONE,
+    DEFAULT_MAX_BODY_BYTES,
+    WireServer,
+    parse_max_body_bytes,
+)
 
 
 def _parse_impl_ref(ref: str) -> tuple[str, str]:
-    """Parse ``module.path:ClassName`` → ``(module_path, class_name)``."""
+    """Parse ``module.path:ClassName`` -> ``(module_path, class_name)``."""
     if ":" not in ref:
         raise SystemExit(
             f"--impl must be of the form 'module.path:ClassName'; got {ref!r}"
@@ -100,150 +84,164 @@ def _resolve_interface_and_impl(
     return interface_cls, impl_class
 
 
-def _make_handler(interface_cls: type, secret: str | None) -> type:
-    """Build a ``BaseHTTPRequestHandler`` subclass bound to this interface."""
-    interface_name = interface_cls.__name__
-    methods = interface_cls.__caravan_methods__
+def _read_exact(rfile: Any, length: int) -> bytes:
+    chunks: list[bytes] = []
+    remaining = length
+    while remaining > 0:
+        chunk = rfile.read(remaining)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def _read_chunked(rfile: Any, max_bytes: int) -> tuple[bytes, bool]:
+    buf = bytearray()
+    while True:
+        line = rfile.readline(65536)
+        if not line:
+            raise ValueError("unexpected EOF in chunked body")
+        size_token = line.split(b";", 1)[0].strip()
+        try:
+            chunk_size = int(size_token, 16)
+        except ValueError as exc:
+            raise ValueError(f"invalid chunk size {size_token!r}") from exc
+        if chunk_size < 0:
+            raise ValueError("negative chunk size")
+        if chunk_size == 0:
+            # Consume trailing headers / final CRLF.
+            while True:
+                trailer = rfile.readline(65536)
+                if not trailer or trailer in (b"\r\n", b"\n"):
+                    break
+            return bytes(buf), False
+        if len(buf) + chunk_size > max_bytes:
+            return b"", True
+        data = _read_exact(rfile, chunk_size)
+        if len(data) != chunk_size:
+            raise ValueError("truncated chunked body")
+        buf.extend(data)
+        crlf = rfile.read(2)
+        if crlf not in (b"\r\n", b"\n"):
+            raise ValueError("missing CRLF after chunk")
+
+
+def _make_handler(
+    interface_cls: type | Iterable[type],
+    secret: str | None = None,
+    *,
+    max_body_bytes: int | None = None,
+    wire_server: WireServer | None = None,
+) -> type:
+    """Build a ``BaseHTTPRequestHandler`` subclass backed by :class:`WireServer`."""
+    if wire_server is None:
+        limit = (
+            max_body_bytes
+            if max_body_bytes is not None
+            else parse_max_body_bytes(DEFAULT_MAX_BODY_BYTES)
+        )
+        wire_server = WireServer(
+            auth_mode=AUTH_BEARER if secret is not None else AUTH_NONE,
+            shared_token=secret,
+            max_body_bytes=limit,
+        )
+        if isinstance(interface_cls, type):
+            wire_server.register(interface_cls)
+        else:
+            for cls in interface_cls:
+                wire_server.register(cls)
+
+    srv = wire_server
 
     class Handler(BaseHTTPRequestHandler):
-        # Quiet the default access-log spam; subclasses can override.
         def log_message(self, fmt: str, *args: Any) -> None:
-            sys.stderr.write(
-                "%s - %s\n" % (self.address_string(), fmt % args)
-            )
+            sys.stderr.write(f"{self.address_string()} - {fmt % args}\n")
 
-        def _write_envelope(self, status: int, payload: dict[str, Any]) -> None:
-            body = json.dumps(payload).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
+        def _dispatch(self, method: str) -> None:
+            body_drained = False
+
+            def read_body(limit: int) -> tuple[bytes, bool]:
+                nonlocal body_drained
+                te = (self.headers.get("Transfer-Encoding") or "").lower()
+                if "chunked" in te:
+                    raw, too_large = _read_chunked(self.rfile, limit)
+                    if too_large:
+                        self.close_connection = True
+                        return b"", True
+                    body_drained = True
+                    return raw, False
+
+                cl_raw = self.headers.get("Content-Length")
+                if cl_raw is None:
+                    body_drained = True
+                    return b"", False
+                try:
+                    length = int(cl_raw)
+                except ValueError as exc:
+                    self.close_connection = True
+                    raise ValueError("invalid Content-Length") from exc
+                if length < 0:
+                    self.close_connection = True
+                    raise ValueError("negative Content-Length")
+                if length > limit:
+                    self.close_connection = True
+                    return b"", True
+                raw = _read_exact(self.rfile, length) if length > 0 else b""
+                body_drained = True
+                return raw, False
+
+            path = urlsplit(self.path).path
+            resp = srv.handle_request(method, path, self.headers, read_body)
+            if not body_drained:
+                # Request was rejected at Steps 1-5 without reading the body.
+                self.close_connection = True
+
+            self.send_response(resp.status)
+            for k, v in resp.headers.items():
+                self.send_header(k, v)
+            self.send_header("Content-Length", str(len(resp.body)))
             self.end_headers()
-            self.wfile.write(body)
+            if method != "HEAD":
+                self.wfile.write(resp.body)
 
-        def _err(self, status: int, code: str, message: str) -> None:
-            self._write_envelope(
-                status, {"ok": False, "error": {"code": code, "message": message}}
-            )
+        def do_GET(self) -> None:  # noqa: N802
+            self._dispatch("GET")
 
-        def do_POST(self) -> None:  # noqa: N802 — http.server API
-            # Path: /_caravan/rpc/<interface>/<method>
-            if not self.path.startswith(_PATH_PREFIX):
-                self._err(
-                    HTTPStatus.NOT_FOUND,
-                    "BadPath",
-                    f"expected path starting with {_PATH_PREFIX!r}",
-                )
-                return
-            tail = self.path[len(_PATH_PREFIX):]
-            parts = tail.split("/")
-            if len(parts) != 2 or not all(parts):
-                self._err(
-                    HTTPStatus.NOT_FOUND,
-                    "BadPath",
-                    f"expected {_PATH_PREFIX}<interface>/<method>; got {self.path!r}",
-                )
-                return
-            recv_iface, recv_method = parts
-            if recv_iface != interface_name:
-                self._err(
-                    HTTPStatus.NOT_FOUND,
-                    "InterfaceMismatch",
-                    f"server hosts {interface_name!r}, got {recv_iface!r}",
-                )
-                return
-            if recv_method not in methods:
-                self._err(
-                    HTTPStatus.NOT_FOUND,
-                    "UnknownMethod",
-                    f"{interface_name} has no @wagon method {recv_method!r}",
-                )
-                return
+        def do_POST(self) -> None:  # noqa: N802
+            self._dispatch("POST")
 
-            # Version header.
-            version = self.headers.get("X-Caravan-Rpc-Version")
-            if version != _WIRE_VERSION:
-                self._err(
-                    HTTPStatus.BAD_REQUEST,
-                    "BadVersion",
-                    f"expected X-Caravan-Rpc-Version: {_WIRE_VERSION}; got {version!r}",
-                )
-                return
+        def do_PUT(self) -> None:  # noqa: N802
+            self._dispatch("PUT")
 
-            # Auth (skipped when secret is unset — dev mode).
-            if secret is not None:
-                auth = self.headers.get("Authorization", "")
-                if not auth.startswith("Bearer ") or auth[len("Bearer "):] != secret:
-                    self._err(
-                        HTTPStatus.UNAUTHORIZED,
-                        "Unauthorized",
-                        "missing or invalid Bearer token",
-                    )
-                    return
+        def do_DELETE(self) -> None:  # noqa: N802
+            self._dispatch("DELETE")
 
-            # Read body.
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
-                self._err(HTTPStatus.BAD_REQUEST, "BadLength", "invalid Content-Length")
-                return
-            raw_body = self.rfile.read(length) if length > 0 else b""
-            try:
-                envelope = json.loads(raw_body) if raw_body else {}
-            except json.JSONDecodeError as exc:
-                self._err(HTTPStatus.BAD_REQUEST, "BadJSON", str(exc))
-                return
+        def do_PATCH(self) -> None:  # noqa: N802
+            self._dispatch("PATCH")
 
-            # Decode → call impl → encode.
-            try:
-                args, kwargs = _codec.decode_call(interface_cls, recv_method, envelope)
-            except Exception as exc:
-                self._err(HTTPStatus.BAD_REQUEST, type(exc).__name__, str(exc))
-                return
-
-            try:
-                impl = _registry.lookup(interface_cls)
-            except LookupError as exc:
-                self._err(
-                    HTTPStatus.INTERNAL_SERVER_ERROR, "NoProvider", str(exc)
-                )
-                return
-
-            method = getattr(impl, recv_method)
-            try:
-                result = method(*args, **kwargs)
-            except Exception as exc:
-                traceback.print_exc(file=sys.stderr)
-                self._err(
-                    HTTPStatus.INTERNAL_SERVER_ERROR, type(exc).__name__, str(exc)
-                )
-                return
-
-            try:
-                encoded = _codec.encode_return(interface_cls, recv_method, result)
-            except Exception as exc:
-                self._err(
-                    HTTPStatus.INTERNAL_SERVER_ERROR, "EncodeError", str(exc)
-                )
-                return
-
-            self._write_envelope(HTTPStatus.OK, {"ok": True, "result": encoded})
+        def do_HEAD(self) -> None:  # noqa: N802
+            self._dispatch("HEAD")
 
     return Handler
 
 
 def serve_blocking(
-    interface_cls: type,
+    interface_cls: type | Iterable[type],
     *,
     host: str = "0.0.0.0",
     port: int = 8080,
     secret: str | None = None,
+    max_body_bytes: int | None = None,
+    wire_server: WireServer | None = None,
 ) -> None:
-    """Start a ``ThreadingHTTPServer`` bound to ``host:port`` and serve forever.
-
-    Useful from tests (spawn in a daemon thread) and from user-owned launcher
-    modules. The CLI in ``main()`` is the standard entry point.
-    """
-    handler_cls = _make_handler(interface_cls, secret)
+    """Start a ``ThreadingHTTPServer`` bound to ``host:port`` and serve forever."""
+    handler_cls = _make_handler(
+        interface_cls,
+        secret,
+        max_body_bytes=max_body_bytes,
+        wire_server=wire_server,
+    )
     server = ThreadingHTTPServer((host, port), handler_cls)
     try:
         server.serve_forever()
@@ -254,7 +252,7 @@ def serve_blocking(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m caravan_rpc.serve",
-        description="Host a @wagon impl over HTTP for caravan-rpc clients.",
+        description="Host a @wagon impl over HTTP for caravan-rpc Wire 2 clients.",
     )
     parser.add_argument(
         "--interface",
@@ -273,6 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--max-body-bytes", type=int, default=None)
     args = parser.parse_args(argv)
 
     interface_cls, impl_class = _resolve_interface_and_impl(
@@ -295,7 +294,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     try:
         serve_blocking(
-            interface_cls, host=args.host, port=args.port, secret=secret
+            interface_cls,
+            host=args.host,
+            port=args.port,
+            secret=secret,
+            max_body_bytes=args.max_body_bytes,
         )
     except KeyboardInterrupt:
         print("[caravan_rpc.serve] shutting down", file=sys.stderr)

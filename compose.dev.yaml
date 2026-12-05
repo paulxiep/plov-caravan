@@ -43,5 +43,16 @@ services:
         go -C conformance run ./runner --vectors vectors/wire-v2.json --self-test
         go -C conformance run ./runner --vectors vectors/wire-v2.json --client-cmd /tmp/independent-driver
 
-        # 4. Verify existing compiler tests remain green.
+        # 4. Install Python SDK from checkout and run lint + unit/integration tests.
+        pip install --no-deps --no-build-isolation ./rpc/python
+        ruff check --target-version py312 --select E,F,W,B,UP --ignore E501 rpc/python conformance/drivers/python
+        pytest -v rpc/python/tests
+
+        # 5. Run Wire 2 conformance runner against Python server, Python client, and Python->Python pair.
+        go -C conformance run ./runner --vectors vectors/wire-v2.json \
+          --server-cmd "/opt/venv/bin/python /workspace/conformance/drivers/python/server.py" \
+          --client-cmd "/opt/venv/bin/python /workspace/conformance/drivers/python/client_driver.py" \
+          --pair "py:/opt/venv/bin/python /workspace/conformance/drivers/python/client_driver.py=py:/opt/venv/bin/python /workspace/conformance/drivers/python/server.py"
+
+        # 6. Verify existing compiler tests remain green.
         go test ./internal/...

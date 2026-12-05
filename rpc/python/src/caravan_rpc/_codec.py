@@ -1,77 +1,3225 @@
-"""Unified wire codec for ``@wagon`` interfaces, built on ``pydantic.TypeAdapter``.
+"""Strict Wire 2 value codec for ``@wagon`` interfaces.
 
-For each ``(interface_cls, method_name)`` pair, build one ``TypeAdapter`` per
-annotated parameter and one for the return type. Adapters are cached lazily on
-first use — by then the user's whole module is imported, so string annotations
-under ``from __future__ import annotations`` resolve correctly via
-``typing.get_type_hints``.
+Wire 2 envelope shape:
 
-Pydantic v2 ``TypeAdapter`` handles a single code path for: primitives,
-``Optional[X]`` / ``X | None``, ``list[X]``, ``dict[K, V]``, unions, Pydantic
-``BaseModel`` subclasses, standard library dataclasses, ``TypedDict``,
-generics, ``Annotated`` types. No per-type forks in this module.
+    request:  {"args": {<param_name>: <json-value>}}
+    response: {"ok": true, "result": <json-value>}
+              | {"ok": false, "error": {"code": str, "message": str, "details"?: any}}
 
-Wire envelope on the wire:
-
-    request:  {"args": [], "kwargs": {<param_name>: <jsonable>}}
-    response: {"ok": true, "result": <jsonable>}
-              | {"ok": false, "error": {"code": str, "message": str}}
-
-Args are always normalized into ``kwargs`` (positional args are bound to their
-parameter names via ``inspect.Signature.bind``). The ``args`` list stays empty
-in v1 — keeps the format language-agnostic.
+Cross-language value fidelity rules:
+- ``bytes`` / ``bytearray`` encode as standard RFC 4648 padded base64 strings
+  both at top level and nested inside ``BaseModel``, ``dataclass``,
+  ``TypedDict`` (stdlib and ``typing_extensions``), ``list``, ``dict``,
+  ``tuple``, ``Optional``, and ``NotRequired`` / ``Required``.
+- ``int`` values must stay within ``±(2^53 - 1)`` and strictly exclude ``bool``.
+- ``float`` values must be finite (no ``NaN``, ``±Infinity``, or overflow).
+- Serialization follows the declared interface type (omitting subclass-only
+  fields and honoring ``Field(exclude=True)``).
+- Wire 2 structs (``BaseModel``, ``dataclass``, ``TypedDict``) are closed:
+  undeclared input keys are rejected with ``400 bad-argument`` and only
+  declared wire-visible fields are emitted.
+- Omitted optional parameters are omitted from ``{"args": {...}}`` on the wire
+  and take the ``@wagon`` interface's declared default on server dispatch.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
+import collections
+import copy
+import enum
 import inspect
+import math
+import re
 import threading
-from typing import Any, get_type_hints
+import types
+import typing
+from collections.abc import Callable
+from typing import (
+    Annotated,
+    Any,
+    Literal,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
-from pydantic import ConfigDict, TypeAdapter
+from pydantic import BaseModel, RootModel, TypeAdapter
+from pydantic_core import SchemaValidator, core_schema
 
-# Cache: (interface_cls, method_name) -> (param_adapters, return_adapter)
+from ._adapters import (
+    LOCAL_FIELD_ALIAS_PREFIX,
+    OMITTED,
+    DataclassAdapter,
+    PydanticModelAdapter,
+    StructBinding,
+    clear_binding_cache,
+    validate_wire_field_name,
+)
+from ._errors import BadArgumentError, ContractBindingError
+
+try:
+    import typing_extensions as _typing_ext
+except ImportError:  # pragma: no cover — pydantic depends on typing_extensions
+    _typing_ext = None  # type: ignore[assignment]
+
+MAX_SAFE_INT = 9007199254740991
+MIN_SAFE_INT = -9007199254740991
+
+_STD_B64_RE = re.compile(r"^[A-Za-z0-9+/]*={0,2}$")
+
+_REQUIRED_ORIGINS: frozenset[Any] = frozenset(
+    obj
+    for mod in (typing, _typing_ext)
+    if mod is not None
+    if (obj := getattr(mod, "Required", None)) is not None
+)
+_NOT_REQUIRED_ORIGINS: frozenset[Any] = frozenset(
+    obj
+    for mod in (typing, _typing_ext)
+    if mod is not None
+    if (obj := getattr(mod, "NotRequired", None)) is not None
+)
+_READONLY_ORIGINS: frozenset[Any] = frozenset(
+    obj
+    for mod in (typing, _typing_ext)
+    if mod is not None
+    if (obj := getattr(mod, "ReadOnly", None)) is not None
+)
+_FIELD_QUALIFIER_ORIGINS: frozenset[Any] = (
+    _REQUIRED_ORIGINS | _NOT_REQUIRED_ORIGINS | _READONLY_ORIGINS
+)
+
+# Caches:
+# - (interface_cls, method_name) -> (param_hints, return_hint)
+# - order-preserving hint cache key -> compiled Wire 2 SchemaValidator
 _cache_lock = threading.Lock()
-_cache: dict[tuple[type, str], tuple[dict[str, TypeAdapter], TypeAdapter | None]] = {}
-
-# Shared adapter config: serialize bytes as base64 (default is utf8 which
-# crashes on binary payloads — PDFs, images, anything outside ASCII).
-# Mirrors the Rust SDK's serde_bytes-style encoding. Pydantic rejects
-# applying `config=` on types that own a config (BaseModel, dataclass,
-# TypedDict) — `_build_adapter` falls back to the no-config form for
-# those; bytes-bearing primitives + Optional/list/dict wrappers get the
-# base64 encoding.
-_wire_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
+_cache: dict[tuple[type, str], tuple[dict[str, Any], Any]] = {}
+_wire_validators: dict[Any, SchemaValidator] = {}
+_UNCACHEABLE = object()
 
 
-def _build_adapter(hint: Any) -> TypeAdapter:
-    """Build a TypeAdapter for `hint`, applying `_wire_config` when possible.
+def _is_typeddict(tp: Any) -> bool:
+    if typing.is_typeddict(tp):
+        return True
+    if _typing_ext is not None and _typing_ext.is_typeddict(tp):
+        return True
+    return False
 
-    Pydantic v2 disallows `config=` on BaseModel / dataclass / TypedDict
-    (those own their config). For everything else — bytes, primitives,
-    Optional, list, dict, unions of the above — the base64 serialization
-    config matters; for owned-config types pydantic already handles their
-    own bytes fields correctly.
-    """
+
+def _substitute_type_params(tp: Any, mapping: dict[Any, Any]) -> Any:
+    """Substitute ``TypeVar`` parameters inside a PEP 695 generic type alias value."""
+    if tp in mapping:
+        return mapping[tp]
+    if isinstance(tp, typing.TypeAliasType):
+        return _substitute_type_params(tp.__value__, mapping)
+    if isinstance(tp, typing.NewType):
+        return _substitute_type_params(tp.__supertype__, mapping)
+    if isinstance(tp, type) and issubclass(tp, BaseModel):
+        meta = getattr(tp, "__pydantic_generic_metadata__", None)
+        if isinstance(meta, dict):
+            generic_origin = meta.get("origin")
+            generic_args = meta.get("args") or ()
+            if generic_origin is not None and generic_args:
+                new_args = tuple(_substitute_type_params(a, mapping) for a in generic_args)
+                if new_args != generic_args:
+                    return generic_origin[new_args[0] if len(new_args) == 1 else new_args]
+        return tp
+    origin = get_origin(tp)
+    args = get_args(tp)
+    if origin is None or not args:
+        return tp
+    new_args = tuple(_substitute_type_params(a, mapping) for a in args)
+    if new_args == args:
+        return tp
+    if origin is types.UnionType:
+        res = new_args[0]
+        for a in new_args[1:]:
+            res = res | a
+        return res
+    if origin is Annotated:
+        return Annotated[(new_args[0], *args[1:])]  # type: ignore[valid-type]
+    return origin[new_args[0] if len(new_args) == 1 else new_args]
+
+
+def _unwrap_type_alias(hint: Any, _seen: set[int] | None = None) -> Any:
+    """Resolve PEP 695 ``type X = ...`` aliases and ``typing.NewType`` wrappers."""
+    while True:
+        if isinstance(hint, typing.NewType):
+            hid = id(hint)
+            if _seen is None:
+                _seen = set()
+            if hid in _seen:
+                return hint
+            _seen.add(hid)
+            hint = hint.__supertype__
+            continue
+        if isinstance(hint, typing.TypeAliasType):
+            hid = id(hint)
+            if _seen is None:
+                _seen = set()
+            if hid in _seen:
+                return hint
+            _seen.add(hid)
+            hint = hint.__value__
+            continue
+        origin = get_origin(hint)
+        if isinstance(origin, typing.TypeAliasType):
+            hid = id(hint)
+            if _seen is None:
+                _seen = set()
+            if hid in _seen:
+                return hint
+            _seen.add(hid)
+            params = getattr(origin, "__type_params__", ())
+            args = get_args(hint)
+            mapping = dict(zip(params, args, strict=False))
+            hint = _substitute_type_params(origin.__value__, mapping)
+            continue
+        return hint
+
+
+def _unwrap_field_qualifier(hint: Any) -> Any:
+    """Strip ``Required``, ``NotRequired``, ``ReadOnly``, and PEP 695 type aliases."""
+    while True:
+        unwrapped = _unwrap_type_alias(hint)
+        if unwrapped is not hint:
+            hint = unwrapped
+            continue
+        origin = get_origin(hint)
+        if origin in _FIELD_QUALIFIER_ORIGINS:
+            args = get_args(hint)
+            if args:
+                hint = args[0]
+                continue
+        return hint
+
+
+def _field_presence_qualifier(hint: Any) -> bool | None:
+    """Return ``True`` for ``Required``, ``False`` for ``NotRequired``, or ``None``."""
+    while True:
+        unwrapped = _unwrap_type_alias(hint)
+        if unwrapped is not hint:
+            hint = unwrapped
+            continue
+        origin = get_origin(hint)
+        if origin in _REQUIRED_ORIGINS:
+            return True
+        if origin in _NOT_REQUIRED_ORIGINS:
+            return False
+        if origin is Annotated or origin in _READONLY_ORIGINS:
+            args = get_args(hint)
+            if args:
+                hint = args[0]
+                continue
+        return None
+
+
+def _typeddict_required_keys(td_cls: Any, resolved: dict[str, Any]) -> frozenset[str]:
+    """Compute required keys for a ``TypedDict`` using resolved PEP 563 qualifiers."""
+    base_required = getattr(td_cls, "__required_keys__", None)
+    default_total = bool(getattr(td_cls, "__total__", True))
+    required: set[str] = set()
+    for k, fhint in resolved.items():
+        qual = _field_presence_qualifier(fhint)
+        if qual is True:
+            required.add(k)
+        elif qual is False:
+            continue
+        elif base_required is not None:
+            if k in base_required:
+                required.add(k)
+        elif default_total:
+            required.add(k)
+    return frozenset(required)
+
+
+def _strip_annotated(hint: Any) -> Any:
+    """Unwrap outer ``Annotated`` and field-presence qualifiers to the base type."""
+    while True:
+        hint = _unwrap_field_qualifier(hint)
+        if get_origin(hint) is Annotated:
+            hint = get_args(hint)[0]
+            continue
+        return hint
+
+
+def _is_wildcard_branch(branch: Any) -> bool:
+    base = _strip_annotated(branch)
+    return base is Any or isinstance(base, typing.TypeVar)
+
+
+def _order_branches_for_projection(branches: list[Any], value: Any) -> list[Any]:
+    """Order union branches so more-specific variants precede broader ones (stable otherwise)."""
+    ordered = list(branches)
+    n = len(ordered)
+    # 1. Stable insertion pass: move non-TypedDict subclasses ahead of their superclasses.
+    for i in range(n):
+        bi = _strip_annotated(ordered[i])
+        if not isinstance(bi, type) or bi is Any or _is_typeddict(bi):
+            continue
+        for j in range(i):
+            bj = _strip_annotated(ordered[j])
+            if (
+                isinstance(bj, type)
+                and bj is not Any
+                and not _is_typeddict(bj)
+                and bi is not bj
+                and issubclass(bi, bj)
+            ):
+                item = ordered.pop(i)
+                ordered.insert(j, item)
+                break
+
+    # 2. For dict values, prefer TypedDict branches matching more declared keys of ``value``.
+    if isinstance(value, dict):
+        td_indices = [idx for idx, br in enumerate(ordered) if _is_typeddict(_strip_annotated(br))]
+        if len(td_indices) > 1:
+            def _td_score(br: Any) -> tuple[int, int]:
+                td_cls = _strip_annotated(br)
+                resolved = _resolve_class_hints(td_cls)
+                matched = sum(1 for k in value if k in resolved)
+                req_count = len(_typeddict_required_keys(td_cls, resolved))
+                return (matched, req_count)
+
+            sorted_tds = sorted(
+                (ordered[idx] for idx in td_indices),
+                key=_td_score,
+                reverse=True,
+            )
+            for idx, br in zip(td_indices, sorted_tds, strict=True):
+                ordered[idx] = br
+    return ordered
+
+
+def _wire_check_int(v: Any) -> int:
+    if type(v) is not int:
+        raise ValueError(f"expected integer, got {type(v).__name__}")
+    if v < MIN_SAFE_INT or v > MAX_SAFE_INT:
+        raise ValueError(
+            f"integer {v} outside safe range [{MIN_SAFE_INT}, {MAX_SAFE_INT}]"
+        )
+    return v
+
+
+def _wire_check_float(v: Any) -> float:
+    if type(v) not in (int, float):
+        raise ValueError(f"expected number, got {type(v).__name__}")
     try:
-        return TypeAdapter(hint, config=_wire_config)
-    except Exception:  # noqa: BLE001 — pydantic.PydanticUserError per docs
-        return TypeAdapter(hint)
+        fval = float(v)
+    except OverflowError as exc:
+        raise ValueError("number overflows IEEE-754 float range") from exc
+    if not math.isfinite(fval):
+        raise ValueError("non-finite float is not allowed")
+    return fval
 
 
-def _adapters_for(
-    interface_cls: type, method_name: str
-) -> tuple[dict[str, TypeAdapter], TypeAdapter | None]:
-    """Return cached ``(param_adapters, return_adapter)`` for a wagon method.
+def _wire_check_bool(v: Any) -> bool:
+    if type(v) is not bool:
+        raise ValueError(f"expected boolean, got {type(v).__name__}")
+    return v
 
-    ``param_adapters``: dict of parameter name → ``TypeAdapter``, excluding
-        ``self`` and unannotated parameters (which pass through as raw values).
-    ``return_adapter``: ``TypeAdapter`` for the return type, or ``None`` when
-        the method has no return annotation.
 
-    String annotations (PEP 563) are resolved at first call using the method's
-    module globals; results are cached.
+def _wire_check_str(v: Any) -> str:
+    if type(v) is not str:
+        raise ValueError(f"expected string, got {type(v).__name__}")
+    return v
+
+
+def _wire_decode_bytes(v: Any) -> bytes:
+    if type(v) is not str:
+        raise ValueError(f"expected base64 string, got {type(v).__name__}")
+    try:
+        return decode_bytes_b64(v, "bytes")
+    except BadArgumentError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def _wire_check_any(v: Any) -> Any:
+    try:
+        return _validate_any_finite(v, "value")
+    except BadArgumentError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def _wire_check_dict(v: Any) -> dict[Any, Any]:
+    if type(v) is not dict:
+        raise ValueError(f"expected object, got {type(v).__name__}")
+    return v
+
+
+def _make_wire_key_gate(
+    struct_name: str, allowed_wire_keys: frozenset[str]
+) -> Callable[[Any], dict[Any, Any]]:
+    def _check(v: Any) -> dict[Any, Any]:
+        if type(v) is not dict:
+            raise ValueError(f"expected object for {struct_name}, got {type(v).__name__}")
+        for k in v:
+            if type(k) is not str or k not in allowed_wire_keys:
+                raise ValueError(f"unknown field {k!r} for {struct_name}")
+        return v
+
+    return _check
+
+
+def _wire_check_list(v: Any) -> list[Any]:
+    if type(v) is not list:
+        raise ValueError(f"expected array, got {type(v).__name__}")
+    return v
+
+
+def _wire_check_tuple(v: Any) -> tuple[Any, ...]:
+    if type(v) is not list:
+        raise ValueError(f"expected array for tuple, got {type(v).__name__}")
+    return tuple(v)
+
+
+def _python_check_int(v: Any) -> int:
+    if type(v) is not int:
+        raise ValueError(f"expected integer, got {type(v).__name__}")
+    return v
+
+
+def _python_check_float(v: Any) -> float:
+    if type(v) not in (int, float):
+        raise ValueError(f"expected number, got {type(v).__name__}")
+    try:
+        fval = float(v)
+    except OverflowError as exc:
+        raise ValueError("number overflows IEEE-754 float range") from exc
+    if not math.isfinite(fval):
+        raise ValueError("non-finite float is not allowed")
+    return fval
+
+
+def _python_check_deque(v: Any) -> collections.deque[Any]:
+    if not isinstance(v, collections.deque):
+        raise ValueError(f"expected deque, got {type(v).__name__}")
+    return v
+
+
+class _DefaultBox:
+    """Sentinel wrapping a Python field default when ``validate_default=True``."""
+
+    __slots__ = ("value",)
+
+    def __init__(self, value: Any) -> None:
+        self.value = value
+
+
+def _unwrap_default_box(v: Any) -> Any:
+    if type(v) is not _DefaultBox:
+        raise ValueError("not a Python default value")
+    return v.value
+
+
+def _make_default_box_factory(default: Any) -> Callable[[], _DefaultBox]:
+    def _factory() -> _DefaultBox:
+        return _DefaultBox(copy.deepcopy(default))
+
+    return _factory
+
+
+def _wrap_default_factory(
+    factory: Callable[..., Any], takes_data: bool
+) -> Callable[..., _DefaultBox]:
+    if takes_data:
+        def _factory_with_data(data: dict[str, Any]) -> _DefaultBox:
+            return _DefaultBox(factory(data))
+
+        return _factory_with_data
+
+    def _factory_no_data() -> _DefaultBox:
+        return _DefaultBox(factory())
+
+    return _factory_no_data
+
+
+def _is_namedtuple_cls(obj: Any) -> bool:
+    return isinstance(obj, type) and issubclass(obj, tuple) and hasattr(obj, "_fields")
+
+
+def _wrap_before(
+    fn: Callable[[Any], Any],
+    schema: dict[str, Any],
+    *,
+    ref: str | None = None,
+) -> dict[str, Any]:
+    """Wrap ``schema`` in a before-validator, hoisting any ``ref`` onto the wrapper."""
+    hoisted_ref = ref if ref is not None else schema.pop("ref", None)
+    return core_schema.no_info_before_validator_function(fn, schema, ref=hoisted_ref)
+
+
+def _extract_str_config(cfg: dict[str, Any]) -> dict[str, Any] | None:
+    mapping = {
+        "str_strip_whitespace": "strip_whitespace",
+        "str_to_lower": "to_lower",
+        "str_to_upper": "to_upper",
+        "str_min_length": "min_length",
+        "str_max_length": "max_length",
+    }
+    out = {dst: cfg[src] for src, dst in mapping.items() if src in cfg}
+    return out or None
+
+
+def _str_cfg_key(str_cfg: dict[str, Any] | None) -> str:
+    if not str_cfg:
+        return ""
+    return ",".join(f"{k}={v!r}" for k, v in sorted(str_cfg.items()))
+
+
+def _collect_referenced_defs(
+    schema: dict[str, Any],
+    defs: dict[str, dict[str, Any]],
+    *,
+    stop_refs: frozenset[str] = frozenset(),
+) -> list[str]:
+    """Collect transitive ``definition-ref`` names from ``defs`` referenced by ``schema``."""
+    if not defs:
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    queue: list[Any] = [schema]
+    while queue:
+        node = queue.pop()
+        if isinstance(node, dict):
+            if node.get("type") == "definition-ref":
+                ref_name = node.get("schema_ref")
+                if isinstance(ref_name, str) and ref_name in defs and ref_name not in seen:
+                    seen.add(ref_name)
+                    found.append(ref_name)
+                    if ref_name not in stop_refs:
+                        queue.append(defs[ref_name])
+            else:
+                for val in node.values():
+                    if isinstance(val, (dict, list, tuple)):
+                        queue.append(val)
+        elif isinstance(node, (list, tuple)):
+            for item in node:
+                if isinstance(item, (dict, list, tuple)):
+                    queue.append(item)
+    return found
+
+
+def _compile_python_validator(
+    schema: dict[str, Any],
+    defs: dict[str, dict[str, Any]],
+    *,
+    from_wire_predecode: bool,
+    extra_defs: dict[str, dict[str, Any] | None] | None = None,
+    self_overrides: dict[str, dict[str, Any]] | None = None,
+) -> SchemaValidator:
+    ready_extra = {k: v for k, v in (extra_defs or {}).items() if v is not None}
+    pool = {**defs, **ready_extra}
+    stop_refs = frozenset(self_overrides.keys()) if self_overrides else frozenset()
+    needed_refs = _collect_referenced_defs(schema, pool, stop_refs=stop_refs)
+    if needed_refs:
+        local_extra: dict[str, dict[str, Any] | None] = dict(ready_extra)
+        transformed_defs: list[dict[str, Any]] = []
+        emitted_refs: set[str] = set()
+        for ref_name in needed_refs:
+            if self_overrides and ref_name in self_overrides:
+                transformed_defs.append(self_overrides[ref_name])
+                emitted_refs.add(ref_name)
+            elif ref_name in ready_extra:
+                transformed_defs.append(ready_extra[ref_name])
+                emitted_refs.add(ref_name)
+            else:
+                transformed = _transform_python_schema(
+                    defs[ref_name],
+                    defs,
+                    from_wire_predecode=from_wire_predecode,
+                    extra_defs=local_extra,
+                )
+                transformed_defs.append(transformed)
+                emitted_refs.add(ref_name)
+        for extra_ref, extra_schema in local_extra.items():
+            if extra_schema is not None and extra_ref not in emitted_refs:
+                transformed_defs.append(extra_schema)
+                emitted_refs.add(extra_ref)
+        return SchemaValidator(core_schema.definitions_schema(schema, transformed_defs))
+    return SchemaValidator(schema)
+
+
+_JSON_NULL = "null"
+_JSON_BOOL = "bool"
+_JSON_NUMBER = "number"
+_JSON_STRING = "str"
+_JSON_ARRAY = "array"
+_JSON_OBJECT = "object"
+_ALL_JSON_TYPES = frozenset(
+    {_JSON_NULL, _JSON_BOOL, _JSON_NUMBER, _JSON_STRING, _JSON_ARRAY, _JSON_OBJECT}
+)
+
+
+def _schema_wire_json_types(
+    schema: dict[str, Any],
+    defs: dict[str, dict[str, Any]],
+    _seen: frozenset[str] = frozenset(),
+) -> frozenset[str]:
+    """Return the set of JSON wire value types accepted by ``schema``."""
+    st = schema.get("type")
+    if st == "none":
+        return frozenset({_JSON_NULL})
+    if st == "bool":
+        return frozenset({_JSON_BOOL})
+    if st in ("int", "float"):
+        return frozenset({_JSON_NUMBER})
+    if st in ("str", "bytes", "enum"):
+        return frozenset({_JSON_STRING})
+    if st in ("list", "tuple", "set", "frozenset", "deque", "named-tuple"):
+        return frozenset({_JSON_ARRAY})
+    if st == "call":
+        return frozenset({_JSON_ARRAY}) if _is_namedtuple_cls(schema.get("function")) else _ALL_JSON_TYPES
+    if st in ("dict", "typed-dict", "dataclass", "dataclass-args", "model-fields", "tagged-union"):
+        return frozenset({_JSON_OBJECT})
+    if st == "model":
+        if schema.get("root_model"):
+            inner = schema.get("schema")
+            return _schema_wire_json_types(inner, defs, _seen) if isinstance(inner, dict) else _ALL_JSON_TYPES
+        return frozenset({_JSON_OBJECT})
+    if st == "literal":
+        out: set[str] = set()
+        for lit in schema.get("expected", ()):
+            if lit is None:
+                out.add(_JSON_NULL)
+            elif isinstance(lit, bool):
+                out.add(_JSON_BOOL)
+            elif isinstance(lit, (int, float)):
+                out.add(_JSON_NUMBER)
+            elif isinstance(lit, (str, enum.Enum)):
+                out.add(_JSON_STRING)
+            else:
+                return _ALL_JSON_TYPES
+        return frozenset(out)
+    if st == "any":
+        return _ALL_JSON_TYPES
+    if st == "nullable":
+        inner = schema.get("schema")
+        base = _schema_wire_json_types(inner, defs, _seen) if isinstance(inner, dict) else _ALL_JSON_TYPES
+        return base | frozenset({_JSON_NULL})
+    if st in (
+        "default",
+        "function-before",
+        "function-after",
+        "function-wrap",
+        "custom-error",
+    ):
+        inner = schema.get("schema")
+        return _schema_wire_json_types(inner, defs, _seen) if isinstance(inner, dict) else _ALL_JSON_TYPES
+    if st == "function-plain":
+        ser = schema.get("serialization")
+        if isinstance(ser, dict) and isinstance(ser.get("schema"), dict):
+            return _schema_wire_json_types(ser["schema"], defs, _seen)
+        return _ALL_JSON_TYPES
+    if st == "chain":
+        steps = schema.get("steps", ())
+        return _schema_wire_json_types(steps[0], defs, _seen) if steps else _ALL_JSON_TYPES
+    if st == "lax-or-strict":
+        inner = schema.get("lax_schema") or schema.get("strict_schema")
+        return _schema_wire_json_types(inner, defs, _seen) if isinstance(inner, dict) else _ALL_JSON_TYPES
+    if st == "json-or-python":
+        inner = schema.get("python_schema")
+        return _schema_wire_json_types(inner, defs, _seen) if isinstance(inner, dict) else _ALL_JSON_TYPES
+    if st == "union":
+        acc: set[str] = set()
+        for ch in schema.get("choices", ()):
+            ch_s = ch[0] if isinstance(ch, tuple) else ch
+            if isinstance(ch_s, dict):
+                acc.update(_schema_wire_json_types(ch_s, defs, _seen))
+        return frozenset(acc)
+    if st == "definitions":
+        new_defs = {
+            **defs,
+            **{
+                d["ref"]: d
+                for d in schema.get("definitions", ())
+                if isinstance(d, dict) and "ref" in d
+            },
+        }
+        return _schema_wire_json_types(schema["schema"], new_defs, _seen)
+    if st == "definition-ref":
+        ref_name = schema["schema_ref"]
+        if ref_name in _seen or ref_name not in defs:
+            return _ALL_JSON_TYPES
+        return _schema_wire_json_types(defs[ref_name], defs, _seen | {ref_name})
+    return _ALL_JSON_TYPES
+
+
+def _schema_has_before_or_wrap_validator(
+    schema: dict[str, Any],
+    defs: dict[str, dict[str, Any]],
+    _seen: frozenset[str] = frozenset(),
+) -> bool:
+    st = schema.get("type")
+    if st in ("function-before", "function-wrap", "function-plain"):
+        return True
+    if st == "definitions":
+        new_defs = {
+            **defs,
+            **{
+                d["ref"]: d
+                for d in schema.get("definitions", ())
+                if isinstance(d, dict) and "ref" in d
+            },
+        }
+        return _schema_has_before_or_wrap_validator(schema["schema"], new_defs, _seen)
+    if st == "definition-ref":
+        ref_name = schema["schema_ref"]
+        if ref_name in _seen or ref_name not in defs:
+            return False
+        return _schema_has_before_or_wrap_validator(defs[ref_name], defs, _seen | {ref_name})
+    if st in ("nullable", "default", "function-after", "custom-error"):
+        inner = schema.get("schema")
+        return isinstance(inner, dict) and _schema_has_before_or_wrap_validator(inner, defs, _seen)
+    if st == "model" and schema.get("root_model"):
+        inner = schema.get("schema")
+        return isinstance(inner, dict) and _schema_has_before_or_wrap_validator(inner, defs, _seen)
+    if st == "chain":
+        return any(
+            isinstance(step, dict) and _schema_has_before_or_wrap_validator(step, defs, _seen)
+            for step in schema.get("steps", ())
+        )
+    if st == "lax-or-strict":
+        inner = schema.get("lax_schema") or schema.get("strict_schema")
+        return isinstance(inner, dict) and _schema_has_before_or_wrap_validator(inner, defs, _seen)
+    if st == "json-or-python":
+        inner = schema.get("python_schema")
+        return isinstance(inner, dict) and _schema_has_before_or_wrap_validator(inner, defs, _seen)
+    if st == "union":
+        return any(
+            isinstance(ch_s := (ch[0] if isinstance(ch, tuple) else ch), dict)
+            and _schema_has_before_or_wrap_validator(ch_s, defs, _seen)
+            for ch in schema.get("choices", ())
+        )
+    return False
+
+
+def _schema_has_stage2_check(
+    schema: dict[str, Any],
+    defs: dict[str, dict[str, Any]],
+    *,
+    str_cfg: dict[str, Any] | None = None,
+    _seen: frozenset[str] = frozenset(),
+) -> bool:
+    """Return True if ``schema`` can reject a value in Stage 2 after passing Stage 1."""
+    st = schema.get("type")
+    if st in (
+        "function-before",
+        "function-after",
+        "function-wrap",
+        "function-plain",
+        "model",
+        "model-fields",
+        "dataclass",
+        "dataclass-args",
+        "typed-dict",
+        "named-tuple",
+        "call",
+        "arguments",
+    ):
+        return True
+    if st in ("int", "float"):
+        return any(k in schema for k in ("gt", "ge", "lt", "le", "multiple_of"))
+    if st == "str":
+        if any(k in schema for k in ("min_length", "max_length", "pattern")):
+            return True
+        return bool(str_cfg and any(k in str_cfg for k in ("min_length", "max_length")))
+    if st == "bytes":
+        return any(k in schema for k in ("min_length", "max_length"))
+    if st in ("list", "set", "frozenset", "deque"):
+        if any(k in schema for k in ("min_length", "max_length")):
+            return True
+        items = schema.get("items_schema")
+        return isinstance(items, dict) and _schema_has_stage2_check(
+            items, defs, str_cfg=str_cfg, _seen=_seen
+        )
+    if st == "dict":
+        if any(k in schema for k in ("min_length", "max_length")):
+            return True
+        ks = schema.get("keys_schema")
+        vs = schema.get("values_schema")
+        return (
+            isinstance(ks, dict)
+            and _schema_has_stage2_check(ks, defs, str_cfg=str_cfg, _seen=_seen)
+        ) or (
+            isinstance(vs, dict)
+            and _schema_has_stage2_check(vs, defs, str_cfg=str_cfg, _seen=_seen)
+        )
+    if st == "tuple":
+        if "variadic_item_index" not in schema:
+            return True
+        return any(
+            isinstance(s, dict)
+            and _schema_has_stage2_check(s, defs, str_cfg=str_cfg, _seen=_seen)
+            for s in schema.get("items_schema", ())
+        )
+    if st in ("nullable", "default", "custom-error"):
+        inner = schema.get("schema")
+        return isinstance(inner, dict) and _schema_has_stage2_check(
+            inner, defs, str_cfg=str_cfg, _seen=_seen
+        )
+    if st == "chain":
+        steps = schema.get("steps", ())
+        return len(steps) > 1 or (
+            bool(steps)
+            and isinstance(steps[0], dict)
+            and _schema_has_stage2_check(steps[0], defs, str_cfg=str_cfg, _seen=_seen)
+        )
+    if st == "lax-or-strict":
+        inner = schema.get("lax_schema") or schema.get("strict_schema")
+        return isinstance(inner, dict) and _schema_has_stage2_check(
+            inner, defs, str_cfg=str_cfg, _seen=_seen
+        )
+    if st == "json-or-python":
+        inner = schema.get("python_schema")
+        return isinstance(inner, dict) and _schema_has_stage2_check(
+            inner, defs, str_cfg=str_cfg, _seen=_seen
+        )
+    if st == "union":
+        return any(
+            isinstance(ch_s := (ch[0] if isinstance(ch, tuple) else ch), dict)
+            and _schema_has_stage2_check(ch_s, defs, str_cfg=str_cfg, _seen=_seen)
+            for ch in schema.get("choices", ())
+        )
+    if st == "tagged-union":
+        return True
+    if st == "definitions":
+        new_defs = {
+            **defs,
+            **{
+                d["ref"]: d
+                for d in schema.get("definitions", ())
+                if isinstance(d, dict) and "ref" in d
+            },
+        }
+        return _schema_has_stage2_check(
+            schema["schema"], new_defs, str_cfg=str_cfg, _seen=_seen
+        )
+    if st == "definition-ref":
+        ref_name = schema["schema_ref"]
+        if ref_name in _seen or ref_name not in defs:
+            return True
+        return _schema_has_stage2_check(
+            defs[ref_name], defs, str_cfg=str_cfg, _seen=_seen | {ref_name}
+        )
+    return False
+
+
+def _union_defers_to_stage2(
+    choices: list[Any] | tuple[Any, ...],
+    defs: dict[str, dict[str, Any]],
+    *,
+    str_cfg: dict[str, Any] | None = None,
+) -> bool:
+    """Return True if Stage 1 must preserve the original JSON value for Stage-2 resolution."""
+    concrete: list[dict[str, Any]] = []
+    wildcards: list[dict[str, Any]] = []
+    for ch in choices:
+        ch_s = ch[0] if isinstance(ch, tuple) else ch
+        if not isinstance(ch_s, dict):
+            continue
+        if _schema_has_before_or_wrap_validator(ch_s, defs):
+            return True
+        (wildcards if _is_any_core_schema(ch_s) else concrete).append(ch_s)
+    ordered = [*concrete, *wildcards]
+    for i in range(len(ordered) - 1):
+        if not _schema_has_stage2_check(ordered[i], defs, str_cfg=str_cfg):
+            continue
+        types_i = _schema_wire_json_types(ordered[i], defs)
+        for j in range(i + 1, len(ordered)):
+            if types_i & _schema_wire_json_types(ordered[j], defs):
+                return True
+    return False
+
+
+def _make_check_only_validator(check_schema: dict[str, Any]) -> Callable[[Any], Any]:
+    """Validate wire conformance against ``check_schema`` while preserving the original JSON value."""
+    checker = SchemaValidator(check_schema)
+
+    def _check_and_keep(v: Any) -> Any:
+        checker.validate_python(v)
+        return v
+
+    return _check_and_keep
+
+
+def _register_field_alias_keys(
+    field_validators: dict[str, SchemaValidator],
+    fname: str,
+    fdef: dict[str, Any],
+    validator: SchemaValidator,
+) -> bool:
+    """Register ``fname`` and any simple string ``validation_alias`` keys.
+
+    Returns ``True`` if a non-string path alias was encountered (so unknown top-level
+    keys should be deferred to Stage 2 instead of rejected in Stage 1).
     """
+    field_validators[fname] = validator
+    va = fdef.get("validation_alias")
+    if va is None:
+        return False
+    if isinstance(va, str):
+        field_validators[va] = validator
+        return False
+    if isinstance(va, list):
+        if all(isinstance(item, list) and len(item) == 1 and isinstance(item[0], str) for item in va):
+            for item in va:
+                field_validators[item[0]] = validator
+            return False
+    return True
+
+
+def _make_dict_fields_predecoder(
+    field_validators: dict[str, SchemaValidator],
+    *,
+    allow_unmapped_keys: bool,
+) -> Callable[[Any], dict[str, Any]]:
+    def _predecode(v: Any) -> dict[str, Any]:
+        if type(v) is not dict:
+            raise ValueError(f"expected object, got {type(v).__name__}")
+        out: dict[str, Any] = {}
+        for k, val in v.items():
+            if type(k) is not str:
+                raise ValueError(f"object key must be string, got {type(k).__name__}")
+            fv = field_validators.get(k)
+            if fv is not None:
+                out[k] = fv.validate_python(val)
+            elif allow_unmapped_keys:
+                out[k] = val
+            else:
+                raise ValueError(f"unknown field {k!r}")
+        return out
+
+    return _predecode
+
+
+def _make_lazy_predecoder(
+    target_schema: dict[str, Any],
+    defs: dict[str, dict[str, Any]],
+) -> Callable[[Any], Any]:
+    compiled: list[SchemaValidator] = []
+
+    def _run(v: Any) -> Any:
+        if not compiled:
+            compiled.append(
+                SchemaValidator(_wire_predecode_schema(target_schema, defs))
+            )
+        return compiled[0].validate_python(v)
+
+    return _run
+
+
+def _wire_predecode_schema(
+    schema: dict[str, Any],
+    defs: dict[str, dict[str, Any]],
+    *,
+    str_cfg: dict[str, Any] | None = None,
+    struct_binding: StructBinding | None = None,
+    _seen_refs: frozenset[str] = frozenset(),
+) -> dict[str, Any]:
+    """Build a Stage-1 Wire 2 type/bounds check & wire-to-Python pre-decode schema.
+
+    Runs BEFORE user ``BeforeValidator`` / ``WrapValidator`` / ``PlainValidator``
+    and custom ``BaseModel.__init__`` so application code cannot bypass Wire 2
+    type checks and receives decoded Python representations where unambiguous.
+    """
+    st = schema.get("type")
+
+    if st == "definitions":
+        new_defs = {
+            **defs,
+            **{
+                d["ref"]: d
+                for d in schema.get("definitions", ())
+                if isinstance(d, dict) and "ref" in d
+            },
+        }
+        return _wire_predecode_schema(
+            schema["schema"],
+            new_defs,
+            str_cfg=str_cfg,
+            struct_binding=struct_binding,
+            _seen_refs=_seen_refs,
+        )
+
+    if st == "definition-ref":
+        ref_name = schema["schema_ref"]
+        target = defs.get(ref_name)
+        if target is None:
+            return _wrap_before(_wire_check_any, core_schema.any_schema())
+        if ref_name in _seen_refs:
+            return core_schema.no_info_plain_validator_function(
+                _make_lazy_predecoder(target, defs)
+            )
+        return _wire_predecode_schema(
+            target,
+            defs,
+            str_cfg=str_cfg,
+            _seen_refs=_seen_refs | {ref_name},
+        )
+
+    if st in (
+        "function-before",
+        "function-after",
+        "function-wrap",
+        "custom-error",
+    ):
+        if "schema" in schema:
+            return _wire_predecode_schema(
+                schema["schema"],
+                defs,
+                str_cfg=str_cfg,
+                struct_binding=struct_binding,
+                _seen_refs=_seen_refs,
+            )
+        return _wrap_before(_wire_check_any, core_schema.any_schema())
+
+    if st == "default":
+        if "schema" in schema:
+            return _wire_predecode_schema(
+                schema["schema"],
+                defs,
+                str_cfg=str_cfg,
+                _seen_refs=_seen_refs,
+            )
+        return _wrap_before(_wire_check_any, core_schema.any_schema())
+
+    if st == "function-plain":
+        ser = schema.get("serialization")
+        if isinstance(ser, dict) and isinstance(ser.get("schema"), dict):
+            return _wire_predecode_schema(
+                ser["schema"],
+                defs,
+                str_cfg=str_cfg,
+                struct_binding=struct_binding,
+                _seen_refs=_seen_refs,
+            )
+        return _wrap_before(_wire_check_any, core_schema.any_schema())
+
+    if st == "nullable":
+        return core_schema.nullable_schema(
+            _wire_predecode_schema(
+                schema["schema"],
+                defs,
+                str_cfg=str_cfg,
+                _seen_refs=_seen_refs,
+            )
+        )
+
+    if st == "chain":
+        steps = schema.get("steps", ())
+        if steps:
+            return _wire_predecode_schema(
+                steps[0],
+                defs,
+                str_cfg=str_cfg,
+                struct_binding=struct_binding,
+                _seen_refs=_seen_refs,
+            )
+        return _wrap_before(_wire_check_any, core_schema.any_schema())
+
+    if st == "lax-or-strict":
+        inner = schema.get("lax_schema") or schema.get("strict_schema")
+        if isinstance(inner, dict):
+            return _wire_predecode_schema(
+                inner,
+                defs,
+                str_cfg=str_cfg,
+                struct_binding=struct_binding,
+                _seen_refs=_seen_refs,
+            )
+        return _wrap_before(_wire_check_any, core_schema.any_schema())
+
+    if st == "call":
+        call_out: dict[str, Any] = {
+            "type": "call",
+            "function": schema["function"],
+            "arguments_schema": _wire_predecode_schema(
+                schema["arguments_schema"],
+                defs,
+                str_cfg=str_cfg,
+                _seen_refs=_seen_refs,
+            ),
+        }
+        if _is_namedtuple_cls(schema.get("function")):
+            return _wrap_before(_wire_check_tuple, call_out)
+        return call_out
+
+    if st == "arguments":
+        args_out = dict(schema)
+        args_out.pop("ref", None)
+        args_out["arguments_schema"] = [
+            {
+                **param,
+                "schema": _wire_predecode_schema(
+                    param["schema"], defs, str_cfg=str_cfg, _seen_refs=_seen_refs
+                ),
+            }
+            for param in schema.get("arguments_schema", ())
+        ]
+        if "var_args_schema" in args_out:
+            args_out["var_args_schema"] = _wire_predecode_schema(
+                args_out["var_args_schema"],
+                defs,
+                str_cfg=str_cfg,
+                _seen_refs=_seen_refs,
+            )
+        if "var_kwargs_schema" in args_out:
+            args_out["var_kwargs_schema"] = _wire_predecode_schema(
+                args_out["var_kwargs_schema"],
+                defs,
+                str_cfg=str_cfg,
+                _seen_refs=_seen_refs,
+            )
+        return args_out
+
+    if st == "json-or-python":
+        return _wire_predecode_schema(
+            schema["python_schema"],
+            defs,
+            str_cfg=str_cfg,
+            struct_binding=struct_binding,
+            _seen_refs=_seen_refs,
+        )
+
+    if st == "union":
+        raw_choices = schema.get("choices", ())
+        concrete: list[Any] = []
+        wildcards: list[Any] = []
+        for choice in raw_choices:
+            ch_schema = choice[0] if isinstance(choice, tuple) else choice
+            is_wild = _is_any_core_schema(ch_schema)
+            pre_ch = _wire_predecode_schema(
+                ch_schema,
+                defs,
+                str_cfg=str_cfg,
+                _seen_refs=_seen_refs,
+            )
+            if isinstance(choice, tuple):
+                pre_ch = (pre_ch, choice[1])
+            (wildcards if is_wild else concrete).append(pre_ch)
+        pre_union = core_schema.union_schema([*concrete, *wildcards], mode="left_to_right")
+        if _union_defers_to_stage2(raw_choices, defs, str_cfg=str_cfg):
+            return core_schema.no_info_plain_validator_function(
+                _make_check_only_validator(pre_union)
+            )
+        return pre_union
+
+    if st == "tagged-union":
+        choices = {
+            k: _wire_predecode_schema(
+                v, defs, str_cfg=str_cfg, _seen_refs=_seen_refs
+            )
+            for k, v in schema.get("choices", {}).items()
+        }
+        return core_schema.tagged_union_schema(
+            choices, schema["discriminator"], from_attributes=False
+        )
+
+    if st == "model":
+        cfg = schema.get("config") or {}
+        model_str_cfg = _extract_str_config(cfg)
+        is_root_model = bool(schema.get("root_model"))
+        binding = None if is_root_model else PydanticModelAdapter.bind(schema["cls"])
+        return _wire_predecode_schema(
+            schema["schema"],
+            defs,
+            str_cfg=model_str_cfg,
+            struct_binding=binding,
+            _seen_refs=_seen_refs,
+        )
+
+    if st == "model-fields":
+        field_validators: dict[str, SchemaValidator] = {}
+        allow_unmapped = False
+        orig_fields = schema.get("fields", {})
+        if struct_binding is not None:
+            for wf in struct_binding.wire_fields:
+                fdef = orig_fields.get(wf.py_name)
+                if fdef is None:
+                    continue
+                field_validators[wf.wire_name] = SchemaValidator(
+                    _wire_predecode_schema(
+                        fdef["schema"], defs, str_cfg=str_cfg, _seen_refs=_seen_refs
+                    )
+                )
+        else:
+            for fname, fdef in orig_fields.items():
+                fv = SchemaValidator(
+                    _wire_predecode_schema(
+                        fdef["schema"], defs, str_cfg=str_cfg, _seen_refs=_seen_refs
+                    )
+                )
+                if _register_field_alias_keys(field_validators, fname, fdef, fv):
+                    allow_unmapped = True
+        return core_schema.no_info_plain_validator_function(
+            _make_dict_fields_predecoder(
+                field_validators,
+                allow_unmapped_keys=allow_unmapped,
+            )
+        )
+
+    if st == "dataclass":
+        cfg = schema.get("config") or {}
+        dc_str_cfg = _extract_str_config(cfg)
+        binding_dc = DataclassAdapter.bind(schema["cls"])
+        return _wire_predecode_schema(
+            schema["schema"],
+            defs,
+            str_cfg=dc_str_cfg,
+            struct_binding=binding_dc,
+            _seen_refs=_seen_refs,
+        )
+
+    if st == "dataclass-args":
+        field_validators_dc: dict[str, SchemaValidator] = {}
+        allow_unmapped_dc = False
+        if struct_binding is not None:
+            orig_by_name = {fdef["name"]: fdef for fdef in schema.get("fields", ())}
+            for wf in struct_binding.wire_fields:
+                fdef = orig_by_name.get(wf.py_name)
+                if fdef is None:
+                    continue
+                field_validators_dc[wf.wire_name] = SchemaValidator(
+                    _wire_predecode_schema(
+                        fdef["schema"], defs, str_cfg=str_cfg, _seen_refs=_seen_refs
+                    )
+                )
+        else:
+            for fdef in schema.get("fields", ()):
+                fv = SchemaValidator(
+                    _wire_predecode_schema(
+                        fdef["schema"], defs, str_cfg=str_cfg, _seen_refs=_seen_refs
+                    )
+                )
+                if _register_field_alias_keys(field_validators_dc, fdef["name"], fdef, fv):
+                    allow_unmapped_dc = True
+        return core_schema.no_info_plain_validator_function(
+            _make_dict_fields_predecoder(
+                field_validators_dc,
+                allow_unmapped_keys=allow_unmapped_dc,
+            )
+        )
+
+    if st == "typed-dict":
+        field_validators_td: dict[str, SchemaValidator] = {}
+        allow_unmapped_td = False
+        for fname, fdef in schema.get("fields", {}).items():
+            fv = SchemaValidator(
+                _wire_predecode_schema(
+                    fdef["schema"], defs, str_cfg=str_cfg, _seen_refs=_seen_refs
+                )
+            )
+            if _register_field_alias_keys(field_validators_td, fname, fdef, fv):
+                allow_unmapped_td = True
+        return core_schema.no_info_plain_validator_function(
+            _make_dict_fields_predecoder(
+                field_validators_td,
+                allow_unmapped_keys=allow_unmapped_td,
+            )
+        )
+
+    if st == "list":
+        items = _wire_predecode_schema(
+            schema.get("items_schema") or core_schema.any_schema(),
+            defs,
+            str_cfg=str_cfg,
+            _seen_refs=_seen_refs,
+        )
+        return core_schema.list_schema(items, strict=True)
+
+    if st == "set":
+        items = _wire_predecode_schema(
+            schema.get("items_schema") or core_schema.any_schema(),
+            defs,
+            str_cfg=str_cfg,
+            _seen_refs=_seen_refs,
+        )
+        return _wrap_before(_wire_check_list, core_schema.set_schema(items, strict=False))
+
+    if st == "frozenset":
+        items = _wire_predecode_schema(
+            schema.get("items_schema") or core_schema.any_schema(),
+            defs,
+            str_cfg=str_cfg,
+            _seen_refs=_seen_refs,
+        )
+        return _wrap_before(
+            _wire_check_list, core_schema.frozenset_schema(items, strict=False)
+        )
+
+    if st == "deque":
+        items = _wire_predecode_schema(
+            schema.get("items_schema") or core_schema.any_schema(),
+            defs,
+            str_cfg=str_cfg,
+            _seen_refs=_seen_refs,
+        )
+        return core_schema.no_info_after_validator_function(
+            collections.deque,
+            _wrap_before(_wire_check_list, core_schema.list_schema(items, strict=True)),
+        )
+
+    if st == "tuple":
+        items_list = [
+            _wire_predecode_schema(s, defs, str_cfg=str_cfg, _seen_refs=_seen_refs)
+            for s in schema.get("items_schema", ())
+        ]
+        tup: dict[str, Any] = {
+            "type": "tuple",
+            "items_schema": items_list,
+            "strict": True,
+        }
+        if "variadic_item_index" in schema:
+            tup["variadic_item_index"] = schema["variadic_item_index"]
+        return _wrap_before(_wire_check_tuple, tup)
+
+    if st == "named-tuple":
+        nt_fields = [
+            {
+                **fdef,
+                "schema": _wire_predecode_schema(
+                    fdef["schema"], defs, str_cfg=str_cfg, _seen_refs=_seen_refs
+                ),
+            }
+            for fdef in schema.get("fields", ())
+        ]
+        nt: dict[str, Any] = {
+            "type": "named-tuple",
+            "cls": schema["cls"],
+            "fields": nt_fields,
+            "strict": False,
+        }
+        return _wrap_before(_wire_check_tuple, nt)
+
+    if st == "dict":
+        keys = _wire_predecode_schema(
+            schema.get("keys_schema") or core_schema.str_schema(),
+            defs,
+            str_cfg=str_cfg,
+            _seen_refs=_seen_refs,
+        )
+        vals = _wire_predecode_schema(
+            schema.get("values_schema") or core_schema.any_schema(),
+            defs,
+            str_cfg=str_cfg,
+            _seen_refs=_seen_refs,
+        )
+        return _wrap_before(_wire_check_dict, core_schema.dict_schema(keys, vals, strict=True))
+
+    if st == "bytes":
+        return _wrap_before(_wire_decode_bytes, core_schema.bytes_schema(strict=True))
+
+    if st == "int":
+        return _wrap_before(_wire_check_int, core_schema.int_schema(strict=True))
+
+    if st == "float":
+        return _wrap_before(
+            _wire_check_float, core_schema.float_schema(strict=True, allow_inf_nan=False)
+        )
+
+    if st == "bool":
+        return _wrap_before(_wire_check_bool, core_schema.bool_schema(strict=True))
+
+    if st == "str":
+        return _wrap_before(_wire_check_str, core_schema.str_schema(strict=True))
+
+    if st == "none":
+        return core_schema.none_schema()
+
+    if st == "literal":
+        return _wrap_before(
+            _make_literal_checker(tuple(schema["expected"])),
+            core_schema.literal_schema(schema["expected"]),
+        )
+
+    if st == "enum":
+        return _wrap_before(
+            _make_enum_checker(schema["cls"]),
+            core_schema.enum_schema(schema["cls"], schema["members"], strict=True),
+        )
+
+    if st == "any":
+        return _wrap_before(_wire_check_any, core_schema.any_schema())
+
+    return _wrap_before(_wire_check_any, core_schema.any_schema())
+
+
+def _transform_python_schema(
+    schema: dict[str, Any],
+    defs: dict[str, dict[str, Any]],
+    *,
+    validate_default: bool = False,
+    str_cfg: dict[str, Any] | None = None,
+    from_wire_predecode: bool = False,
+    extra_defs: dict[str, dict[str, Any] | None] | None = None,
+    struct_binding: StructBinding | None = None,
+) -> dict[str, Any]:
+    """Rewrite a ``core_schema`` for Stage-2 strict Python validation (post wire decode)."""
+    out = dict(schema)
+    st = out.get("type")
+
+    if st == "definitions":
+        new_defs = {
+            **defs,
+            **{
+                d["ref"]: d
+                for d in out.get("definitions", ())
+                if isinstance(d, dict) and "ref" in d
+            },
+        }
+        out["schema"] = _transform_python_schema(
+            out["schema"],
+            new_defs,
+            validate_default=validate_default,
+            str_cfg=str_cfg,
+            from_wire_predecode=from_wire_predecode,
+            extra_defs=extra_defs,
+            struct_binding=struct_binding,
+        )
+        out["definitions"] = [
+            _transform_python_schema(
+                d,
+                new_defs,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+            )
+            for d in out.get("definitions", ())
+        ]
+        return out
+
+    if st == "definition-ref":
+        ref_name = out["schema_ref"]
+        if extra_defs is not None and ref_name in defs:
+            target_type = defs[ref_name].get("type")
+            eff_str_cfg = None if target_type in ("model", "dataclass") else str_cfg
+            spec_ref = f"{ref_name}#py:{int(from_wire_predecode)}:{_str_cfg_key(eff_str_cfg)}"
+            if spec_ref not in extra_defs:
+                extra_defs[spec_ref] = None
+                target = dict(defs[ref_name])
+                target["ref"] = spec_ref
+                transformed = _transform_python_schema(
+                    target,
+                    defs,
+                    str_cfg=eff_str_cfg,
+                    from_wire_predecode=from_wire_predecode,
+                    extra_defs=extra_defs,
+                )
+                transformed["ref"] = spec_ref
+                extra_defs[spec_ref] = transformed
+            return {"type": "definition-ref", "schema_ref": spec_ref}
+        return out
+
+    if st in (
+        "function-after",
+        "function-before",
+        "function-wrap",
+        "custom-error",
+    ):
+        if "schema" in out:
+            out["schema"] = _transform_python_schema(
+                out["schema"],
+                defs,
+                validate_default=validate_default,
+                str_cfg=str_cfg,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+                struct_binding=struct_binding,
+            )
+        return out
+
+    if st == "nullable":
+        if "schema" in out:
+            out["schema"] = _transform_python_schema(
+                out["schema"],
+                defs,
+                validate_default=validate_default,
+                str_cfg=str_cfg,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+            )
+        return out
+
+    if st == "default":
+        eff_vd = out.get("validate_default") if "validate_default" in out else validate_default
+        if eff_vd and "schema" in out:
+            raw_inner = out["schema"]
+            if "default" in out:
+                raw_default = out.pop("default")
+                out["default_factory"] = _make_default_box_factory(raw_default)
+                out.pop("default_factory_takes_data", None)
+            elif "default_factory" in out:
+                out["default_factory"] = _wrap_default_factory(
+                    out["default_factory"], bool(out.get("default_factory_takes_data"))
+                )
+            out["validate_default"] = True
+            out["schema"] = core_schema.union_schema(
+                [
+                    core_schema.no_info_before_validator_function(
+                        _unwrap_default_box,
+                        _transform_python_schema(
+                            raw_inner,
+                            defs,
+                            str_cfg=str_cfg,
+                            from_wire_predecode=False,
+                            extra_defs=extra_defs,
+                        ),
+                    ),
+                    _transform_python_schema(
+                        raw_inner,
+                        defs,
+                        str_cfg=str_cfg,
+                        from_wire_predecode=from_wire_predecode,
+                        extra_defs=extra_defs,
+                    ),
+                ],
+                mode="left_to_right",
+            )
+            return out
+        if "schema" in out:
+            out["schema"] = _transform_python_schema(
+                out["schema"],
+                defs,
+                str_cfg=str_cfg,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+            )
+        return out
+
+    if st == "chain":
+        steps = list(out.get("steps", ()))
+        if steps:
+            steps[0] = _transform_python_schema(
+                steps[0],
+                defs,
+                validate_default=validate_default,
+                str_cfg=str_cfg,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+                struct_binding=struct_binding,
+            )
+        out["steps"] = steps
+        return out
+
+    if st == "lax-or-strict":
+        if "lax_schema" in out:
+            out["lax_schema"] = _transform_python_schema(
+                out["lax_schema"],
+                defs,
+                validate_default=validate_default,
+                str_cfg=str_cfg,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+                struct_binding=struct_binding,
+            )
+        if "strict_schema" in out:
+            out["strict_schema"] = _transform_python_schema(
+                out["strict_schema"],
+                defs,
+                validate_default=validate_default,
+                str_cfg=str_cfg,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+                struct_binding=struct_binding,
+            )
+        return out
+
+    if st == "json-or-python":
+        if "python_schema" in out:
+            out["python_schema"] = _transform_python_schema(
+                out["python_schema"],
+                defs,
+                validate_default=validate_default,
+                str_cfg=str_cfg,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+                struct_binding=struct_binding,
+            )
+        return out
+
+    if st == "union":
+        if from_wire_predecode and _union_defers_to_stage2(
+            out.get("choices", ()), defs, str_cfg=str_cfg
+        ):
+            return _transform_wire_schema(
+                schema, defs, str_cfg=str_cfg, extra_defs=extra_defs
+            )
+        concrete: list[Any] = []
+        wildcards: list[Any] = []
+        for choice in out.get("choices", ()):
+            ch_schema = choice[0] if isinstance(choice, tuple) else choice
+            is_wild = _is_any_core_schema(ch_schema)
+            transformed_ch = _transform_python_schema(
+                ch_schema,
+                defs,
+                str_cfg=str_cfg,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+            )
+            if isinstance(choice, tuple):
+                transformed_ch = (transformed_ch, choice[1])
+            (wildcards if is_wild else concrete).append(transformed_ch)
+        out["choices"] = [*concrete, *wildcards]
+        out["mode"] = "left_to_right"
+        return out
+
+    if st == "tagged-union":
+        out["choices"] = {
+            k: _transform_python_schema(
+                v,
+                defs,
+                str_cfg=str_cfg,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+            )
+            for k, v in out.get("choices", {}).items()
+        }
+        out["from_attributes"] = False
+        return out
+
+    if st == "model":
+        ref = out.pop("ref", None)
+        model_cls = out["cls"]
+        is_root_model = bool(out.get("root_model"))
+        post_init = out.get("post_init")
+        custom_init = bool(out.get("custom_init"))
+        cfg = dict(out.get("config") or {})
+        binding = None if is_root_model else PydanticModelAdapter.bind(model_cls)
+        model_validate_default = bool(cfg.get("validate_default")) or (
+            isinstance(model_cls, type)
+            and issubclass(model_cls, BaseModel)
+            and bool(model_cls.model_config.get("validate_default"))
+        )
+        model_str_cfg = _extract_str_config(cfg)
+        inner = _transform_python_schema(
+            out["schema"],
+            defs,
+            validate_default=model_validate_default,
+            str_cfg=model_str_cfg,
+            from_wire_predecode=from_wire_predecode,
+            extra_defs=extra_defs,
+            struct_binding=binding,
+        )
+        if not is_root_model and custom_init:
+            assert binding is not None
+            custom_fn = PydanticModelAdapter.build_custom_init_validator(
+                model_cls,
+                inner,
+                defs,
+                binding=binding,
+                extra_defs=extra_defs,
+                compile_validator=_compile_python_validator,
+                lock=_cache_lock,
+                post_init=post_init,
+                from_wire_predecode=from_wire_predecode,
+                self_ref=ref,
+            )
+            return core_schema.no_info_plain_validator_function(custom_fn, ref=ref)
+        ctor = PydanticModelAdapter.build_constructor(
+            model_cls,
+            root_model=is_root_model,
+            post_init=post_init,
+        )
+        constructed = core_schema.no_info_after_validator_function(
+            ctor, inner, ref=ref if is_root_model else None
+        )
+        if is_root_model:
+            return constructed
+        assert binding is not None
+        return _wrap_before(
+            _make_wire_key_gate(model_cls.__name__, binding.allowed_wire_keys),
+            constructed,
+            ref=ref,
+        )
+
+    if st == "model-fields":
+        orig_fields = out.get("fields", {})
+        new_fields: dict[str, Any] = {}
+        if struct_binding is not None:
+            for fname, fdef in orig_fields.items():
+                fcopy = dict(fdef)
+                fcopy["schema"] = _transform_python_schema(
+                    fcopy["schema"],
+                    defs,
+                    validate_default=validate_default,
+                    str_cfg=str_cfg,
+                    from_wire_predecode=from_wire_predecode,
+                    extra_defs=extra_defs,
+                )
+                wf = struct_binding.wire_by_py.get(fname)
+                if wf is not None:
+                    if wf.wire_name != wf.py_name:
+                        fcopy["validation_alias"] = wf.wire_name
+                    else:
+                        fcopy.pop("validation_alias", None)
+                else:
+                    fcopy["validation_alias"] = f"{LOCAL_FIELD_ALIAS_PREFIX}{fname}"
+                new_fields[fname] = fcopy
+        else:
+            for fname, fdef in orig_fields.items():
+                fcopy = dict(fdef)
+                fcopy["schema"] = _transform_python_schema(
+                    fcopy["schema"],
+                    defs,
+                    validate_default=validate_default,
+                    str_cfg=str_cfg,
+                    from_wire_predecode=from_wire_predecode,
+                    extra_defs=extra_defs,
+                )
+                new_fields[fname] = fcopy
+        out["fields"] = new_fields
+        out["extra_behavior"] = "forbid"
+        out.pop("extras_schema", None)
+        return out
+
+    if st == "dataclass":
+        ref = out.pop("ref", None)
+        dc_cls = out["cls"]
+        post_init = bool(out.get("post_init"))
+        cfg = dict(out.get("config") or {})
+        binding_dc = DataclassAdapter.bind(dc_cls)
+        dc_validate_default = bool(cfg.get("validate_default"))
+        dc_str_cfg = _extract_str_config(cfg)
+        inner = _transform_python_schema(
+            out["schema"],
+            defs,
+            validate_default=dc_validate_default,
+            str_cfg=dc_str_cfg,
+            from_wire_predecode=from_wire_predecode,
+            extra_defs=extra_defs,
+            struct_binding=binding_dc,
+        )
+        ctor = DataclassAdapter.build_constructor(dc_cls, post_init=post_init)
+        constructed = core_schema.no_info_after_validator_function(ctor, inner)
+        return _wrap_before(
+            _make_wire_key_gate(dc_cls.__name__, binding_dc.allowed_wire_keys),
+            constructed,
+            ref=ref,
+        )
+
+    if st == "dataclass-args":
+        out["extra_behavior"] = "forbid"
+        new_dc_fields: list[Any] = []
+        if struct_binding is not None and struct_binding.is_pydantic_dc:
+            for fdef in out.get("fields", ()):
+                fname = fdef["name"]
+                fcopy = dict(fdef)
+                fcopy["schema"] = _transform_python_schema(
+                    fcopy["schema"],
+                    defs,
+                    validate_default=validate_default,
+                    str_cfg=str_cfg,
+                    from_wire_predecode=from_wire_predecode,
+                    extra_defs=extra_defs,
+                )
+                wf = struct_binding.wire_by_py.get(fname)
+                if wf is not None:
+                    if wf.wire_name != wf.py_name:
+                        fcopy["validation_alias"] = wf.wire_name
+                    else:
+                        fcopy.pop("validation_alias", None)
+                else:
+                    fcopy["validation_alias"] = f"{LOCAL_FIELD_ALIAS_PREFIX}{fname}"
+                new_dc_fields.append(fcopy)
+        elif struct_binding is not None:
+            out["collect_init_only"] = False
+            orig_by_name = {fdef["name"]: fdef for fdef in out.get("fields", ())}
+            for wf in struct_binding.wire_fields:
+                fdef = orig_by_name.get(wf.py_name)
+                if fdef is None:
+                    continue
+                fcopy = dict(fdef)
+                raw_field_schema = fcopy["schema"]
+                if (
+                    wf.py_name in struct_binding.optional_wire_py_names
+                    and not wf.default_is_field_info
+                ):
+                    inner_s = (
+                        raw_field_schema["schema"]
+                        if raw_field_schema.get("type") == "default"
+                        and "schema" in raw_field_schema
+                        else raw_field_schema
+                    )
+                    transformed_s = _transform_python_schema(
+                        inner_s,
+                        defs,
+                        validate_default=validate_default,
+                        str_cfg=str_cfg,
+                        from_wire_predecode=from_wire_predecode,
+                        extra_defs=extra_defs,
+                    )
+                    fcopy["schema"] = core_schema.with_default_schema(
+                        transformed_s, default=OMITTED
+                    )
+                else:
+                    fcopy["schema"] = _transform_python_schema(
+                        raw_field_schema,
+                        defs,
+                        validate_default=validate_default,
+                        str_cfg=str_cfg,
+                        from_wire_predecode=from_wire_predecode,
+                        extra_defs=extra_defs,
+                    )
+                if wf.wire_name != wf.py_name:
+                    fcopy["validation_alias"] = wf.wire_name
+                else:
+                    fcopy.pop("validation_alias", None)
+                new_dc_fields.append(fcopy)
+        else:
+            out["collect_init_only"] = False
+            for fdef in out.get("fields", ()):
+                fcopy = dict(fdef)
+                fcopy["schema"] = _transform_python_schema(
+                    fcopy["schema"],
+                    defs,
+                    validate_default=validate_default,
+                    str_cfg=str_cfg,
+                    from_wire_predecode=from_wire_predecode,
+                    extra_defs=extra_defs,
+                )
+                new_dc_fields.append(fcopy)
+        out["fields"] = new_dc_fields
+        return out
+
+    if st == "typed-dict":
+        out["strict"] = False
+        out["extra_behavior"] = "forbid"
+        td_cls = out.get("cls")
+        fields = out.get("fields", {})
+        if td_cls is not None:
+            for fname in fields:
+                validate_wire_field_name(td_cls.__name__, fname, fname)
+        default_total = bool(out.get("total", True))
+        new_td_fields: dict[str, Any] = {}
+        for fname, fdef in fields.items():
+            fcopy = dict(fdef)
+            fcopy["schema"] = _transform_python_schema(
+                fcopy["schema"],
+                defs,
+                str_cfg=str_cfg,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+            )
+            new_td_fields[fname] = fcopy
+        out["fields"] = new_td_fields
+        allowed_keys = frozenset(fields.keys())
+        req_keys = frozenset(
+            fname for fname, fdef in fields.items() if fdef.get("required", default_total)
+        )
+        if td_cls is not None and not any(
+            "validation_alias" in fdef for fdef in fields.values()
+        ):
+            return _wrap_before(
+                _make_typeddict_checker(td_cls.__name__, allowed_keys, req_keys), out
+            )
+        return _wrap_before(_wire_check_dict, out)
+
+    if st == "list":
+        out["strict"] = True
+        out["items_schema"] = _transform_python_schema(
+            out.get("items_schema") or core_schema.any_schema(),
+            defs,
+            str_cfg=str_cfg,
+            from_wire_predecode=from_wire_predecode,
+            extra_defs=extra_defs,
+        )
+        return out
+
+    if st in ("set", "frozenset"):
+        out["strict"] = True
+        out["items_schema"] = _transform_python_schema(
+            out.get("items_schema") or core_schema.any_schema(),
+            defs,
+            str_cfg=str_cfg,
+            from_wire_predecode=from_wire_predecode,
+            extra_defs=extra_defs,
+        )
+        return out
+
+    if st == "deque":
+        out["strict"] = False
+        out["items_schema"] = _transform_python_schema(
+            out.get("items_schema") or core_schema.any_schema(),
+            defs,
+            str_cfg=str_cfg,
+            from_wire_predecode=from_wire_predecode,
+            extra_defs=extra_defs,
+        )
+        return _wrap_before(_python_check_deque, out)
+
+    if st == "tuple":
+        out["strict"] = True
+        out["items_schema"] = [
+            _transform_python_schema(
+                s,
+                defs,
+                str_cfg=str_cfg,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+            )
+            for s in out.get("items_schema", ())
+        ]
+        return out
+
+    if st == "named-tuple":
+        out["strict"] = False
+        new_nt_fields: list[Any] = []
+        for fdef in out.get("fields", ()):
+            fcopy = dict(fdef)
+            fcopy["schema"] = _transform_python_schema(
+                fcopy["schema"],
+                defs,
+                str_cfg=str_cfg,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+            )
+            new_nt_fields.append(fcopy)
+        out["fields"] = new_nt_fields
+        return out
+
+    if st == "call":
+        if "arguments_schema" in out:
+            out["arguments_schema"] = _transform_python_schema(
+                out["arguments_schema"],
+                defs,
+                str_cfg=str_cfg,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+            )
+        return out
+
+    if st == "arguments":
+        out["arguments_schema"] = [
+            {
+                **param,
+                "schema": _transform_python_schema(
+                    param["schema"],
+                    defs,
+                    str_cfg=str_cfg,
+                    from_wire_predecode=from_wire_predecode,
+                    extra_defs=extra_defs,
+                ),
+            }
+            for param in out.get("arguments_schema", ())
+        ]
+        if "var_args_schema" in out:
+            out["var_args_schema"] = _transform_python_schema(
+                out["var_args_schema"],
+                defs,
+                str_cfg=str_cfg,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+            )
+        if "var_kwargs_schema" in out:
+            out["var_kwargs_schema"] = _transform_python_schema(
+                out["var_kwargs_schema"],
+                defs,
+                str_cfg=str_cfg,
+                from_wire_predecode=from_wire_predecode,
+                extra_defs=extra_defs,
+            )
+        return out
+
+    if st == "dict":
+        out["strict"] = True
+        out["keys_schema"] = _transform_python_schema(
+            out.get("keys_schema") or core_schema.str_schema(),
+            defs,
+            str_cfg=str_cfg,
+            from_wire_predecode=from_wire_predecode,
+            extra_defs=extra_defs,
+        )
+        out["values_schema"] = _transform_python_schema(
+            out.get("values_schema") or core_schema.any_schema(),
+            defs,
+            str_cfg=str_cfg,
+            from_wire_predecode=from_wire_predecode,
+            extra_defs=extra_defs,
+        )
+        return _wrap_before(_wire_check_dict, out)
+
+    if st == "bytes":
+        out["strict"] = True
+        return out
+
+    if st == "int":
+        out["strict"] = True
+        return _wrap_before(_python_check_int, out)
+
+    if st == "float":
+        out["strict"] = True
+        out["allow_inf_nan"] = False
+        return _wrap_before(_python_check_float, out)
+
+    if st == "bool":
+        out["strict"] = True
+        return _wrap_before(_wire_check_bool, out)
+
+    if st == "str":
+        out["strict"] = True
+        if str_cfg:
+            for k, v in str_cfg.items():
+                out.setdefault(k, v)
+        return _wrap_before(_wire_check_str, out)
+
+    if st == "literal":
+        return _wrap_before(_make_literal_checker(tuple(out["expected"])), out)
+
+    if st == "enum":
+        out["strict"] = True
+        return out
+
+    if st == "any":
+        return _wrap_before(_wire_check_any, out)
+
+    return out
+
+
+def _enum_wire_value(member: enum.Enum) -> str:
+    """Return the Wire 2 JSON string representation for an enum member."""
+    if type(member.value) is str:
+        return member.value
+    return member.name
+
+
+def _make_literal_checker(expected: tuple[Any, ...]) -> Callable[[Any], Any]:
+    def _check(v: Any) -> Any:
+        for lit in expected:
+            if isinstance(lit, enum.Enum):
+                if v is lit or (type(v) is str and v == _enum_wire_value(lit)):
+                    return lit
+            elif type(v) is type(lit) and v == lit:
+                return v
+        raise ValueError(f"expected one of {expected!r}, got {v!r}")
+
+    return _check
+
+
+def _make_enum_checker(enum_cls: type[enum.Enum]) -> Callable[[Any], Any]:
+    wire_to_member: dict[str, enum.Enum] = {}
+    for member in enum_cls:
+        wire = _enum_wire_value(member)
+        if wire in wire_to_member:
+            raise ValueError(
+                f"ambiguous wire representation {wire!r} on enum {enum_cls.__name__}"
+            )
+        wire_to_member[wire] = member
+
+    def _check(v: Any) -> Any:
+        if type(v) is not str:
+            raise ValueError(
+                f"expected string for {enum_cls.__name__}, got {type(v).__name__}"
+            )
+        member = wire_to_member.get(v)
+        if member is None:
+            raise ValueError(f"invalid {enum_cls.__name__} value {v!r}")
+        return member
+
+    return _check
+
+
+def _make_typeddict_checker(
+    name: str, allowed_keys: frozenset[str], req_keys: frozenset[str]
+) -> Callable[[Any], Any]:
+    def _check(v: Any) -> Any:
+        if type(v) is not dict:
+            raise ValueError(f"expected object for {name}, got {type(v).__name__}")
+        for k in v:
+            if k not in allowed_keys:
+                raise ValueError(f"unknown field {k!r} for {name}")
+        for req_k in req_keys:
+            if req_k not in v:
+                raise ValueError(f"missing required field {req_k!r}")
+        return v
+
+    return _check
+
+
+def _is_any_core_schema(schema: dict[str, Any]) -> bool:
+    st = schema.get("type")
+    if st == "any":
+        return True
+    if st == "default" and isinstance(schema.get("schema"), dict):
+        return _is_any_core_schema(schema["schema"])
+    return False
+
+
+def _transform_wire_schema(
+    schema: dict[str, Any],
+    defs: dict[str, dict[str, Any]],
+    *,
+    validate_default: bool = False,
+    str_cfg: dict[str, Any] | None = None,
+    extra_defs: dict[str, dict[str, Any] | None] | None = None,
+    struct_binding: StructBinding | None = None,
+) -> dict[str, Any]:
+    """Rewrite a Pydantic ``core_schema`` into a single-pass strict Wire 2 schema."""
+    out = dict(schema)
+    st = out.get("type")
+
+    if st == "definitions":
+        new_defs = {
+            **defs,
+            **{
+                d["ref"]: d
+                for d in out.get("definitions", ())
+                if isinstance(d, dict) and "ref" in d
+            },
+        }
+        out["schema"] = _transform_wire_schema(
+            out["schema"],
+            new_defs,
+            validate_default=validate_default,
+            str_cfg=str_cfg,
+            extra_defs=extra_defs,
+            struct_binding=struct_binding,
+        )
+        out["definitions"] = [
+            _transform_wire_schema(d, new_defs, extra_defs=extra_defs)
+            for d in out.get("definitions", ())
+        ]
+        return out
+
+    if st == "definition-ref":
+        ref_name = out["schema_ref"]
+        if (
+            str_cfg
+            and extra_defs is not None
+            and ref_name in defs
+            and defs[ref_name].get("type") not in ("model", "dataclass")
+        ):
+            spec_ref = f"{ref_name}#wire:{_str_cfg_key(str_cfg)}"
+            if spec_ref not in extra_defs:
+                extra_defs[spec_ref] = None
+                target = dict(defs[ref_name])
+                target["ref"] = spec_ref
+                transformed = _transform_wire_schema(
+                    target, defs, str_cfg=str_cfg, extra_defs=extra_defs
+                )
+                transformed["ref"] = spec_ref
+                extra_defs[spec_ref] = transformed
+            return {"type": "definition-ref", "schema_ref": spec_ref}
+        return out
+
+    if st == "default":
+        eff_vd = out.get("validate_default") if "validate_default" in out else validate_default
+        if eff_vd and "schema" in out:
+            raw_inner = out["schema"]
+            if "default" in out:
+                raw_default = out.pop("default")
+                out["default_factory"] = _make_default_box_factory(raw_default)
+                out.pop("default_factory_takes_data", None)
+            elif "default_factory" in out:
+                out["default_factory"] = _wrap_default_factory(
+                    out["default_factory"], bool(out.get("default_factory_takes_data"))
+                )
+            out["validate_default"] = True
+            out["schema"] = core_schema.union_schema(
+                [
+                    core_schema.no_info_before_validator_function(
+                        _unwrap_default_box,
+                        _transform_python_schema(
+                            raw_inner, defs, str_cfg=str_cfg, extra_defs=extra_defs
+                        ),
+                    ),
+                    _transform_wire_schema(
+                        raw_inner, defs, str_cfg=str_cfg, extra_defs=extra_defs
+                    ),
+                ],
+                mode="left_to_right",
+            )
+            return out
+        if "schema" in out:
+            out["schema"] = _transform_wire_schema(
+                out["schema"], defs, str_cfg=str_cfg, extra_defs=extra_defs
+            )
+        return out
+
+    if st in ("function-before", "function-wrap") and "schema" in out:
+        ref = out.pop("ref", None)
+        raw_inner = out["schema"]
+        pre = _wire_predecode_schema(
+            raw_inner, defs, str_cfg=str_cfg, struct_binding=struct_binding
+        )
+        out["schema"] = _transform_python_schema(
+            raw_inner,
+            defs,
+            validate_default=validate_default,
+            str_cfg=str_cfg,
+            from_wire_predecode=True,
+            extra_defs=extra_defs,
+            struct_binding=struct_binding,
+        )
+        return core_schema.chain_schema([pre, out], ref=ref)
+
+    if st == "function-plain":
+        ser = out.get("serialization")
+        if isinstance(ser, dict) and isinstance(ser.get("schema"), dict):
+            ref = out.pop("ref", None)
+            pre = _wire_predecode_schema(
+                ser["schema"], defs, str_cfg=str_cfg, struct_binding=struct_binding
+            )
+            return core_schema.chain_schema([pre, out], ref=ref)
+        return _wrap_before(_wire_check_any, out)
+
+    if st in ("function-after", "custom-error"):
+        if "schema" in out:
+            out["schema"] = _transform_wire_schema(
+                out["schema"],
+                defs,
+                validate_default=validate_default,
+                str_cfg=str_cfg,
+                extra_defs=extra_defs,
+                struct_binding=struct_binding,
+            )
+        return out
+
+    if st == "nullable":
+        if "schema" in out:
+            out["schema"] = _transform_wire_schema(
+                out["schema"],
+                defs,
+                validate_default=validate_default,
+                str_cfg=str_cfg,
+                extra_defs=extra_defs,
+            )
+        return out
+
+    if st == "chain":
+        steps = list(out.get("steps", ()))
+        if steps:
+            steps[0] = _transform_wire_schema(
+                steps[0],
+                defs,
+                validate_default=validate_default,
+                str_cfg=str_cfg,
+                extra_defs=extra_defs,
+                struct_binding=struct_binding,
+            )
+        out["steps"] = steps
+        return out
+
+    if st == "lax-or-strict":
+        if "lax_schema" in out:
+            out["lax_schema"] = _transform_wire_schema(
+                out["lax_schema"],
+                defs,
+                validate_default=validate_default,
+                str_cfg=str_cfg,
+                extra_defs=extra_defs,
+                struct_binding=struct_binding,
+            )
+        if "strict_schema" in out:
+            out["strict_schema"] = _transform_wire_schema(
+                out["strict_schema"],
+                defs,
+                validate_default=validate_default,
+                str_cfg=str_cfg,
+                extra_defs=extra_defs,
+                struct_binding=struct_binding,
+            )
+        return out
+
+    if st == "json-or-python":
+        if "python_schema" in out:
+            out["python_schema"] = _transform_wire_schema(
+                out["python_schema"],
+                defs,
+                validate_default=validate_default,
+                str_cfg=str_cfg,
+                extra_defs=extra_defs,
+                struct_binding=struct_binding,
+            )
+        return out
+
+    if st == "union":
+        concrete: list[Any] = []
+        wildcards: list[Any] = []
+        for choice in out.get("choices", ()):
+            if isinstance(choice, tuple):
+                ch_schema, ch_label = choice
+                transformed = (
+                    _transform_wire_schema(
+                        ch_schema, defs, str_cfg=str_cfg, extra_defs=extra_defs
+                    ),
+                    ch_label,
+                )
+                target = wildcards if _is_any_core_schema(ch_schema) else concrete
+            else:
+                transformed = _transform_wire_schema(
+                    choice, defs, str_cfg=str_cfg, extra_defs=extra_defs
+                )
+                target = wildcards if _is_any_core_schema(choice) else concrete
+            target.append(transformed)
+        out["choices"] = [*concrete, *wildcards]
+        out["mode"] = "left_to_right"
+        return out
+
+    if st == "tagged-union":
+        out["choices"] = {
+            k: _transform_wire_schema(v, defs, str_cfg=str_cfg, extra_defs=extra_defs)
+            for k, v in out.get("choices", {}).items()
+        }
+        out["from_attributes"] = False
+        return out
+
+    if st == "model":
+        ref = out.pop("ref", None)
+        model_cls = out["cls"]
+        is_root_model = bool(out.get("root_model"))
+        post_init = out.get("post_init")
+        custom_init = bool(out.get("custom_init"))
+        cfg = dict(out.get("config") or {})
+        binding = None if is_root_model else PydanticModelAdapter.bind(model_cls)
+        model_validate_default = bool(cfg.get("validate_default")) or (
+            isinstance(model_cls, type)
+            and issubclass(model_cls, BaseModel)
+            and bool(model_cls.model_config.get("validate_default"))
+        )
+        model_str_cfg = _extract_str_config(cfg)
+        if not is_root_model and custom_init:
+            assert binding is not None
+            pre = _wire_predecode_schema(
+                out["schema"], defs, str_cfg=model_str_cfg, struct_binding=binding
+            )
+            py_inner = _transform_python_schema(
+                out["schema"],
+                defs,
+                validate_default=model_validate_default,
+                str_cfg=model_str_cfg,
+                from_wire_predecode=True,
+                extra_defs=extra_defs,
+                struct_binding=binding,
+            )
+            custom_fn = PydanticModelAdapter.build_custom_init_validator(
+                model_cls,
+                py_inner,
+                defs,
+                binding=binding,
+                extra_defs=extra_defs,
+                compile_validator=_compile_python_validator,
+                lock=_cache_lock,
+                post_init=post_init,
+                from_wire_predecode=True,
+                self_ref=ref,
+            )
+            return core_schema.chain_schema(
+                [pre, core_schema.no_info_plain_validator_function(custom_fn)],
+                ref=ref,
+            )
+        inner = _transform_wire_schema(
+            out["schema"],
+            defs,
+            validate_default=model_validate_default,
+            str_cfg=model_str_cfg,
+            extra_defs=extra_defs,
+            struct_binding=binding,
+        )
+        ctor = PydanticModelAdapter.build_constructor(
+            model_cls,
+            root_model=is_root_model,
+            post_init=post_init,
+        )
+        constructed = core_schema.no_info_after_validator_function(
+            ctor, inner, ref=ref if is_root_model else None
+        )
+        if is_root_model:
+            return constructed
+        assert binding is not None
+        return _wrap_before(
+            _make_wire_key_gate(model_cls.__name__, binding.allowed_wire_keys),
+            constructed,
+            ref=ref,
+        )
+
+    if st == "model-fields":
+        orig_fields = out.get("fields", {})
+        new_fields: dict[str, Any] = {}
+        if struct_binding is not None:
+            for fname, fdef in orig_fields.items():
+                fcopy = dict(fdef)
+                fcopy["schema"] = _transform_wire_schema(
+                    fcopy["schema"],
+                    defs,
+                    validate_default=validate_default,
+                    str_cfg=str_cfg,
+                    extra_defs=extra_defs,
+                )
+                wf = struct_binding.wire_by_py.get(fname)
+                if wf is not None:
+                    if wf.wire_name != wf.py_name:
+                        fcopy["validation_alias"] = wf.wire_name
+                    else:
+                        fcopy.pop("validation_alias", None)
+                else:
+                    fcopy["validation_alias"] = f"{LOCAL_FIELD_ALIAS_PREFIX}{fname}"
+                new_fields[fname] = fcopy
+        else:
+            for fname, fdef in orig_fields.items():
+                fcopy = dict(fdef)
+                fcopy["schema"] = _transform_wire_schema(
+                    fcopy["schema"],
+                    defs,
+                    validate_default=validate_default,
+                    str_cfg=str_cfg,
+                    extra_defs=extra_defs,
+                )
+                new_fields[fname] = fcopy
+        out["fields"] = new_fields
+        out["extra_behavior"] = "forbid"
+        out.pop("extras_schema", None)
+        return out
+
+    if st == "dataclass":
+        ref = out.pop("ref", None)
+        dc_cls = out["cls"]
+        post_init = bool(out.get("post_init"))
+        cfg = dict(out.get("config") or {})
+        binding_dc = DataclassAdapter.bind(dc_cls)
+        dc_validate_default = bool(cfg.get("validate_default"))
+        dc_str_cfg = _extract_str_config(cfg)
+        inner = _transform_wire_schema(
+            out["schema"],
+            defs,
+            validate_default=dc_validate_default,
+            str_cfg=dc_str_cfg,
+            extra_defs=extra_defs,
+            struct_binding=binding_dc,
+        )
+        ctor = DataclassAdapter.build_constructor(dc_cls, post_init=post_init)
+        constructed = core_schema.no_info_after_validator_function(ctor, inner)
+        return _wrap_before(
+            _make_wire_key_gate(dc_cls.__name__, binding_dc.allowed_wire_keys),
+            constructed,
+            ref=ref,
+        )
+
+    if st == "dataclass-args":
+        out["extra_behavior"] = "forbid"
+        new_dc_fields: list[Any] = []
+        if struct_binding is not None and struct_binding.is_pydantic_dc:
+            for fdef in out.get("fields", ()):
+                fname = fdef["name"]
+                fcopy = dict(fdef)
+                fcopy["schema"] = _transform_wire_schema(
+                    fcopy["schema"],
+                    defs,
+                    validate_default=validate_default,
+                    str_cfg=str_cfg,
+                    extra_defs=extra_defs,
+                )
+                wf = struct_binding.wire_by_py.get(fname)
+                if wf is not None:
+                    if wf.wire_name != wf.py_name:
+                        fcopy["validation_alias"] = wf.wire_name
+                    else:
+                        fcopy.pop("validation_alias", None)
+                else:
+                    fcopy["validation_alias"] = f"{LOCAL_FIELD_ALIAS_PREFIX}{fname}"
+                new_dc_fields.append(fcopy)
+        elif struct_binding is not None:
+            out["collect_init_only"] = False
+            orig_by_name = {fdef["name"]: fdef for fdef in out.get("fields", ())}
+            for wf in struct_binding.wire_fields:
+                fdef = orig_by_name.get(wf.py_name)
+                if fdef is None:
+                    continue
+                fcopy = dict(fdef)
+                raw_field_schema = fcopy["schema"]
+                if (
+                    wf.py_name in struct_binding.optional_wire_py_names
+                    and not wf.default_is_field_info
+                ):
+                    inner_s = (
+                        raw_field_schema["schema"]
+                        if raw_field_schema.get("type") == "default"
+                        and "schema" in raw_field_schema
+                        else raw_field_schema
+                    )
+                    transformed_s = _transform_wire_schema(
+                        inner_s,
+                        defs,
+                        validate_default=validate_default,
+                        str_cfg=str_cfg,
+                        extra_defs=extra_defs,
+                    )
+                    fcopy["schema"] = core_schema.with_default_schema(
+                        transformed_s, default=OMITTED
+                    )
+                else:
+                    fcopy["schema"] = _transform_wire_schema(
+                        raw_field_schema,
+                        defs,
+                        validate_default=validate_default,
+                        str_cfg=str_cfg,
+                        extra_defs=extra_defs,
+                    )
+                if wf.wire_name != wf.py_name:
+                    fcopy["validation_alias"] = wf.wire_name
+                else:
+                    fcopy.pop("validation_alias", None)
+                new_dc_fields.append(fcopy)
+        else:
+            out["collect_init_only"] = False
+            for fdef in out.get("fields", ()):
+                fcopy = dict(fdef)
+                fcopy["schema"] = _transform_wire_schema(
+                    fcopy["schema"],
+                    defs,
+                    validate_default=validate_default,
+                    str_cfg=str_cfg,
+                    extra_defs=extra_defs,
+                )
+                new_dc_fields.append(fcopy)
+        out["fields"] = new_dc_fields
+        return out
+
+    if st == "typed-dict":
+        out["strict"] = False
+        out["extra_behavior"] = "forbid"
+        td_cls = out.get("cls")
+        fields = out.get("fields", {})
+        if td_cls is not None:
+            for fname in fields:
+                validate_wire_field_name(td_cls.__name__, fname, fname)
+        default_total = bool(out.get("total", True))
+        new_td_fields: dict[str, Any] = {}
+        for fname, fdef in fields.items():
+            fcopy = dict(fdef)
+            fcopy["schema"] = _transform_wire_schema(
+                fcopy["schema"], defs, str_cfg=str_cfg, extra_defs=extra_defs
+            )
+            new_td_fields[fname] = fcopy
+        out["fields"] = new_td_fields
+        allowed_keys = frozenset(fields.keys())
+        req_keys = frozenset(
+            fname for fname, fdef in fields.items() if fdef.get("required", default_total)
+        )
+        if td_cls is not None and not any(
+            "validation_alias" in fdef for fdef in fields.values()
+        ):
+            return _wrap_before(
+                _make_typeddict_checker(td_cls.__name__, allowed_keys, req_keys), out
+            )
+        return _wrap_before(_wire_check_dict, out)
+
+    if st == "list":
+        out["strict"] = True
+        if "items_schema" in out:
+            out["items_schema"] = _transform_wire_schema(
+                out["items_schema"], defs, str_cfg=str_cfg, extra_defs=extra_defs
+            )
+        else:
+            out["items_schema"] = _transform_wire_schema(
+                core_schema.any_schema(), defs, extra_defs=extra_defs
+            )
+        return out
+
+    if st in ("set", "frozenset", "deque"):
+        out["strict"] = False
+        if "items_schema" in out:
+            out["items_schema"] = _transform_wire_schema(
+                out["items_schema"], defs, str_cfg=str_cfg, extra_defs=extra_defs
+            )
+        else:
+            out["items_schema"] = _transform_wire_schema(
+                core_schema.any_schema(), defs, extra_defs=extra_defs
+            )
+        return _wrap_before(_wire_check_list, out)
+
+    if st == "tuple":
+        out["strict"] = True
+        out["items_schema"] = [
+            _transform_wire_schema(s, defs, str_cfg=str_cfg, extra_defs=extra_defs)
+            for s in out.get("items_schema", ())
+        ]
+        return _wrap_before(_wire_check_tuple, out)
+
+    if st == "named-tuple":
+        out["strict"] = False
+        new_nt_fields: list[Any] = []
+        for fdef in out.get("fields", ()):
+            fcopy = dict(fdef)
+            fcopy["schema"] = _transform_wire_schema(
+                fcopy["schema"], defs, str_cfg=str_cfg, extra_defs=extra_defs
+            )
+            new_nt_fields.append(fcopy)
+        out["fields"] = new_nt_fields
+        return _wrap_before(_wire_check_tuple, out)
+
+    if st == "call":
+        if "arguments_schema" in out:
+            out["arguments_schema"] = _transform_wire_schema(
+                out["arguments_schema"], defs, str_cfg=str_cfg, extra_defs=extra_defs
+            )
+        if _is_namedtuple_cls(out.get("function")):
+            return _wrap_before(_wire_check_tuple, out)
+        return out
+
+    if st == "arguments":
+        out["arguments_schema"] = [
+            {
+                **param,
+                "schema": _transform_wire_schema(
+                    param["schema"], defs, str_cfg=str_cfg, extra_defs=extra_defs
+                ),
+            }
+            for param in out.get("arguments_schema", ())
+        ]
+        if "var_args_schema" in out:
+            out["var_args_schema"] = _transform_wire_schema(
+                out["var_args_schema"], defs, str_cfg=str_cfg, extra_defs=extra_defs
+            )
+        if "var_kwargs_schema" in out:
+            out["var_kwargs_schema"] = _transform_wire_schema(
+                out["var_kwargs_schema"], defs, str_cfg=str_cfg, extra_defs=extra_defs
+            )
+        return out
+
+    if st == "dict":
+        out["strict"] = True
+        if "keys_schema" in out:
+            out["keys_schema"] = _transform_wire_schema(
+                out["keys_schema"], defs, str_cfg=str_cfg, extra_defs=extra_defs
+            )
+        else:
+            out["keys_schema"] = _transform_wire_schema(
+                core_schema.str_schema(), defs, extra_defs=extra_defs
+            )
+        if "values_schema" in out:
+            out["values_schema"] = _transform_wire_schema(
+                out["values_schema"], defs, str_cfg=str_cfg, extra_defs=extra_defs
+            )
+        else:
+            out["values_schema"] = _transform_wire_schema(
+                core_schema.any_schema(), defs, extra_defs=extra_defs
+            )
+        return _wrap_before(_wire_check_dict, out)
+
+    if st == "bytes":
+        out["strict"] = True
+        return _wrap_before(_wire_decode_bytes, out)
+
+    if st == "int":
+        out["strict"] = True
+        return _wrap_before(_wire_check_int, out)
+
+    if st == "float":
+        out["strict"] = True
+        out["allow_inf_nan"] = False
+        return _wrap_before(_wire_check_float, out)
+
+    if st == "bool":
+        out["strict"] = True
+        return _wrap_before(_wire_check_bool, out)
+
+    if st == "str":
+        out["strict"] = True
+        if str_cfg:
+            for k, v in str_cfg.items():
+                out.setdefault(k, v)
+        return _wrap_before(_wire_check_str, out)
+
+    if st == "literal":
+        return _wrap_before(_make_literal_checker(tuple(out["expected"])), out)
+
+    if st == "enum":
+        out["strict"] = True
+        return _wrap_before(_make_enum_checker(out["cls"]), out)
+
+    if st == "any":
+        return _wrap_before(_wire_check_any, out)
+
+    return out
+
+
+def _hint_cache_key(hint: Any, _seen: frozenset[int] = frozenset()) -> Any:
+    """Compute an order-preserving cache key for a Python type hint.
+
+    Python's ``str | bytes`` and ``bytes | str`` compare equal and hash identically,
+    so keying directly on ``hint`` would collide opposite union branch orders.
+    """
+    hid = id(hint)
+    if hid in _seen:
+        return _UNCACHEABLE
+    if isinstance(hint, typing.TypeAliasType):
+        return ("alias", hint)
+
+    origin = get_origin(hint)
+    args = get_args(hint)
+    next_seen = _seen | {hid}
+
+    if origin is Union or origin is types.UnionType:
+        sub_keys: list[Any] = []
+        for a in args:
+            k = _hint_cache_key(a, next_seen)
+            if k is _UNCACHEABLE:
+                return _UNCACHEABLE
+            sub_keys.append(k)
+        return ("union", tuple(sub_keys))
+
+    if origin is Literal:
+        return ("literal", tuple((type(a), a) for a in args))
+
+    if origin is Annotated:
+        base_key = _hint_cache_key(args[0], next_seen)
+        if base_key is _UNCACHEABLE:
+            return _UNCACHEABLE
+        meta_keys: list[Any] = []
+        for m in args[1:]:
+            try:
+                hash(m)
+            except TypeError:
+                return _UNCACHEABLE
+            meta_keys.append((type(m), m))
+        return ("annotated", base_key, tuple(meta_keys))
+
+    if origin is not None and args:
+        try:
+            hash(origin)
+        except TypeError:
+            return _UNCACHEABLE
+        gen_keys: list[Any] = []
+        for a in args:
+            k = _hint_cache_key(a, next_seen)
+            if k is _UNCACHEABLE:
+                return _UNCACHEABLE
+            gen_keys.append(k)
+        return ("generic", origin, tuple(gen_keys))
+
+    try:
+        hash(hint)
+    except TypeError:
+        return _UNCACHEABLE
+    return ("type", type(hint), hint)
+
+
+def _get_wire_validator(hint: Any) -> SchemaValidator:
+    """Build and cache a single-pass Wire 2 ``SchemaValidator`` for ``hint``."""
+    cache_key = _hint_cache_key(hint)
+    if cache_key is not _UNCACHEABLE:
+        with _cache_lock:
+            cached = _wire_validators.get(cache_key)
+        if cached is not None:
+            return cached
+    raw_schema = TypeAdapter(hint).core_schema
+    extra_defs: dict[str, dict[str, Any] | None] = {}
+    transformed = _transform_wire_schema(raw_schema, {}, extra_defs=extra_defs)
+    resolved_extras = [v for v in extra_defs.values() if v is not None]
+    if resolved_extras:
+        if transformed.get("type") == "definitions":
+            existing_refs = {
+                d["ref"]
+                for d in transformed.get("definitions", ())
+                if isinstance(d, dict) and "ref" in d
+            }
+            transformed["definitions"] = [
+                *transformed.get("definitions", ()),
+                *(d for d in resolved_extras if d.get("ref") not in existing_refs),
+            ]
+        else:
+            transformed = core_schema.definitions_schema(transformed, resolved_extras)
+    validator = SchemaValidator(transformed)
+    if cache_key is not _UNCACHEABLE:
+        with _cache_lock:
+            _wire_validators[cache_key] = validator
+    return validator
+
+
+def encode_bytes_b64(value: bytes | bytearray) -> str:
+    """Encode ``bytes`` / ``bytearray`` as standard RFC 4648 padded base64."""
+    if not isinstance(value, (bytes, bytearray)):
+        raise BadArgumentError(f"expected bytes, got {type(value).__name__}")
+    return base64.b64encode(bytes(value)).decode("ascii")
+
+
+def decode_bytes_b64(raw: Any, path: str = "bytes") -> bytes:
+    """Strictly decode standard RFC 4648 padded base64 into ``bytes``."""
+    if type(raw) is not str:
+        raise BadArgumentError(f"{path}: expected base64 string, got {type(raw).__name__}")
+    if len(raw) % 4 != 0 or _STD_B64_RE.fullmatch(raw) is None:
+        raise BadArgumentError(f"{path}: invalid standard padded base64")
+    try:
+        decoded = base64.b64decode(raw.encode("ascii"), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise BadArgumentError(f"{path}: invalid base64: {exc}") from exc
+    # Reject non-canonical trailing bits (matches Go base64.StdEncoding.Strict()).
+    if base64.b64encode(decoded).decode("ascii") != raw:
+        raise BadArgumentError(f"{path}: non-canonical base64 padding")
+    return decoded
+
+
+def _validate_any_finite(raw: Any, path: str) -> Any:
+    """Verify untyped JSON values contain only finite numbers."""
+    if type(raw) is float and not math.isfinite(raw):
+        raise BadArgumentError(f"{path}: non-finite float is not allowed")
+    if isinstance(raw, list):
+        for i, item in enumerate(raw):
+            _validate_any_finite(item, f"{path}[{i}]")
+    elif isinstance(raw, dict):
+        for k, v in raw.items():
+            if type(k) is not str:
+                raise BadArgumentError(f"{path}: object keys must be strings")
+            _validate_any_finite(v, f"{path}.{k}")
+    return raw
+
+
+def _resolve_class_hints(cls: type) -> dict[str, Any]:
+    """Resolve PEP 563 annotations on a model, dataclass, or TypedDict."""
+    module = inspect.getmodule(cls)
+    globalns = getattr(module, "__dict__", {}) if module is not None else {}
+    try:
+        return get_type_hints(cls, globalns=globalns, include_extras=True)
+    except Exception:  # noqa: BLE001 — fallback to raw annotations when local scope hides a type
+        return getattr(cls, "__annotations__", {})
+
+
+def _to_finite_float(value: int | float, path: str) -> float:
+    try:
+        fval = float(value)
+    except OverflowError as exc:
+        raise BadArgumentError(f"{path}: number overflows IEEE-754 float range") from exc
+    if not math.isfinite(fval):
+        raise BadArgumentError(f"{path}: non-finite float is not allowed")
+    return fval
+
+
+def _value_matches_branch(value: Any, branch: Any) -> bool:
+    base = _strip_annotated(branch)
+    if base is Any or isinstance(base, typing.TypeVar):
+        return True
+    origin = get_origin(base)
+    if base is None or base is type(None):
+        return value is None
+    if origin is Literal:
+        return any(type(value) is type(lit) and value == lit for lit in get_args(base))
+    if base is bool:
+        return type(value) is bool
+    if base is int:
+        return type(value) is int
+    if base is float:
+        return type(value) in (int, float)
+    if base is str:
+        return type(value) is str
+    if base is bytes:
+        return isinstance(value, (bytes, bytearray))
+    if origin is list or base is list:
+        return isinstance(value, list)
+    if origin is set or base is set:
+        return isinstance(value, set)
+    if origin is frozenset or base is frozenset:
+        return isinstance(value, frozenset)
+    if origin is collections.deque or base is collections.deque:
+        return isinstance(value, collections.deque)
+    if origin is tuple or base is tuple:
+        return isinstance(value, (tuple, list))
+    if origin is dict or base is dict or _is_typeddict(base):
+        return isinstance(value, dict)
+    if isinstance(base, type) and issubclass(base, BaseModel):
+        return isinstance(value, BaseModel) and PydanticModelAdapter.is_compatible_model(
+            value, base
+        )
+    dc_match = DataclassAdapter.is_dataclass_hint(base)
+    if dc_match is not None:
+        return DataclassAdapter.is_dataclass_instance(value) and isinstance(value, dc_match[0])
+    if isinstance(base, type):
+        return isinstance(value, base)
+    return True
+
+
+def to_wire_json(value: Any, path: str = "value", *, hint: Any = Any) -> Any:
+    """Recursively convert a Python value into Wire 2 JSON-compatible data.
+
+    When ``hint`` is provided, serialization follows the declared type:
+    subclass-only fields on ``BaseModel`` / ``dataclass`` / ``TypedDict`` are
+    omitted, ``Field(exclude=True)`` is honored, and ``int`` values in
+    ``float`` positions (including nested ``list[float]`` or ``-> float``) are
+    converted to finite IEEE-754 floats.
+    """
+    return _to_wire_json(value, path, hint=hint, exact=False)
+
+
+def _to_wire_json(
+    value: Any,
+    path: str = "value",
+    *,
+    hint: Any = Any,
+    exact: bool = False,
+) -> Any:
+    base_hint = _strip_annotated(hint) if hint is not inspect.Parameter.empty else Any
+    origin = get_origin(base_hint)
+    args = get_args(base_hint)
+
+    if origin is Union or origin is types.UnionType:
+        if value is None:
+            if type(None) in args:
+                return None
+            raise BadArgumentError(f"{path}: value cannot be null")
+        concrete = [b for b in args if b is not type(None) and not _is_wildcard_branch(b)]
+        wildcards = [b for b in args if b is not type(None) and _is_wildcard_branch(b)]
+        last_err: Exception | None = None
+
+        # Pass 1: prefer complete exact matches across the entire subtree.
+        for branch in concrete:
+            if not _value_matches_branch(value, branch):
+                continue
+            try:
+                return _to_wire_json(value, path, hint=branch, exact=True)
+            except BadArgumentError as exc:
+                last_err = exc
+
+        # Pass 2: only allow field projection when the caller is not requiring an exact match.
+        if not exact:
+            for branch in _order_branches_for_projection(concrete, value):
+                if not _value_matches_branch(value, branch):
+                    continue
+                try:
+                    return _to_wire_json(value, path, hint=branch, exact=False)
+                except BadArgumentError as exc:
+                    last_err = exc
+
+        # Pass 3: fall back to wildcard (Any / TypeVar) union members after concrete members.
+        if wildcards:
+            return _to_wire_json(value, path, hint=Any, exact=False)
+
+        if last_err is not None:
+            raise last_err
+        raise BadArgumentError(
+            f"{path}: value of type {type(value).__name__} does not match union"
+        )
+
+    is_typed_hint = base_hint is not Any and not isinstance(base_hint, typing.TypeVar)
+
+    if base_hint is None or base_hint is type(None):
+        if value is not None:
+            raise BadArgumentError(f"{path}: expected null, got {type(value).__name__}")
+        return None
+
+    if value is None:
+        if is_typed_hint:
+            raise BadArgumentError(f"{path}: value cannot be null")
+        return None
+
+    if is_typed_hint:
+        if origin is Literal:
+            for lit in args:
+                if isinstance(lit, enum.Enum):
+                    if value is lit:
+                        return _enum_wire_value(lit)
+                elif type(value) is type(lit) and value == lit:
+                    return value
+            raise BadArgumentError(f"{path}: expected one of {args!r}, got {value!r}")
+        if base_hint is bool:
+            if type(value) is not bool:
+                raise BadArgumentError(f"{path}: expected boolean, got {type(value).__name__}")
+            return value
+        if base_hint is int:
+            if type(value) is not int:
+                raise BadArgumentError(f"{path}: expected integer, got {type(value).__name__}")
+            if value < MIN_SAFE_INT or value > MAX_SAFE_INT:
+                raise BadArgumentError(
+                    f"{path}: integer {value} outside safe range [{MIN_SAFE_INT}, {MAX_SAFE_INT}]"
+                )
+            return value
+        if base_hint is float:
+            if type(value) not in (int, float):
+                raise BadArgumentError(f"{path}: expected number, got {type(value).__name__}")
+            return _to_finite_float(value, path)
+        if base_hint is str:
+            if type(value) is not str:
+                raise BadArgumentError(f"{path}: expected string, got {type(value).__name__}")
+            return value
+        if base_hint is bytes:
+            if not isinstance(value, (bytes, bytearray)):
+                raise BadArgumentError(f"{path}: expected bytes, got {type(value).__name__}")
+            return encode_bytes_b64(value)
+        if isinstance(base_hint, type) and issubclass(base_hint, enum.Enum):
+            if not isinstance(value, base_hint):
+                raise BadArgumentError(
+                    f"{path}: expected {base_hint.__name__}, got {type(value).__name__}"
+                )
+            return _enum_wire_value(value)
+        if isinstance(base_hint, type) and issubclass(base_hint, RootModel):
+            return PydanticModelAdapter.encode_root_model(
+                value,
+                base_hint,
+                path,
+                encode_field=_to_wire_json,
+                resolve_hints=_resolve_class_hints,
+                exact=exact,
+            )
+        if isinstance(base_hint, type) and issubclass(base_hint, BaseModel):
+            return PydanticModelAdapter.encode_model(
+                value,
+                base_hint,
+                path,
+                encode_field=_to_wire_json,
+                resolve_hints=_resolve_class_hints,
+                exact=exact,
+            )
+        if (
+            isinstance(base_hint, type)
+            and issubclass(base_hint, tuple)
+            and hasattr(base_hint, "_fields")
+        ):
+            if not isinstance(value, base_hint):
+                raise BadArgumentError(
+                    f"{path}: expected {base_hint.__name__}, got {type(value).__name__}"
+                )
+            if exact and type(value) is not base_hint:
+                raise BadArgumentError(
+                    f"{path}: {type(value).__name__} is not an exact match for {base_hint.__name__}"
+                )
+            resolved = _resolve_class_hints(base_hint)
+            return [
+                _to_wire_json(
+                    getattr(value, fname),
+                    f"{path}.{fname}",
+                    hint=resolved.get(fname, Any),
+                    exact=exact,
+                )
+                for fname in base_hint._fields
+            ]
+        dc_hint = DataclassAdapter.is_dataclass_hint(base_hint)
+        if dc_hint is not None:
+            return DataclassAdapter.encode(
+                value,
+                dc_hint[0],
+                dc_hint[1],
+                path,
+                encode_field=_to_wire_json,
+                resolve_hints=_resolve_class_hints,
+                substitute_type_params=_substitute_type_params,
+                exact=exact,
+            )
+        if _is_typeddict(base_hint):
+            if not isinstance(value, dict):
+                raise BadArgumentError(
+                    f"{path}: expected dict for {base_hint.__name__}, got {type(value).__name__}"
+                )
+            resolved = _resolve_class_hints(base_hint)
+            for td_key in resolved:
+                validate_wire_field_name(base_hint.__name__, td_key, td_key)
+            required = _typeddict_required_keys(base_hint, resolved)
+            if exact:
+                for k in value:
+                    if k not in resolved:
+                        raise BadArgumentError(
+                            f"{path}: unknown field {k!r} for {base_hint.__name__}"
+                        )
+            for req_k in required:
+                if req_k not in value:
+                    raise BadArgumentError(
+                        f"{path}: missing required field {req_k!r} for {base_hint.__name__}"
+                    )
+            out_td: dict[str, Any] = {}
+            for k, fhint in resolved.items():
+                if k in value:
+                    out_td[k] = _to_wire_json(
+                        value[k],
+                        f"{path}.{k}",
+                        hint=_unwrap_field_qualifier(fhint),
+                        exact=exact,
+                    )
+            return out_td
+        if origin is dict or base_hint is dict:
+            if not isinstance(value, dict):
+                raise BadArgumentError(f"{path}: expected dict, got {type(value).__name__}")
+            val_hint = args[1] if origin is dict and len(args) == 2 else Any
+            out_dict: dict[str, Any] = {}
+            for k, v in value.items():
+                if type(k) is not str:
+                    raise BadArgumentError(
+                        f"{path}: map key must be string, got {type(k).__name__}"
+                    )
+                out_dict[k] = _to_wire_json(
+                    v, f"{path}[{k!r}]", hint=val_hint, exact=exact
+                )
+            return out_dict
+        if origin is list or base_hint is list:
+            if not isinstance(value, list):
+                raise BadArgumentError(f"{path}: expected list, got {type(value).__name__}")
+            elem_hint = args[0] if origin is list and args else Any
+            return [
+                _to_wire_json(item, f"{path}[{i}]", hint=elem_hint, exact=exact)
+                for i, item in enumerate(value)
+            ]
+        if origin is set or base_hint is set:
+            if not isinstance(value, set):
+                raise BadArgumentError(f"{path}: expected set, got {type(value).__name__}")
+            elem_hint = args[0] if origin is set and args else Any
+            return [
+                _to_wire_json(item, f"{path}[{i}]", hint=elem_hint, exact=exact)
+                for i, item in enumerate(value)
+            ]
+        if origin is frozenset or base_hint is frozenset:
+            if not isinstance(value, frozenset):
+                raise BadArgumentError(f"{path}: expected frozenset, got {type(value).__name__}")
+            elem_hint = args[0] if origin is frozenset and args else Any
+            return [
+                _to_wire_json(item, f"{path}[{i}]", hint=elem_hint, exact=exact)
+                for i, item in enumerate(value)
+            ]
+        if origin is collections.deque or base_hint is collections.deque:
+            if not isinstance(value, collections.deque):
+                raise BadArgumentError(f"{path}: expected deque, got {type(value).__name__}")
+            elem_hint = args[0] if origin is collections.deque and args else Any
+            return [
+                _to_wire_json(item, f"{path}[{i}]", hint=elem_hint, exact=exact)
+                for i, item in enumerate(value)
+            ]
+        if origin is tuple or base_hint is tuple:
+            if not isinstance(value, (tuple, list)):
+                raise BadArgumentError(f"{path}: expected tuple, got {type(value).__name__}")
+            if origin is tuple and args:
+                if len(args) == 2 and args[1] is Ellipsis:
+                    return [
+                        _to_wire_json(item, f"{path}[{i}]", hint=args[0], exact=exact)
+                        for i, item in enumerate(value)
+                    ]
+                if len(value) != len(args):
+                    raise BadArgumentError(
+                        f"{path}: expected tuple of length {len(args)}, got {len(value)}"
+                    )
+                return [
+                    _to_wire_json(item, f"{path}[{i}]", hint=elem_hint, exact=exact)
+                    for i, (item, elem_hint) in enumerate(zip(value, args, strict=True))
+                ]
+            return [
+                _to_wire_json(item, f"{path}[{i}]", hint=Any, exact=exact)
+                for i, item in enumerate(value)
+            ]
+
+    if type(value) is bool:
+        return value
+    if type(value) is int:
+        if value < MIN_SAFE_INT or value > MAX_SAFE_INT:
+            raise BadArgumentError(
+                f"{path}: integer {value} outside safe range [{MIN_SAFE_INT}, {MAX_SAFE_INT}]"
+            )
+        return value
+    if type(value) is float:
+        return _to_finite_float(value, path)
+    if type(value) is str:
+        return value
+    if isinstance(value, (bytes, bytearray)):
+        return encode_bytes_b64(value)
+    if isinstance(value, enum.Enum):
+        return _enum_wire_value(value)
+
+    if isinstance(value, RootModel):
+        return PydanticModelAdapter.encode_root_model(
+            value,
+            type(value),
+            path,
+            encode_field=_to_wire_json,
+            resolve_hints=_resolve_class_hints,
+            exact=exact,
+        )
+
+    if isinstance(value, BaseModel):
+        return PydanticModelAdapter.encode_model(
+            value,
+            type(value),
+            path,
+            encode_field=_to_wire_json,
+            resolve_hints=_resolve_class_hints,
+            exact=exact,
+        )
+
+    if DataclassAdapter.is_dataclass_instance(value):
+        return DataclassAdapter.encode(
+            value,
+            type(value),
+            (),
+            path,
+            encode_field=_to_wire_json,
+            resolve_hints=_resolve_class_hints,
+            substitute_type_params=_substitute_type_params,
+            exact=exact,
+        )
+
+    if isinstance(value, dict):
+        out_d: dict[str, Any] = {}
+        for k, v in value.items():
+            if type(k) is not str:
+                raise BadArgumentError(f"{path}: map key must be string, got {type(k).__name__}")
+            out_d[k] = _to_wire_json(v, f"{path}[{k!r}]", hint=Any, exact=exact)
+        return out_d
+
+    if isinstance(value, (list, tuple, set, frozenset, collections.deque)):
+        return [
+            _to_wire_json(item, f"{path}[{i}]", hint=Any, exact=exact)
+            for i, item in enumerate(value)
+        ]
+
+    # Fallback for custom Pydantic-compatible types (e.g. UUID, datetime, Path).
+    dumped = TypeAdapter(type(value)).dump_python(value, mode="json")
+    return _validate_any_finite(dumped, path)
+
+
+def bind_type(hint: Any) -> None:
+    """Validate and compile the Wire 2 contract binding for ``hint``.
+
+    Raises :class:`ContractBindingError` (a :class:`TypeError` subclass) if any
+    reachable struct type cannot be represented in the Wire 2 contract (for
+    example, a dataclass with a required ``InitVar``, an excluded field with no
+    local default, duplicate wire field names, or an unbindable initializer).
+    """
+    hint = _unwrap_field_qualifier(hint)
+    if (
+        hint is Any
+        or hint is inspect.Parameter.empty
+        or hint is None
+        or hint is type(None)
+        or isinstance(hint, typing.TypeVar)
+    ):
+        return
+    _get_wire_validator(hint)
+
+
+def bind_interface(interface_cls: type) -> None:
+    """Eagerly validate Wire 2 type bindings for every method on ``interface_cls``."""
+    if not getattr(interface_cls, "__caravan_wagon__", False):
+        raise TypeError(
+            f"{interface_cls.__name__} is not @wagon-decorated; "
+            "codec lookups require @wagon metadata."
+        )
+    for method_name in interface_cls.__caravan_methods__:
+        param_hints, return_hint = _hints_for(interface_cls, method_name)
+        for hint in param_hints.values():
+            bind_type(hint)
+        bind_type(return_hint)
+
+
+def from_wire_json(raw: Any, hint: Any, path: str = "value") -> Any:
+    """Strictly decode a Wire 2 JSON value into the Python type ``hint`` in one pass."""
+    hint = _unwrap_field_qualifier(hint)
+    if hint is Any or hint is inspect.Parameter.empty or isinstance(hint, typing.TypeVar):
+        return _validate_any_finite(raw, path)
+    if hint is None or hint is type(None):
+        if raw is not None:
+            raise BadArgumentError(f"{path}: expected null, got {type(raw).__name__}")
+        return None
+    try:
+        validator = _get_wire_validator(hint)
+    except ContractBindingError:
+        raise
+    except Exception as exc:
+        raise BadArgumentError(f"{path}: unsupported type {hint!r}: {exc}") from exc
+    try:
+        return validator.validate_python(raw)
+    except ContractBindingError:
+        raise
+    except Exception as exc:
+        raise BadArgumentError(f"{path}: {exc}") from exc
+
+
+def _hints_for(interface_cls: type, method_name: str) -> tuple[dict[str, Any], Any]:
+    """Return cached ``(param_hints, return_hint)`` for a ``@wagon`` method."""
     key = (interface_cls, method_name)
     with _cache_lock:
         cached = _cache.get(key)
@@ -83,105 +3231,102 @@ def _adapters_for(
             f"{interface_cls.__name__} is not @wagon-decorated; "
             "codec lookups require @wagon metadata."
         )
-    try:
-        method = getattr(interface_cls, method_name)
-    except AttributeError as exc:
-        raise LookupError(
-            f"{interface_cls.__name__} has no method {method_name!r}"
-        ) from exc
+    if method_name not in interface_cls.__caravan_methods__:
+        raise LookupError(f"{interface_cls.__name__} has no method {method_name!r}")
 
-    # Resolve string annotations using the method's module globals + the
-    # interface class's local namespace (handles classes defined alongside the
-    # interface in the same module).
+    method = getattr(interface_cls, method_name)
     module = inspect.getmodule(interface_cls)
-    globalns = getattr(module, "__dict__", {}) if module is not None else {}
+    globalns = dict(getattr(module, "__dict__", {}) if module is not None else {})
+    globalns.update(getattr(method, "__globals__", {}))
     hints = get_type_hints(method, globalns=globalns, include_extras=True)
 
     sig: inspect.Signature = interface_cls.__caravan_methods__[method_name]
-    param_adapters: dict[str, TypeAdapter] = {}
+    param_hints: dict[str, Any] = {}
     for name in sig.parameters:
         if name == "self":
             continue
-        if name in hints:
-            param_adapters[name] = _build_adapter(hints[name])
+        param_hints[name] = hints.get(name, inspect.Parameter.empty)
 
-    return_adapter: TypeAdapter | None = None
-    if "return" in hints and hints["return"] is not type(None):
-        return_adapter = _build_adapter(hints["return"])
-
-    result = (param_adapters, return_adapter)
+    return_hint = hints.get("return", inspect.Parameter.empty)
+    result = (param_hints, return_hint)
     with _cache_lock:
         _cache[key] = result
     return result
 
 
 def encode_call(
-    interface_cls: type, method_name: str, *args: Any, **kwargs: Any
+    interface_cls: type, method_name: str, /, *args: Any, **kwargs: Any
 ) -> dict[str, Any]:
-    """Bind ``args``/``kwargs`` to the method signature, encode each value via its
-    ``TypeAdapter``, and return the wire envelope ``{"args": [], "kwargs": {...}}``.
+    """Bind ``args``/``kwargs`` to the method signature and return ``{"args": {...}}``.
 
-    Defaults are applied so optional args omitted by the caller appear in the
-    envelope with their default values (mirrors the impl's view).
+    Omitted optional parameters are intentionally omitted from ``"args"`` so
+    the remote server applies the interface's declared defaults (Wire 2 §2).
     """
-    param_adapters, _ = _adapters_for(interface_cls, method_name)
+    param_hints, _ = _hints_for(interface_cls, method_name)
     sig: inspect.Signature = interface_cls.__caravan_methods__[method_name]
-
-    # `None` placeholder for `self` — the caller never passes self through the proxy.
     bound = sig.bind(None, *args, **kwargs)
-    bound.apply_defaults()
 
-    encoded_kwargs: dict[str, Any] = {}
+    encoded_args: dict[str, Any] = {}
     for name, value in bound.arguments.items():
         if name == "self":
             continue
-        adapter = param_adapters.get(name)
-        if adapter is not None:
-            encoded_kwargs[name] = adapter.dump_python(value, mode="json")
-        else:
-            encoded_kwargs[name] = value
-    return {"args": [], "kwargs": encoded_kwargs}
+        encoded_args[name] = to_wire_json(
+            value, name, hint=param_hints.get(name, inspect.Parameter.empty)
+        )
+    return {"args": encoded_args}
 
 
 def decode_call(
-    interface_cls: type, method_name: str, envelope: dict[str, Any]
-) -> tuple[list[Any], dict[str, Any]]:
-    """Decode a wire envelope into ``(args, kwargs)`` ready to call the impl.
+    interface_cls: type,
+    method_name: str,
+    envelope: dict[str, Any],
+    *,
+    apply_defaults: bool = True,
+) -> dict[str, Any]:
+    """Strictly decode a Wire 2 ``{"args": {...}}`` envelope into method kwargs.
 
-    ``args`` is empty in v1 (all params normalized into ``kwargs`` by the encoder);
-    if a remote sends positional args, they're passed through as-is.
+    When ``apply_defaults`` is True (the default for server dispatch), omitted
+    optional parameters are populated from the ``@wagon`` interface's declared
+    defaults so providers cannot silently diverge from the interface contract.
     """
-    param_adapters, _ = _adapters_for(interface_cls, method_name)
-    raw_args = envelope.get("args", [])
-    raw_kwargs = envelope.get("kwargs", {})
+    param_hints, _ = _hints_for(interface_cls, method_name)
+    sig: inspect.Signature = interface_cls.__caravan_methods__[method_name]
 
-    decoded_kwargs: dict[str, Any] = {}
-    for name, raw in raw_kwargs.items():
-        adapter = param_adapters.get(name)
-        if adapter is not None:
-            decoded_kwargs[name] = adapter.validate_python(raw)
-        else:
-            decoded_kwargs[name] = raw
-    return list(raw_args), decoded_kwargs
+    raw_args = envelope.get("args")
+    if type(raw_args) is not dict:
+        raise BadArgumentError("envelope 'args' must be a JSON object")
+
+    declared = {name: p for name, p in sig.parameters.items() if name != "self"}
+    for name in raw_args:
+        if name not in declared:
+            raise BadArgumentError(f"unknown parameter {name!r}")
+
+    decoded: dict[str, Any] = {}
+    for name, param in declared.items():
+        if name in raw_args:
+            decoded[name] = from_wire_json(raw_args[name], param_hints[name], name)
+        elif param.default is inspect.Parameter.empty:
+            raise BadArgumentError(f"missing required parameter {name!r}")
+        elif apply_defaults:
+            decoded[name] = copy.deepcopy(param.default)
+    return decoded
 
 
 def encode_return(interface_cls: type, method_name: str, value: Any) -> Any:
-    """Encode a return value via the method's return ``TypeAdapter`` (JSON mode)."""
-    _, return_adapter = _adapters_for(interface_cls, method_name)
-    if return_adapter is None:
-        return value
-    return return_adapter.dump_python(value, mode="json")
+    """Encode a method return value according to the method's declared return type."""
+    _, return_hint = _hints_for(interface_cls, method_name)
+    return to_wire_json(value, "result", hint=return_hint)
 
 
 def decode_return(interface_cls: type, method_name: str, raw: Any) -> Any:
-    """Decode a return value via the method's return ``TypeAdapter``."""
-    _, return_adapter = _adapters_for(interface_cls, method_name)
-    if return_adapter is None:
-        return raw
-    return return_adapter.validate_python(raw)
+    """Decode a Wire 2 JSON result value using the method's return annotation."""
+    _, return_hint = _hints_for(interface_cls, method_name)
+    return from_wire_json(raw, return_hint, "result")
 
 
 def _clear_cache() -> None:
-    """Reset the adapter cache. For tests only."""
+    """Reset the type-hint, validator, and struct-binding caches. For tests only."""
     with _cache_lock:
         _cache.clear()
+        _wire_validators.clear()
+    clear_binding_cache()
