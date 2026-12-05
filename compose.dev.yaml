@@ -1,0 +1,47 @@
+# Contributor development and verification environment for Caravan.
+# Services intentionally omit `image:` so `docker compose -f compose.dev.yaml down -v --rmi local`
+# removes all containers, named volumes, and Compose-built service images cleanly.
+name: caravan-dev
+
+services:
+  verify:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    volumes:
+      - .:/src:ro
+    command:
+      - sh
+      - -eu
+      - -c
+      - |
+        rm -rf /workspace && mkdir -p /workspace
+        if [ -d /src/.git ] || [ -f /src/.git ]; then
+          git -c safe.directory=/src -C /src ls-files -z --cached --others --exclude-standard \
+            | tar -C /src --null -T - -cf - \
+            | tar -C /workspace -xf -
+        else
+          cp -a /src/. /workspace/
+        fi
+        cd /workspace
+
+        # 1. Verify conformance/wire has zero external module dependencies.
+        test "$$(go -C conformance/wire list -m all | wc -l)" -eq 1
+        go -C conformance/wire vet ./...
+        go -C conformance/wire test -race -v ./...
+
+        # 2. Verify independent_driver uses only Go stdlib (zero caravan/conformance imports).
+        if go -C conformance list -f '{{join .Deps "\n"}}' ./testdata/independent_driver | grep -q 'github.com/paulxiep/caravan'; then
+          echo "FAIL: independent_driver imported a caravan package" >&2
+          exit 1
+        fi
+
+        # 3. Verify conformance kit, Go reference peer, and independent external driver.
+        go -C conformance vet ./...
+        go -C conformance test -race -v ./...
+        go -C conformance build -o /tmp/independent-driver ./testdata/independent_driver
+        go -C conformance run ./runner --vectors vectors/wire-v2.json --self-test
+        go -C conformance run ./runner --vectors vectors/wire-v2.json --client-cmd /tmp/independent-driver
+
+        # 4. Verify existing compiler tests remain green.
+        go test ./internal/...

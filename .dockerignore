@@ -1,0 +1,15 @@
+.git
+.venv
+**/__pycache__
+*.pyc
+target
+**/target
+node_modules
+**/node_modules
+dist
+**/dist
+bin
+*.exe
+*.test
+*.out
+LICENSING_STRATEGY.md
