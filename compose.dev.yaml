@@ -38,7 +38,7 @@ services:
 
         # 3. Verify conformance kit, Go reference peer, and independent external driver.
         go -C conformance vet ./...
-        go -C conformance test -race -v ./...
+        go -C conformance test -race -v ./... ./testdata/independent_driver
         go -C conformance build -o /tmp/conformance-runner ./runner
         go -C conformance build -o /tmp/independent-driver ./testdata/independent_driver
         /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json --self-test

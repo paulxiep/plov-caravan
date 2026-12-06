@@ -60,8 +60,14 @@ CODE_INTERNAL = "internal"
 CODE_UNAVAILABLE = "unavailable"
 
 _DUMMY_TOKEN = "caravan-dummy-constant-time-token"
-_SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
-_PARAM_RE = re.compile(r"^[A-Za-z0-9!#$%&'*+.^_`|~-]+=([^;]+)$")
+_SEMVER_RE = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", re.ASCII)
+# HTTP parameter values are tokens or quoted strings (RFC 9110 section 5.6.6).
+_HTTP_TOKEN = r"[A-Za-z0-9!#$%&'*+.^_`|~-]+"
+_HTTP_QUOTED_STRING = r'"(?:[\t !#-\[\]-~\x80-\xff]|\\[\t -~\x80-\xff])*"'
+_JSON_CONTENT_TYPE = re.compile(
+    rf"application/json(?:[ \t]*;[ \t]*{_HTTP_TOKEN}=(?:{_HTTP_TOKEN}|{_HTTP_QUOTED_STRING}))*",
+    re.IGNORECASE | re.ASCII,
+)
 
 
 def _reject_json_constant(constant: str) -> Any:
@@ -70,15 +76,7 @@ def _reject_json_constant(constant: str) -> Any:
 
 def is_json_content_type(header_val: str | None) -> bool:
     """Return True iff ``header_val`` has media type ``application/json``."""
-    if not header_val:
-        return False
-    parts = [p.strip() for p in header_val.split(";")]
-    if not parts or parts[0].lower() != "application/json":
-        return False
-    for param in parts[1:]:
-        if not param or _PARAM_RE.fullmatch(param) is None:
-            return False
-    return True
+    return header_val is not None and _JSON_CONTENT_TYPE.fullmatch(header_val.strip(" \t")) is not None
 
 
 def parse_json_strict(raw_bytes: bytes) -> Any:
@@ -199,20 +197,26 @@ def _error_response(
 
 def _invoke_method(
     fn: Callable[..., Any],
+    signature: inspect.Signature,
     kwargs: dict[str, Any],
     traceparent: str,
     tracestate: str,
 ) -> Any:
     """Invoke a sync ``def`` or ``async def`` wagon method with W3C trace context bound."""
+    args = [
+        kwargs.pop(name)
+        for name, param in signature.parameters.items()
+        if param.kind is inspect.Parameter.POSITIONAL_ONLY and name != "self"
+    ]
     if inspect.iscoroutinefunction(fn):
         async def _run_coro() -> Any:
             with trace_context(traceparent, tracestate):
-                return await fn(**kwargs)
+                return await fn(*args, **kwargs)
 
         return _run_async(_run_coro)
 
     with trace_context(traceparent, tracestate):
-        result = fn(**kwargs)
+        result = fn(*args, **kwargs)
 
     if inspect.isawaitable(result):
         async def _await_result() -> Any:
@@ -435,7 +439,8 @@ class WireServer:
         traceparent = lower_headers.get(HEADER_TRACEPARENT, "")
         tracestate = lower_headers.get(HEADER_TRACESTATE, "")
         try:
-            result = _invoke_method(fn, kwargs, traceparent, tracestate)
+            signature = entry.interface_cls.__caravan_methods__[method_name]
+            result = _invoke_method(fn, signature, kwargs, traceparent, tracestate)
         except RpcRemoteError as exc:
             try:
                 return _error_response(

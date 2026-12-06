@@ -357,19 +357,18 @@ func parseSemver(v string) (int, int, int, error) {
 	if len(parts) != 3 {
 		return 0, 0, 0, errors.New("expected M.n.p")
 	}
-	maj, err := strconv.Atoi(parts[0])
-	if err != nil || maj < 0 {
-		return 0, 0, 0, errors.New("invalid major")
+	var components [3]int
+	for i, part := range parts {
+		if part == "" || part[0] < '0' || part[0] > '9' || (len(part) > 1 && part[0] == '0') {
+			return 0, 0, 0, errors.New("invalid version component")
+		}
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return 0, 0, 0, errors.New("invalid version component")
+		}
+		components[i] = n
 	}
-	min, err := strconv.Atoi(parts[1])
-	if err != nil || min < 0 {
-		return 0, 0, 0, errors.New("invalid minor")
-	}
-	pat, err := strconv.Atoi(parts[2])
-	if err != nil || pat < 0 {
-		return 0, 0, 0, errors.New("invalid patch")
-	}
-	return maj, min, pat, nil
+	return components[0], components[1], components[2], nil
 }
 
 func writeWireError(w http.ResponseWriter, status int, code, message string) {

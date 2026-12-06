@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 // ClientConfig configures a Wire 2 HTTP client.
@@ -206,26 +205,25 @@ func ValidateErrorEnvelope(raw []byte) (string, string, json.RawMessage, error) 
 }
 
 func decodeStrictObject(raw []byte) (map[string]json.RawMessage, error) {
-	if !utf8.Valid(raw) {
-		return nil, errors.New("invalid UTF-8")
+	if err := ValidateValueJSON(raw); err != nil {
+		return nil, err
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
+	return decodeObjectFields(raw)
+}
+
+func decodeObjectFields(raw []byte) (map[string]json.RawMessage, error) {
 	var top map[string]json.RawMessage
-	if err := dec.Decode(&top); err != nil {
+	if err := json.Unmarshal(raw, &top); err != nil {
 		return nil, fmt.Errorf("malformed JSON object: %w", err)
 	}
 	if top == nil {
 		return nil, errors.New("expected JSON object, got null")
 	}
-	var extra any
-	if err := dec.Decode(&extra); err != io.EOF {
-		return nil, errors.New("unexpected trailing tokens after JSON object")
-	}
 	return top, nil
 }
 
 func parseStrictErrorBody(raw json.RawMessage) (string, string, json.RawMessage, error) {
-	fields, err := decodeStrictObject(raw)
+	fields, err := decodeObjectFields(raw)
 	if err != nil {
 		return "", "", nil, fmt.Errorf("error field: %w", err)
 	}

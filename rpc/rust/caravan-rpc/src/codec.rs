@@ -102,29 +102,46 @@ pub fn is_json_content_type(ct: Option<&str>) -> bool {
     let Some(raw) = ct else {
         return false;
     };
-    let mut parts = raw.split(';');
-    let Some(media_type) = parts.next() else {
-        return false;
-    };
-    if !media_type.trim().eq_ignore_ascii_case("application/json") {
+    let (media_type, mut rest) = raw.split_at(raw.find(';').unwrap_or(raw.len()));
+    if !media_type.trim_matches([' ', '\t']).eq_ignore_ascii_case("application/json") {
         return false;
     }
-    for param in parts {
-        let p = param.trim();
-        if p.is_empty() {
-            return false;
-        }
-        let Some((name, val)) = p.split_once('=') else {
+    while !rest.is_empty() {
+        let Some(param) = rest.strip_prefix(';') else {
             return false;
         };
-        if name.is_empty() || val.is_empty() {
+        let Some((name, value)) = param.trim_start_matches([' ', '\t']).split_once('=') else {
+            return false;
+        };
+        if name.is_empty() || !name.bytes().all(is_http_token_byte) {
             return false;
         }
-        if !name.bytes().all(is_http_token_byte) {
+        let Some(tail) = after_parameter_value(value) else {
             return false;
-        }
+        };
+        rest = tail.trim_start_matches([' ', '\t']);
     }
     true
+}
+
+// HTTP parameter-value = token / quoted-string (RFC 9110 section 5.6.6).
+fn after_parameter_value(value: &str) -> Option<&str> {
+    if let Some(quoted) = value.strip_prefix('"') {
+        let mut bytes = quoted.bytes().enumerate();
+        while let Some((index, byte)) = bytes.next() {
+            let ch = match byte {
+                b'"' => return Some(&quoted[index + 1..]),
+                b'\\' => bytes.next()?.1,
+                other => other,
+            };
+            if (ch < b' ' && ch != b'\t') || ch == 0x7f {
+                return None;
+            }
+        }
+        return None;
+    }
+    let len = value.bytes().take_while(|&b| is_http_token_byte(b)).count();
+    (len > 0).then(|| &value[len..])
 }
 
 fn is_http_token_byte(b: u8) -> bool {
@@ -1974,6 +1991,10 @@ mod tests {
     fn content_type_validation() {
         assert!(is_json_content_type(Some("application/json")));
         assert!(is_json_content_type(Some("Application/JSON; charset=utf-8")));
+        assert!(is_json_content_type(Some(r#"application/json; profile="a;b""#)));
+        assert!(is_json_content_type(Some(r#"application/json; profile="a\";b"; charset=utf-8"#)));
+        assert!(!is_json_content_type(Some(r#"application/json; profile="a;b"#)));
+        assert!(!is_json_content_type(Some(r#"application/json; profile="a;b"junk"#)));
         assert!(!is_json_content_type(Some("text/plain")));
         assert!(!is_json_content_type(None));
     }

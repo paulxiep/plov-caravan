@@ -79,42 +79,10 @@ func ValidateValueJSON(raw []byte) error {
 	if !utf8.Valid(raw) {
 		return errors.New("invalid UTF-8")
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return err
-	}
-	var trailing any
-	if err := dec.Decode(&trailing); err != io.EOF {
-		return errors.New("unexpected trailing tokens after JSON value")
-	}
-	return walkValidateValue(v)
-}
-
-func walkValidateValue(v any) error {
-	switch x := v.(type) {
-	case nil, bool, string:
-		return nil
-	case json.Number:
-		return ValidateFiniteNumber(x)
-	case []any:
-		for _, item := range x {
-			if err := walkValidateValue(item); err != nil {
-				return err
-			}
-		}
-		return nil
-	case map[string]any:
-		for _, val := range x {
-			if err := walkValidateValue(val); err != nil {
-				return err
-			}
-		}
-		return nil
-	default:
-		return fmt.Errorf("unsupported JSON value type %T", v)
-	}
+	// Unmarshal into any checks each number against float64 as it is read.
+	// Callers retain raw tokens for subsequent decoding against the declared type.
+	var value any
+	return json.Unmarshal(raw, &value)
 }
 
 // DecodeEnvelopeArgs validates the Wire 2 request envelope `{"args": {...}}`

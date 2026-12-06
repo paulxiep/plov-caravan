@@ -297,6 +297,17 @@ func TestDescribedInterfaceMinorVersionRule(t *testing.T) {
 	if r3.StatusCode != http.StatusBadRequest || !strings.Contains(b3, wire.CodeInterfaceMismatch) {
 		t.Fatalf("expected 400 interface-mismatch for bare header, got %d %s", r3.StatusCode, b3)
 	}
+
+	for _, version := range []string{"01.1.0", "1.01.0", "1.1.00", "+1.1.0", "1.1.+0", "1.1.1\u0662"} {
+		resp, body := doRaw(t, http.MethodPost, ts.URL+"/_caravan/rpc/Billing/ping", map[string]string{
+			"Content-Type":         "application/json",
+			wire.HeaderWireVersion: wire.Version,
+			wire.HeaderInterface:   "Billing@" + version,
+		}, `{"args":{}}`)
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, wire.CodeInterfaceMismatch) {
+			t.Errorf("version %q: got %d %s, want 400 interface-mismatch", version, resp.StatusCode, body)
+		}
+	}
 }
 
 func TestStrictBase64Bytes(t *testing.T) {

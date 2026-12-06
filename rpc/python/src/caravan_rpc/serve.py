@@ -90,7 +90,7 @@ def _read_exact(rfile: Any, length: int) -> bytes:
     while remaining > 0:
         chunk = rfile.read(remaining)
         if not chunk:
-            break
+            raise ValueError("unexpected EOF in request body")
         chunks.append(chunk)
         remaining -= len(chunk)
     return b"".join(chunks)
@@ -113,15 +113,14 @@ def _read_chunked(rfile: Any, max_bytes: int) -> tuple[bytes, bool]:
             # Consume trailing headers / final CRLF.
             while True:
                 trailer = rfile.readline(65536)
-                if not trailer or trailer in (b"\r\n", b"\n"):
+                if not trailer:
+                    raise ValueError("unexpected EOF in chunked trailers")
+                if trailer in (b"\r\n", b"\n"):
                     break
             return bytes(buf), False
         if len(buf) + chunk_size > max_bytes:
             return b"", True
-        data = _read_exact(rfile, chunk_size)
-        if len(data) != chunk_size:
-            raise ValueError("truncated chunked body")
-        buf.extend(data)
+        buf.extend(_read_exact(rfile, chunk_size))
         crlf = rfile.read(2)
         if crlf not in (b"\r\n", b"\n"):
             raise ValueError("missing CRLF after chunk")
@@ -187,14 +186,14 @@ def _make_handler(
                 if length > limit:
                     self.close_connection = True
                     return b"", True
-                raw = _read_exact(self.rfile, length) if length > 0 else b""
+                raw = _read_exact(self.rfile, length)
                 body_drained = True
                 return raw, False
 
             path = urlsplit(self.path).path
             resp = srv.handle_request(method, path, self.headers, read_body)
             if not body_drained:
-                # Request was rejected at Steps 1-5 without reading the body.
+                # Reusing the connection requires a complete request body.
                 self.close_connection = True
 
             self.send_response(resp.status)

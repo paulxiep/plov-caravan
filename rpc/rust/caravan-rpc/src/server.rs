@@ -646,10 +646,16 @@ fn check_interface_header(
 }
 
 fn parse_semver(v: &str) -> Option<(u64, u64, u64)> {
+    fn component(s: &str) -> Option<u64> {
+        if !s.as_bytes().first()?.is_ascii_digit() || (s.len() > 1 && s.starts_with('0')) {
+            return None;
+        }
+        s.parse().ok()
+    }
     let mut parts = v.split('.');
-    let maj = parts.next()?.parse::<u64>().ok()?;
-    let min = parts.next()?.parse::<u64>().ok()?;
-    let pat = parts.next()?.parse::<u64>().ok()?;
+    let maj = component(parts.next()?)?;
+    let min = component(parts.next()?)?;
+    let pat = component(parts.next()?)?;
     if parts.next().is_some() {
         return None;
     }
@@ -843,5 +849,9 @@ mod tests {
         assert!(check_interface_header("Billing@1.3.0", "Billing", Some("1.2.0")).is_err());
         assert!(check_interface_header("Billing@2.0.0", "Billing", Some("1.2.0")).is_err());
         assert!(check_interface_header("Billing", "Billing", Some("1.2.0")).is_err());
+        for version in ["01.1.0", "1.01.0", "1.1.00", "+1.1.0", "1.1.+0", "1.1.1\u{0662}"] {
+            let header = format!("Billing@{version}");
+            assert!(check_interface_header(&header, "Billing", Some("1.2.0")).is_err(), "{header}");
+        }
     }
 }

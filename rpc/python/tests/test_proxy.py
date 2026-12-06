@@ -317,6 +317,31 @@ def test_http_mode_malformed_200_envelopes_raise_transport_error():
         assert exc_info.value.status == 200
 
 
+@pytest.mark.parametrize("number", ["1e999", "9" * 310])
+def test_nonfinite_nested_error_details_are_transport_errors(number):
+    body = (
+        '{"ok":false,"error":{"code":"Range","message":"range","details":{"values":['
+        + number + "]}}}"
+    ).encode()
+    with patch("caravan_rpc._proxy._open_request", side_effect=_fake_open(body)):
+        with pytest.raises(RpcTransportError) as exc_info:
+            client(LLMExtraction, url="http://fixture").extract()
+    assert exc_info.value.status == 200
+
+
+def test_finite_error_details_keep_integer_precision_and_float_type():
+    body = (
+        b'{"ok":false,"error":{"code":"Range","message":"range",'
+        b'"details":{"values":[9007199254740991,1e18]}}}'
+    )
+    with patch("caravan_rpc._proxy._open_request", side_effect=_fake_open(body)):
+        with pytest.raises(RpcRemoteError) as exc_info:
+            client(LLMExtraction, url="http://fixture").extract()
+    exact, approx = exc_info.value.details["values"]
+    assert type(exact) is int and exact == 9007199254740991
+    assert type(approx) is float and approx == 1e18
+
+
 def test_http_mode_url_error_and_timeout_raise_transport_error():
     os.environ["CARAVAN_RPC_PEERS"] = json.dumps(
         {"LLMExtraction": {"mode": "http", "url": "http://x:1"}}

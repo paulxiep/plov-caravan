@@ -221,6 +221,25 @@
       }
     },
     {
+      "id": "raw-step6-quoted-content-type",
+      "kind": "server-raw",
+      "description": "The server accepts application/json with a semicolon inside a quoted parameter",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/ping",
+      "headers": {
+        "Content-Type": "application/json; profile=\"a;b\"",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{}}",
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": null
+      }
+    },
+    {
       "id": "raw-step6-wire1-kwargs-rejected",
       "kind": "server-raw",
       "description": "Step 6: Wire 1 envelope with extra top-level kwargs key returns 400 bad-request",
@@ -935,6 +954,26 @@
         "type": "raw_response",
         "status": 200,
         "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Bad\",\"message\":null}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-200-error-details-number-overflow",
+      "kind": "call",
+      "description": "A number outside the finite float range in nested error details maps to a transport error",
+      "method": "async_echo",
+      "args": {
+        "text": "number-overflow",
+        "delay_ms": 0
+      },
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Range\",\"message\":\"range\",\"details\":{\"values\":[1e999]}}}"
       },
       "expect": {
         "outcome": "error",

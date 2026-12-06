@@ -22,6 +22,7 @@ import http.client
 import inspect
 import io
 import json
+import math
 import os
 import socket
 import threading
@@ -582,6 +583,18 @@ def _get_header_ci(headers: Any, name: str) -> str:
     return ""
 
 
+def _finite_response_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("response number exceeds the finite Wire 2 range")
+    return value
+
+
+def _finite_response_int(token: str) -> int:
+    _finite_response_float(token)
+    return int(token)
+
+
 def _parse_ok_response(
     interface_cls: type,
     method_name: str,
@@ -602,7 +615,12 @@ def _parse_ok_response(
             status=200,
         )
     try:
-        parsed = parse_json_strict(raw_body)
+        parsed = json.loads(
+            raw_body.decode("utf-8"),
+            parse_int=_finite_response_int,
+            parse_float=_finite_response_float,
+            parse_constant=_finite_response_float,
+        )
     except Exception as exc:
         raise RpcTransportError(f"HTTP 200 malformed JSON response: {exc}", status=200) from exc
 

@@ -15,6 +15,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type vectorFile struct {
@@ -166,6 +167,12 @@ func executeCall(hc *http.Client, baseURL, defaultToken string, v vector) outcom
 		mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 		if err != nil || mt != "application/json" {
 			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "missing or invalid Content-Type header"}
+		}
+		// RawMessage below preserves the original result and details. Decode once
+		// with the standard float64 number handling to reject out-of-range values.
+		var checked any
+		if !utf8.Valid(respBody) || json.Unmarshal(respBody, &checked) != nil {
+			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "invalid Wire 2 JSON value"}
 		}
 		var top map[string]json.RawMessage
 		if err := json.Unmarshal(respBody, &top); err != nil || top == nil {
