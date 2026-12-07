@@ -1,7 +1,5 @@
 //! Parse and look up the `CARAVAN_RPC_PEERS` env var.
 //!
-//! See `docs/poc_rpc_sdk.md` §3 for the env-var contract.
-//!
 //! Shape:
 //! ```json
 //! {
@@ -11,9 +9,8 @@
 //! }
 //! ```
 //!
-//! The parsed table is cached in a `OnceLock` keyed off the process-start
-//! value of the env var. If the var changes after first parse, the cache is
-//! stale (intentional — peer table is set once per deploy unit).
+//! Also accepts `"mode": "function"` and `"url"` as aliases for `"lambda"` and
+//! `"function_url"`.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -21,30 +18,29 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-/// Per-interface dispatch mode + endpoint.
+/// Per-interface dispatch mode and endpoint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PeerEntry {
-    /// Dispatch directly into the local inproc registry. The deploy unit
-    /// hosts the impl; `client::<T>()` returns the registered `Arc<T>`.
+    /// Dispatch directly into the local inproc registry.
     Inproc,
-    /// Dispatch over HTTP to a peer in another container (compose service,
-    /// Fargate task) at `url`. Bearer auth via `CARAVAN_RPC_SHARED_SECRET`.
+    /// Dispatch over HTTP to a peer at `url`.
     Http { url: String },
-    /// Dispatch over HTTPS to a Lambda Function URL with SigV4 auth. M7
-    /// scope; the SDK still parses this entry but the client adapter
-    /// rejects it until M7 lands.
+    /// Dispatch over HTTPS to a Lambda Function URL with SigV4 auth.
     Lambda { function_url: String },
 }
 
-/// One entry as it appears in the JSON env var. `serde` decodes either
-/// `{"mode": "inproc"}` or `{"mode": "http", "url": "..."}` etc. depending
-/// on the `mode` tag.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "mode", rename_all = "lowercase")]
 enum RawEntry {
     Inproc,
-    Http { url: String },
-    Lambda { function_url: String },
+    Http {
+        url: String,
+    },
+    #[serde(alias = "function")]
+    Lambda {
+        #[serde(alias = "url")]
+        function_url: String,
+    },
 }
 
 impl From<RawEntry> for PeerEntry {
@@ -57,9 +53,41 @@ impl From<RawEntry> for PeerEntry {
     }
 }
 
+/// Convert a PascalCase / CamelCase interface name into acronym-aware
+/// `UPPER_SNAKE_CASE` for environment-variable suffixes.
+///
+/// Examples:
+/// - `Embedder` -> `EMBEDDER`
+/// - `VectorReader` -> `VECTOR_READER`
+/// - `LLMExtraction` -> `LLM_EXTRACTION`
+/// - `HTTPClient` -> `HTTP_CLIENT`
+pub fn to_upper_snake_case(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len() + 4);
+    for (i, &ch) in chars.iter().enumerate() {
+        if ch.is_uppercase() {
+            if i > 0 && chars[i - 1] != '_' {
+                let prev_is_lower_or_digit =
+                    chars[i - 1].is_lowercase() || chars[i - 1].is_ascii_digit();
+                let next_is_lower = chars.get(i + 1).is_some_and(|c| c.is_lowercase());
+                if prev_is_lower_or_digit || (chars[i - 1].is_uppercase() && next_is_lower) {
+                    out.push('_');
+                }
+            }
+            for up in ch.to_uppercase() {
+                out.push(up);
+            }
+        } else {
+            for up in ch.to_uppercase() {
+                out.push(up);
+            }
+        }
+    }
+    out
+}
+
 /// Parse a JSON string into the peer table. Returns an empty map when input
-/// is empty or `null`. Surfaces parse errors as `serde_json::Error` so
-/// callers can wrap into a transport error.
+/// is empty or `null`.
 pub fn parse(raw: &str) -> Result<HashMap<String, PeerEntry>, serde_json::Error> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed == "null" {
@@ -69,18 +97,13 @@ pub fn parse(raw: &str) -> Result<HashMap<String, PeerEntry>, serde_json::Error>
     Ok(parsed.into_iter().map(|(k, v)| (k, v.into())).collect())
 }
 
-/// Process-global cache of the parsed peer table. Read once at first
-/// access; subsequent calls are lock-free.
 fn cached_table() -> &'static HashMap<String, PeerEntry> {
     static TABLE: OnceLock<HashMap<String, PeerEntry>> = OnceLock::new();
     TABLE.get_or_init(|| match std::env::var("CARAVAN_RPC_PEERS") {
         Ok(raw) => parse(&raw).unwrap_or_else(|e| {
-            // Bad peer-table JSON is a deploy-time bug, not a runtime
-            // fall-through. Loud-fail with a clear pointer so the compiler
-            // emitter (M2 phase 4) can be debugged from the running process.
             panic!(
                 "CARAVAN_RPC_PEERS is not valid JSON ({e}). \
-                 Expected shape: {{\"InterfaceName\":{{\"mode\":\"inproc|http|lambda\",...}}}}"
+                 Expected shape: {{\"InterfaceName\":{{\"mode\":\"inproc|http|lambda|function\",...}}}}"
             )
         }),
         Err(_) => HashMap::new(),
@@ -88,24 +111,12 @@ fn cached_table() -> &'static HashMap<String, PeerEntry> {
 }
 
 thread_local! {
-    /// Per-thread peer-table override. When `Some(table)`, [`peer_for`]
-    /// reads from this map instead of the env-derived cached table.
-    /// Intended exclusively for tests — production code never sets this.
-    ///
-    /// Edition 2024 made `std::env::set_var` unsafe, so tests can't
-    /// mutate process env without `unsafe` blocks. This override seam
-    /// gives tests a safe-fn path that's also better than the global env
-    /// approach (per-thread → tests run in parallel without locking).
     static PEER_TABLE_OVERRIDE: RefCell<Option<HashMap<String, PeerEntry>>> = const { RefCell::new(None) };
 }
 
 /// Look up the dispatch mode for an interface name. Returns `None` when
 /// the (override or env-derived) table is empty OR when the interface is
-/// absent from it (both cases mean inproc per the SDK contract — caller
-/// treats `None` as equivalent to `Some(PeerEntry::Inproc)`).
-///
-/// If a per-thread override is set (see [`__set_table_override_for_tests`]),
-/// the override takes priority over the env-derived cached table.
+/// absent from it.
 pub fn peer_for(interface: &str) -> Option<PeerEntry> {
     let from_override =
         PEER_TABLE_OVERRIDE.with(|cell| cell.borrow().as_ref().map(|t| t.get(interface).cloned()));
@@ -115,10 +126,33 @@ pub fn peer_for(interface: &str) -> Option<PeerEntry> {
     }
 }
 
+#[cfg(feature = "client")]
+pub(crate) fn snapshot_thread_override() -> Option<HashMap<String, PeerEntry>> {
+    PEER_TABLE_OVERRIDE.with(|cell| cell.borrow().clone())
+}
+
+#[cfg(feature = "client")]
+pub(crate) fn with_thread_override<F, R>(
+    override_table: Option<HashMap<String, PeerEntry>>,
+    f: F,
+) -> R
+where
+    F: FnOnce() -> R,
+{
+    let prev = PEER_TABLE_OVERRIDE.with(|cell| std::mem::replace(&mut *cell.borrow_mut(), override_table));
+    struct Guard(Option<HashMap<String, PeerEntry>>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            PEER_TABLE_OVERRIDE.with(|cell| {
+                *cell.borrow_mut() = self.0.take();
+            });
+        }
+    }
+    let _g = Guard(prev);
+    f()
+}
+
 /// Test-only seam: replace the per-thread peer-table override with `table`.
-/// Subsequent [`peer_for`] calls on this thread read from it.
-///
-/// Not exported as part of the stable public API (`#[doc(hidden)]`).
 #[doc(hidden)]
 pub fn __set_table_override_for_tests(table: HashMap<String, PeerEntry>) {
     PEER_TABLE_OVERRIDE.with(|cell| {
@@ -135,16 +169,13 @@ pub fn __clear_table_override_for_tests() {
     });
 }
 
-/// Helper used by the dispatcher when constructing HTTP requests. Reads
-/// `CARAVAN_RPC_SHARED_SECRET` lazily at call time (not cached — the
-/// secret may rotate, and the env-var read is cheap).
+/// Read `CARAVAN_RPC_SHARED_SECRET` lazily at call time.
 pub fn shared_secret() -> Option<String> {
     std::env::var("CARAVAN_RPC_SHARED_SECRET").ok()
 }
 
-/// Test-only helper. Re-reads the env var into a fresh table and returns it
-/// without affecting the process-global cache. Used by unit tests that
-/// vary `CARAVAN_RPC_PEERS` per test case.
+/// Test-only helper: re-read `CARAVAN_RPC_PEERS` from env without touching the
+/// process-global cache.
 #[doc(hidden)]
 pub fn parse_from_env() -> HashMap<String, PeerEntry> {
     match std::env::var("CARAVAN_RPC_PEERS") {
@@ -158,74 +189,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_empty_string_yields_empty_map() {
-        let t = parse("").unwrap();
-        assert!(t.is_empty());
+    fn upper_snake_case_handles_acronyms() {
+        assert_eq!(to_upper_snake_case("Embedder"), "EMBEDDER");
+        assert_eq!(to_upper_snake_case("VectorReader"), "VECTOR_READER");
+        assert_eq!(to_upper_snake_case("LLMExtraction"), "LLM_EXTRACTION");
+        assert_eq!(to_upper_snake_case("HTTPClient"), "HTTP_CLIENT");
+        assert_eq!(to_upper_snake_case("S3BlobStore"), "S3_BLOB_STORE");
     }
 
     #[test]
-    fn parse_null_yields_empty_map() {
-        let t = parse("null").unwrap();
-        assert!(t.is_empty());
+    fn parse_empty_and_null() {
+        assert!(parse("").unwrap().is_empty());
+        assert!(parse("null").unwrap().is_empty());
     }
 
     #[test]
-    fn parse_inproc_entry() {
-        let raw = r#"{"Embedder":{"mode":"inproc"}}"#;
-        let t = parse(raw).unwrap();
-        assert_eq!(t.get("Embedder"), Some(&PeerEntry::Inproc));
-    }
-
-    #[test]
-    fn parse_http_entry() {
-        let raw = r#"{"Embedder":{"mode":"http","url":"http://embedder:8080"}}"#;
-        let t = parse(raw).unwrap();
-        assert_eq!(
-            t.get("Embedder"),
-            Some(&PeerEntry::Http {
-                url: "http://embedder:8080".into()
-            })
-        );
-    }
-
-    #[test]
-    fn parse_lambda_entry() {
-        let raw = r#"{"FraudCheck":{"mode":"lambda","function_url":"https://x.lambda-url.us-east-1.on.aws/"}}"#;
-        let t = parse(raw).unwrap();
-        assert_eq!(
-            t.get("FraudCheck"),
-            Some(&PeerEntry::Lambda {
-                function_url: "https://x.lambda-url.us-east-1.on.aws/".into()
-            })
-        );
-    }
-
-    #[test]
-    fn parse_mixed_modes() {
+    fn parse_all_modes_and_aliases() {
         let raw = r#"{
             "Embedder": {"mode": "inproc"},
             "Billing": {"mode": "http", "url": "http://billing:8080"},
-            "FraudCheck": {"mode": "lambda", "function_url": "https://abc.lambda-url.us-east-1.on.aws/"}
+            "FraudCheck": {"mode": "lambda", "function_url": "https://abc.lambda-url.us-east-1.on.aws/"},
+            "FnAlias": {"mode": "function", "url": "https://def.lambda-url.us-west-2.on.aws/"}
         }"#;
         let t = parse(raw).unwrap();
-        assert_eq!(t.len(), 3);
-        assert!(matches!(t.get("Embedder"), Some(PeerEntry::Inproc)));
-        assert!(matches!(t.get("Billing"), Some(PeerEntry::Http { .. })));
-        assert!(matches!(
+        assert_eq!(t.get("Embedder"), Some(&PeerEntry::Inproc));
+        assert_eq!(
+            t.get("Billing"),
+            Some(&PeerEntry::Http {
+                url: "http://billing:8080".into()
+            })
+        );
+        assert_eq!(
             t.get("FraudCheck"),
-            Some(PeerEntry::Lambda { .. })
-        ));
+            Some(&PeerEntry::Lambda {
+                function_url: "https://abc.lambda-url.us-east-1.on.aws/".into()
+            })
+        );
+        assert_eq!(
+            t.get("FnAlias"),
+            Some(&PeerEntry::Lambda {
+                function_url: "https://def.lambda-url.us-west-2.on.aws/".into()
+            })
+        );
     }
 
     #[test]
-    fn parse_rejects_unknown_mode() {
-        let raw = r#"{"X":{"mode":"telepathy"}}"#;
-        assert!(parse(raw).is_err());
-    }
-
-    #[test]
-    fn parse_rejects_http_missing_url() {
-        let raw = r#"{"X":{"mode":"http"}}"#;
-        assert!(parse(raw).is_err());
+    fn parse_rejects_unknown_mode_or_missing_url() {
+        assert!(parse(r#"{"X":{"mode":"telepathy"}}"#).is_err());
+        assert!(parse(r#"{"X":{"mode":"http"}}"#).is_err());
     }
 }

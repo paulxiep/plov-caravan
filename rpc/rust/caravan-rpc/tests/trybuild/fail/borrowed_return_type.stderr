@@ -1,0 +1,13 @@
+error: #[wagon] method return type cannot borrow data
+ --> tests/trybuild/fail/borrowed_return_type.rs:5:30
+  |
+5 |     fn peek(&self) -> Result<&str, RpcError>;
+  |                              ^^^^
+
+warning: unused import: `RpcError`
+ --> tests/trybuild/fail/borrowed_return_type.rs:1:19
+  |
+1 | use caravan_rpc::{RpcError, wagon};
+  |                   ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

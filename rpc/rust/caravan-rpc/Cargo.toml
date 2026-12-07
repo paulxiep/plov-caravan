@@ -52,7 +52,7 @@ serde = { version = "1.0", features = ["derive"] }
 # preserve_order keeps JSON map field order matching insertion order, which
 # matches Python's `json.dumps` (insertion-ordered dicts). Cross-language
 # wire parity tested at M9.
-serde_json = { version = "1.0", features = ["preserve_order"] }
+serde_json = { version = "1.0", features = ["preserve_order", "raw_value"] }
 thiserror = "1.0"
 
 # Distributed-slice registration: the proc-macro emits `inventory::submit!`
@@ -79,7 +79,7 @@ http = { version = "1", optional = true }
 # Server-side HTTP (gated by `server` feature). axum 0.8 matches code-rag's
 # pinned axum so the synthetic peer crate can share a workspace tokio.
 axum = { version = "0.8", optional = true }
-tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "signal"], optional = true }
+tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"], optional = true }
 
 # Lambda server adapter (M7). Wraps an axum Router into a Lambda handler so
 # the same router code that serves HTTP peers also serves Lambda peers.
@@ -104,3 +104,6 @@ serde_yaml = "0.9"
 tokio = { version = "1.48", features = ["rt-multi-thread", "macros"] }
 tempfile = "3"
 serde_yaml = "0.9"
+http-body = "1"
+tower = { version = "0.5", features = ["util"] }
+trybuild = "1"

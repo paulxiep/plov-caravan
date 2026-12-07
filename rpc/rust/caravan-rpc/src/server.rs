@@ -1,188 +1,857 @@
-//! Axum-based HTTP server for hosting `@wagon` impls as peer services.
+//! Axum-based Wire 2 HTTP server for hosting `#[wagon]` implementations.
 //!
-//! Gated by the `server` cargo feature. Used by:
-//! 1. macro-generated `build_<trait>_router(impl)` functions (lands Session 3);
-//! 2. the compiler-emitted synthetic peer crate's `main.rs` (lands Session 5).
-//!
-//! The router exposes one POST route per method at
-//! `/_caravan/rpc/<interface>/<method>`. Headers are validated centrally;
-//! per-method args decoding and impl dispatch is owned by the
-//! `MethodHandler` callback (the macro will fill these in).
-//!
-//! Wire spec: see [`crate::codec`].
+//! Enforces the canonical 8-step Wire 2 server check order using a single
+//! streaming `axum::extract::Request` fallback handler so zero request body
+//! bytes are read or buffered before Step 6:
+//! 1. `X-Caravan-Rpc-Version == "2"` -> `400 unsupported-version` (body unread)
+//! 2. Constant-time `Authorization: Bearer` -> `401 unauthenticated` (body unread)
+//! 3. Readiness / drain -> `503 unavailable` (zero names in body; body unread)
+//! 4. `{Interface}` / `{method}` lookup -> `404 unknown-interface` / `unknown-method`
+//!    (`405 bad-request` on non-POST; body unread)
+//! 5. `X-Caravan-Rpc-Interface` check -> `400 interface-mismatch` (body unread)
+//! 6. Bounded streaming body read (`413 payload-too-large`) + `Content-Type` and
+//!    strict `{"args": {...}}` envelope (`400 bad-request`)
+//! 7. Argument decoding and Wire 2 bounds -> `400 bad-argument`
+//! 8. Panic-safe method invocation with W3C trace context -> `200` (`ok: true` /
+//!    `ok: false`) or `500 internal`.
 
 #![cfg(feature = "server")]
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
+use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll};
 
 use axum::Router;
-use axum::body::Bytes;
-use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::body::HttpBody as _;
+use axum::extract::{Request as AxumRequest, State};
+use axum::http::{HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response as AxumResponse};
-use axum::routing::post;
+use serde_json::value::RawValue;
+use serde_json::{Value, json};
 
 use crate::codec::{
-    HEADER_AUTHORIZATION, HEADER_WIRE_VERSION, PATH_PREFIX, Response, WIRE_VERSION,
+    CODE_BAD_ARGUMENT, CODE_BAD_REQUEST, CODE_INTERFACE_MISMATCH, CODE_INTERNAL,
+    CODE_PAYLOAD_TOO_LARGE, CODE_UNAUTHENTICATED, CODE_UNAVAILABLE, CODE_UNKNOWN_INTERFACE,
+    CODE_UNKNOWN_METHOD, CODE_UNSUPPORTED_VERSION, EnvelopeError, HEADER_AUTHORIZATION,
+    HEADER_INTERFACE, HEADER_TRACEPARENT, HEADER_TRACESTATE, HEADER_WIRE_VERSION, HEALTH_PATH,
+    PATH_PREFIX, WIRE_VERSION, decode_request_envelope, is_json_content_type,
 };
+use crate::errors::RpcRemoteError;
+use crate::trace::TraceContext;
 
-/// Handler callback for a single (interface, method) pair. Owns three
-/// things: decoding the JSON `Request` envelope into the method's typed
-/// args; invoking the registered impl (sync via direct call, async via
-/// `.await`); encoding the return value into a `Response::Ok` envelope.
-///
-/// Returns a `Response` enum (`Ok` / `Err`) — the SDK's wrapper converts
-/// that into the HTTP response. The macro-generated code (Session 3+)
-/// produces one of these per trait-method pair.
-pub type MethodHandler =
-    Arc<dyn Fn(Bytes) -> Pin<Box<dyn Future<Output = Response> + Send>> + Send + Sync + 'static>;
+/// Default maximum request body size (`4 MiB`).
+pub const DEFAULT_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
-/// Builder for an interface's server-side router. The macro will call
-/// [`RpcRouter::new`] + [`RpcRouter::add_method`] N times then
-/// [`RpcRouter::into_axum_router`] once.
-pub struct RpcRouter {
-    interface: String,
+/// Authentication mode for Step 2 of the Wire 2 check order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthMode {
+    Bearer,
+    None,
+    Provider,
+}
+
+impl AuthMode {
+    /// Parse `CARAVAN_RPC_AUTH` if set (`"bearer"`, `"none"`, `"provider"`).
+    pub fn from_env() -> Result<Option<Self>, String> {
+        let Ok(raw) = std::env::var("CARAVAN_RPC_AUTH") else {
+            return Ok(None);
+        };
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        match trimmed.to_ascii_lowercase().as_str() {
+            "bearer" => Ok(Some(AuthMode::Bearer)),
+            "none" => Ok(Some(AuthMode::None)),
+            "provider" => Ok(Some(AuthMode::Provider)),
+            other => Err(format!("invalid CARAVAN_RPC_AUTH mode {other:?}")),
+        }
+    }
+}
+
+/// Parse `CARAVAN_RPC_MAX_BODY_BYTES` from env if set, else return `default`.
+pub fn parse_max_body_bytes_from_env(default: usize) -> Result<usize, String> {
+    let Ok(raw) = std::env::var("CARAVAN_RPC_MAX_BODY_BYTES") else {
+        return Ok(default);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(default);
+    }
+    let val: usize = trimmed
+        .parse()
+        .map_err(|_| format!("CARAVAN_RPC_MAX_BODY_BYTES must be a positive integer; got {raw:?}"))?;
+    if val == 0 {
+        return Err("CARAVAN_RPC_MAX_BODY_BYTES must be positive".to_string());
+    }
+    Ok(val)
+}
+
+/// Raw named arguments extracted at Step 6 and passed to a [`MethodHandler`].
+pub type ArgsMap = BTreeMap<String, Box<RawValue>>;
+
+/// Outcome returned by a [`MethodHandler`] after Step 7 and Step 8.
+#[derive(Debug)]
+pub enum HandlerOutcome {
+    Ok(Value),
+    LogicalErr(RpcRemoteError),
+    BadArgument(String),
+    Internal(String),
+}
+
+/// Per-method server callback generated by `#[wagon]`.
+pub type MethodHandler = Arc<
+    dyn Fn(ArgsMap, TraceContext) -> Pin<Box<dyn Future<Output = HandlerOutcome> + Send>>
+        + Send
+        + Sync
+        + 'static,
+>;
+
+/// Clonable readiness/drain control handle for a running Wire 2 server.
+#[derive(Clone, Debug)]
+pub struct ServerHandle {
+    lifecycle: Arc<ServerLifecycle>,
+}
+
+#[derive(Debug)]
+struct ServerLifecycle {
+    ready: AtomicBool,
+    draining: AtomicBool,
+}
+
+impl ServerHandle {
+    pub fn set_ready(&self, ready: bool) {
+        self.lifecycle.ready.store(ready, Ordering::SeqCst);
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.lifecycle.ready.load(Ordering::SeqCst)
+            && !self.lifecycle.draining.load(Ordering::SeqCst)
+    }
+
+    pub fn set_draining(&self, draining: bool) {
+        self.lifecycle.draining.store(draining, Ordering::SeqCst);
+    }
+
+    pub fn is_draining(&self) -> bool {
+        self.lifecycle.draining.load(Ordering::SeqCst)
+    }
+}
+
+struct InterfaceEntry {
+    name: String,
+    version: Option<String>,
+    token: Option<String>,
     methods: HashMap<String, MethodHandler>,
+}
+
+/// Map-backed multi-interface builder for a Wire 2 Axum [`Router`].
+///
+/// Supports merging multiple interfaces without duplicate-route panics.
+pub struct RpcRouter {
+    primary_interface: Option<String>,
+    interfaces: HashMap<String, InterfaceEntry>,
+    auth_mode: Option<AuthMode>,
+    max_body_bytes: Option<usize>,
 }
 
 impl RpcRouter {
-    /// Start a new router scoped to one interface name. Multiple
-    /// `RpcRouter`s can be `.merge()`d into a single axum router when a
-    /// peer hosts multiple seams (post-PoC; PoC peer hosts one seam).
+    /// Start a new router scoped to one interface name.
     pub fn new(interface: impl Into<String>) -> Self {
+        let name = interface.into();
+        let mut interfaces = HashMap::new();
+        interfaces.insert(
+            name.clone(),
+            InterfaceEntry {
+                name: name.clone(),
+                version: None,
+                token: None,
+                methods: HashMap::new(),
+            },
+        );
         Self {
-            interface: interface.into(),
-            methods: HashMap::new(),
+            primary_interface: Some(name),
+            interfaces,
+            auth_mode: None,
+            max_body_bytes: None,
         }
     }
 
-    /// Register one method's handler. The handler is invoked when a POST
-    /// arrives at `/_caravan/rpc/<this-interface>/<method>` (after header
-    /// validation).
-    pub fn add_method(mut self, method: impl Into<String>, handler: MethodHandler) -> Self {
-        self.methods.insert(method.into(), handler);
+    /// Set a semantic version (`M.n.p`) on the primary interface.
+    pub fn with_version(mut self, version: impl Into<String>) -> Self {
+        if let Some(ref primary) = self.primary_interface
+            && let Some(entry) = self.interfaces.get_mut(primary)
+        {
+            let v = version.into();
+            entry.version = if v.is_empty() { None } else { Some(v) };
+        }
         self
     }
 
-    /// Lower into an axum [`Router`]. `secret` is enforced as the bearer
-    /// token when `Some`; when `None`, requests without `Authorization`
-    /// are accepted (dev mode, matches Python).
-    pub fn into_axum_router(self, secret: Option<String>) -> Router {
-        let state = Arc::new(RouterState {
-            interface: self.interface,
-            methods: self.methods,
-            secret,
+    /// Set a per-interface bearer token on the primary interface.
+    pub fn with_token(mut self, token: impl Into<String>) -> Self {
+        if let Some(ref primary) = self.primary_interface
+            && let Some(entry) = self.interfaces.get_mut(primary)
+        {
+            let t = token.into();
+            entry.token = if t.is_empty() { None } else { Some(t) };
+        }
+        self
+    }
+
+    /// Register a method handler on the primary interface.
+    pub fn add_method(mut self, method: impl Into<String>, handler: MethodHandler) -> Self {
+        if let Some(ref primary) = self.primary_interface
+            && let Some(entry) = self.interfaces.get_mut(primary)
+        {
+            entry.methods.insert(method.into(), handler);
+        }
+        self
+    }
+
+    /// Merge all interfaces from `other` into `self` in one map-backed router.
+    pub fn merge(mut self, other: RpcRouter) -> Self {
+        for (name, entry) in other.interfaces {
+            self.interfaces.insert(name, entry);
+        }
+        if self.auth_mode.is_none() {
+            self.auth_mode = other.auth_mode;
+        }
+        if self.max_body_bytes.is_none() {
+            self.max_body_bytes = other.max_body_bytes;
+        }
+        self
+    }
+
+    /// Explicitly configure the Step 2 authentication mode.
+    pub fn with_auth_mode(mut self, auth_mode: AuthMode) -> Self {
+        self.auth_mode = Some(auth_mode);
+        self
+    }
+
+    /// Configure the Step 6 maximum request body size in bytes.
+    pub fn with_max_body_bytes(mut self, max_body_bytes: usize) -> Self {
+        self.max_body_bytes = Some(max_body_bytes.max(1));
+        self
+    }
+
+    /// Lower into an Axum [`Router`] with a clonable [`ServerHandle`].
+    pub fn into_axum_router_with_handle(
+        self,
+        secret: Option<String>,
+    ) -> (Router, ServerHandle) {
+        let shared_token = secret.filter(|s| !s.is_empty());
+        let has_any_interface_token = self
+            .interfaces
+            .values()
+            .any(|e| e.token.as_deref().is_some_and(|t| !t.is_empty()));
+
+        let (auth_mode, invalid_auth_mode) = match self.auth_mode {
+            Some(m) => (m, false),
+            None => match AuthMode::from_env() {
+                Ok(Some(m)) => (m, false),
+                Ok(None) => {
+                    if shared_token.is_some() || has_any_interface_token {
+                        (AuthMode::Bearer, false)
+                    } else {
+                        (AuthMode::None, false)
+                    }
+                }
+                Err(_) => (AuthMode::Bearer, true),
+            },
+        };
+
+        let max_body_bytes = match self.max_body_bytes {
+            Some(n) => n,
+            None => parse_max_body_bytes_from_env(DEFAULT_MAX_BODY_BYTES)
+                .unwrap_or(DEFAULT_MAX_BODY_BYTES),
+        };
+
+        let lifecycle = Arc::new(ServerLifecycle {
+            ready: AtomicBool::new(true),
+            draining: AtomicBool::new(false),
         });
-        let route_path = format!("{PATH_PREFIX}{{interface}}/{{method}}");
-        Router::new()
-            .route(&route_path, post(rpc_handler))
-            .with_state(state)
+        let handle = ServerHandle {
+            lifecycle: Arc::clone(&lifecycle),
+        };
+        let state = Arc::new(ServerState {
+            interfaces: self.interfaces,
+            shared_token,
+            auth_mode,
+            invalid_auth_mode,
+            max_body_bytes,
+            lifecycle,
+        });
+
+        let router = Router::new().fallback(dispatch_request).with_state(state);
+        (router, handle)
+    }
+
+    /// Lower into an Axum [`Router`].
+    pub fn into_axum_router(self, secret: Option<String>) -> Router {
+        self.into_axum_router_with_handle(secret).0
     }
 }
 
-/// Shared state for the single axum POST handler. Holds the interface name
-/// (for mismatch validation), method map, and optional shared secret.
-struct RouterState {
-    interface: String,
-    methods: HashMap<String, MethodHandler>,
-    secret: Option<String>,
+struct ServerState {
+    interfaces: HashMap<String, InterfaceEntry>,
+    shared_token: Option<String>,
+    auth_mode: AuthMode,
+    invalid_auth_mode: bool,
+    max_body_bytes: usize,
+    lifecycle: Arc<ServerLifecycle>,
 }
 
-/// Axum POST handler. Validates headers, looks up the per-method handler,
-/// invokes it, and serializes the result back over HTTP. Logical errors
-/// (`Response::Err`) come back as HTTP 500 + envelope body per the wire
-/// spec; transport-level rejections (bad version, bad auth, unknown
-/// route) are HTTP 4xx with an envelope.
-async fn rpc_handler(
-    State(state): State<Arc<RouterState>>,
-    Path((interface, method)): Path<(String, String)>,
-    headers: HeaderMap,
-    body: Bytes,
+impl ServerState {
+    fn is_ready(&self) -> bool {
+        self.lifecycle.ready.load(Ordering::SeqCst)
+            && !self.lifecycle.draining.load(Ordering::SeqCst)
+    }
+}
+
+async fn dispatch_request(
+    State(state): State<Arc<ServerState>>,
+    req: AxumRequest,
 ) -> AxumResponse {
-    // 1. Wire version check.
-    let version = headers
+    let (parts, body) = req.into_parts();
+    let path = parts.uri.path();
+
+    if path == HEALTH_PATH {
+        return handle_health(&state, &parts.method);
+    }
+
+    let Some(tail) = path.strip_prefix(PATH_PREFIX) else {
+        return wire_error(
+            StatusCode::NOT_FOUND,
+            CODE_UNKNOWN_INTERFACE,
+            "unknown rpc endpoint",
+        );
+    };
+
+    // Parse /{Interface}/{method} without leaking names before Step 2.
+    let mut segs = tail.split('/');
+    let (iface_name, method_name, valid_route) = match (segs.next(), segs.next(), segs.next()) {
+        (Some(a), Some(b), None) if !a.is_empty() && !b.is_empty() => (a, b, true),
+        _ => ("", "", false),
+    };
+
+    // Step 1: Wire version (body unread).
+    let version = parts
+        .headers
         .get(HEADER_WIRE_VERSION)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    if version != WIRE_VERSION {
-        return reply(
+        .and_then(|v| v.to_str().ok());
+    if version != Some(WIRE_VERSION) {
+        return wire_error_close(
             StatusCode::BAD_REQUEST,
-            Response::err(
-                "BadVersion",
-                format!("expected {HEADER_WIRE_VERSION}: {WIRE_VERSION}; got {version:?}"),
-            ),
+            CODE_UNSUPPORTED_VERSION,
+            &format!("expected {HEADER_WIRE_VERSION}: {WIRE_VERSION}"),
         );
     }
 
-    // 2. Bearer auth (skipped when secret is unset — dev mode).
-    if let Some(expected) = state.secret.as_ref() {
-        let auth = headers
-            .get(HEADER_AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        if !auth.starts_with("Bearer ") || &auth[7..] != expected.as_str() {
-            return reply(
-                StatusCode::UNAUTHORIZED,
-                Response::err("Unauthorized", "missing or invalid Bearer token"),
-            );
+    // Look up interface internally ONLY to select expected token for Step 2.
+    let iface_entry = if valid_route {
+        state.interfaces.get(iface_name)
+    } else {
+        None
+    };
+
+    // Step 2: Authentication (body unread).
+    if state.invalid_auth_mode {
+        return wire_error_close(
+            StatusCode::UNAUTHORIZED,
+            CODE_UNAUTHENTICATED,
+            "invalid authentication mode",
+        );
+    }
+    match state.auth_mode {
+        AuthMode::None | AuthMode::Provider => {}
+        AuthMode::Bearer => {
+            let expected = iface_entry
+                .and_then(|e| e.token.as_deref())
+                .filter(|t| !t.is_empty())
+                .or_else(|| state.shared_token.as_deref().filter(|t| !t.is_empty()));
+            let auth_hdr = parts
+                .headers
+                .get(HEADER_AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            if !check_bearer_token(auth_hdr, expected) {
+                return wire_error_close(
+                    StatusCode::UNAUTHORIZED,
+                    CODE_UNAUTHENTICATED,
+                    "missing or invalid bearer token",
+                );
+            }
         }
     }
 
-    // 3. Interface name match.
-    if interface != state.interface {
-        return reply(
-            StatusCode::NOT_FOUND,
-            Response::err(
-                "InterfaceMismatch",
-                format!("server hosts {:?}, got {interface:?}", state.interface),
-            ),
+    // Step 3: Readiness / drain (body unread; zero interface or method names).
+    if !state.is_ready() {
+        return wire_error_close(
+            StatusCode::SERVICE_UNAVAILABLE,
+            CODE_UNAVAILABLE,
+            "server is unavailable",
         );
     }
 
-    // 4. Method lookup.
-    let Some(handler) = state.methods.get(&method).cloned() else {
-        return reply(
+    // Step 4: Interface and method lookup (body unread).
+    let Some(entry) = iface_entry else {
+        return wire_error_close(
             StatusCode::NOT_FOUND,
-            Response::err(
-                "UnknownMethod",
-                format!("{} has no method {method:?}", state.interface),
-            ),
+            CODE_UNKNOWN_INTERFACE,
+            "unknown interface",
         );
     };
-
-    // 5. Invoke handler. Errors thrown by the impl are translated into
-    //    `Response::Err` by the handler closure (macro-generated code at
-    //    Session 3+); we only see a `Response` enum here.
-    let result = handler(body).await;
-    let status = match &result {
-        Response::Ok(_) => StatusCode::OK,
-        Response::Err { .. } => StatusCode::INTERNAL_SERVER_ERROR,
+    if parts.method != Method::POST {
+        return wire_error_close(
+            StatusCode::METHOD_NOT_ALLOWED,
+            CODE_BAD_REQUEST,
+            "rpc endpoint requires POST",
+        );
+    }
+    let Some(handler) = entry.methods.get(method_name).cloned() else {
+        return wire_error_close(StatusCode::NOT_FOUND, CODE_UNKNOWN_METHOD, "unknown method");
     };
-    reply(status, result)
+
+    // Step 5: Interface version header (body unread).
+    let iface_hdr = parts
+        .headers
+        .get(HEADER_INTERFACE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if let Err(msg) = check_interface_header(iface_hdr, &entry.name, entry.version.as_deref()) {
+        return wire_error_close(StatusCode::BAD_REQUEST, CODE_INTERFACE_MISMATCH, &msg);
+    }
+
+    // Step 6: Bounded streaming body read (413) + Content-Type & envelope syntax (400).
+    if let Some(cl_val) = parts
+        .headers
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        && cl_val > state.max_body_bytes as u64
+    {
+        return wire_error_close(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            CODE_PAYLOAD_TOO_LARGE,
+            &format!("request body exceeds limit of {} bytes", state.max_body_bytes),
+        );
+    }
+
+    let raw_body = match read_bounded_body(body, state.max_body_bytes).await {
+        Ok(b) => b,
+        Err(BodyReadError::TooLarge) => {
+            return wire_error_close(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                CODE_PAYLOAD_TOO_LARGE,
+                &format!("request body exceeds limit of {} bytes", state.max_body_bytes),
+            );
+        }
+        Err(BodyReadError::Transport(msg)) => {
+            return wire_error_close(
+                StatusCode::BAD_REQUEST,
+                CODE_BAD_REQUEST,
+                &format!("failed to read request body: {msg}"),
+            );
+        }
+    };
+
+    let ct_hdr = parts
+        .headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok());
+    if !is_json_content_type(ct_hdr) {
+        return wire_error(
+            StatusCode::BAD_REQUEST,
+            CODE_BAD_REQUEST,
+            "Content-Type must be application/json",
+        );
+    }
+
+    let args = match decode_request_envelope(&raw_body) {
+        Ok(a) => a,
+        Err(EnvelopeError::BadRequest(msg)) => {
+            return wire_error(StatusCode::BAD_REQUEST, CODE_BAD_REQUEST, &msg);
+        }
+        Err(EnvelopeError::BadArgument(msg)) => {
+            return wire_error(StatusCode::BAD_REQUEST, CODE_BAD_ARGUMENT, &msg);
+        }
+    };
+
+    // Step 7 & Step 8: Bind W3C trace context and invoke method with panic catching.
+    let tc = TraceContext {
+        traceparent: parts
+            .headers
+            .get(HEADER_TRACEPARENT)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_owned(),
+        tracestate: parts
+            .headers
+            .get(HEADER_TRACESTATE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_owned(),
+    };
+
+    let fut = match std::panic::catch_unwind(AssertUnwindSafe(|| handler(args, tc))) {
+        Ok(f) => f,
+        Err(_) => {
+            return wire_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                CODE_INTERNAL,
+                "internal server error",
+            );
+        }
+    };
+
+    let outcome = match CatchUnwindFuture(fut).await {
+        Ok(o) => o,
+        Err(_) => HandlerOutcome::Internal("internal server error".to_string()),
+    };
+
+    match outcome {
+        HandlerOutcome::Ok(result) => json_response(
+            StatusCode::OK,
+            &json!({ "ok": true, "result": result }),
+        ),
+        HandlerOutcome::LogicalErr(rem) => {
+            if rem.code.is_empty() {
+                wire_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    CODE_INTERNAL,
+                    "logical error code must not be empty",
+                )
+            } else {
+                json_response(
+                    StatusCode::OK,
+                    &json!({ "ok": false, "error": rem }),
+                )
+            }
+        }
+        HandlerOutcome::BadArgument(msg) => {
+            wire_error(StatusCode::BAD_REQUEST, CODE_BAD_ARGUMENT, &msg)
+        }
+        HandlerOutcome::Internal(msg) => {
+            wire_error(StatusCode::INTERNAL_SERVER_ERROR, CODE_INTERNAL, &msg)
+        }
+    }
 }
 
-fn reply(status: StatusCode, envelope: Response) -> AxumResponse {
-    let body = envelope.to_json_bytes();
-    let mut resp = (status, body).into_response();
-    // `from_static` is a const fn — no need for LazyLock/OnceLock indirection.
+fn handle_health(state: &ServerState, method: &Method) -> AxumResponse {
+    if method != Method::GET {
+        return wire_error(
+            StatusCode::METHOD_NOT_ALLOWED,
+            CODE_BAD_REQUEST,
+            "health endpoint requires GET",
+        );
+    }
+    if !state.is_ready() {
+        return wire_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            CODE_UNAVAILABLE,
+            "server is unavailable",
+        );
+    }
+    json_response(StatusCode::OK, &json!({ "ok": true }))
+}
+
+enum BodyReadError {
+    TooLarge,
+    Transport(String),
+}
+
+async fn read_bounded_body(
+    mut body: axum::body::Body,
+    max_bytes: usize,
+) -> Result<Vec<u8>, BodyReadError> {
+    if let Some(exact) = body.size_hint().exact()
+        && exact > max_bytes as u64
+    {
+        return Err(BodyReadError::TooLarge);
+    }
+    let mut buf = Vec::new();
+    while let Some(frame_res) =
+        std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await
+    {
+        let frame = frame_res.map_err(|e| BodyReadError::Transport(e.to_string()))?;
+        if let Ok(data) = frame.into_data() {
+            if buf.len().saturating_add(data.len()) > max_bytes {
+                return Err(BodyReadError::TooLarge);
+            }
+            buf.extend_from_slice(&data);
+        }
+    }
+    Ok(buf)
+}
+
+struct CatchUnwindFuture<F>(F);
+
+impl<F: Future + Unpin> Future for CatchUnwindFuture<F> {
+    type Output = Result<F::Output, Box<dyn std::any::Any + Send>>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        match std::panic::catch_unwind(AssertUnwindSafe(|| Pin::new(&mut self.0).poll(cx))) {
+            Ok(Poll::Pending) => Poll::Pending,
+            Ok(Poll::Ready(val)) => Poll::Ready(Ok(val)),
+            Err(payload) => Poll::Ready(Err(payload)),
+        }
+    }
+}
+
+fn check_interface_header(
+    header: &str,
+    iface_name: &str,
+    provider_version: Option<&str>,
+) -> Result<(), String> {
+    if header.is_empty() {
+        return match provider_version {
+            Some(pv) => Err(format!(
+                "missing {HEADER_INTERFACE} header; provider serves {iface_name}@{pv}"
+            )),
+            None => Err(format!("missing {HEADER_INTERFACE} header; expected {iface_name}")),
+        };
+    }
+    let Some(prov_ver) = provider_version else {
+        if header != iface_name {
+            return Err(format!("expected {HEADER_INTERFACE}: {iface_name}"));
+        }
+        return Ok(());
+    };
+    let Some((caller_iface, caller_ver)) = header.split_once('@') else {
+        return Err(format!(
+            "interface mismatch: provider serves {iface_name}@{prov_ver}"
+        ));
+    };
+    if caller_iface != iface_name {
+        return Err(format!(
+            "interface mismatch: provider serves {iface_name}@{prov_ver}"
+        ));
+    }
+    let (p_maj, p_min, _) =
+        parse_semver(prov_ver).ok_or_else(|| format!("invalid provider version {prov_ver:?}"))?;
+    let (c_maj, c_min, _) = parse_semver(caller_ver).ok_or_else(|| {
+        format!("invalid caller version {caller_ver:?}; provider serves {iface_name}@{prov_ver}")
+    })?;
+    if c_maj != p_maj || c_min > p_min {
+        return Err(format!(
+            "incompatible caller version {caller_ver}; provider serves {iface_name}@{prov_ver}"
+        ));
+    }
+    Ok(())
+}
+
+fn parse_semver(v: &str) -> Option<(u64, u64, u64)> {
+    fn component(s: &str) -> Option<u64> {
+        if !s.as_bytes().first()?.is_ascii_digit() || (s.len() > 1 && s.starts_with('0')) {
+            return None;
+        }
+        s.parse().ok()
+    }
+    let mut parts = v.split('.');
+    let maj = component(parts.next()?)?;
+    let min = component(parts.next()?)?;
+    let pat = component(parts.next()?)?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((maj, min, pat))
+}
+
+fn wire_error(status: StatusCode, code: &str, message: &str) -> AxumResponse {
+    json_response(
+        status,
+        &json!({
+            "ok": false,
+            "error": {
+                "code": code,
+                "message": message,
+            }
+        }),
+    )
+}
+
+fn wire_error_close(status: StatusCode, code: &str, message: &str) -> AxumResponse {
+    let mut resp = wire_error(status, code, message);
     resp.headers_mut().insert(
-        HEADER_WIRE_VERSION,
-        axum::http::HeaderValue::from_static(WIRE_VERSION),
-    );
-    resp.headers_mut().insert(
-        axum::http::header::CONTENT_TYPE,
-        axum::http::HeaderValue::from_static("application/json"),
+        axum::http::header::CONNECTION,
+        HeaderValue::from_static("close"),
     );
     resp
 }
 
-/// Bind to `addr` and serve `router` forever. Used by the compiler-emitted
-/// synthetic peer crate; meant to be called from `#[tokio::main]`.
+fn json_response(status: StatusCode, value: &Value) -> AxumResponse {
+    let (final_status, body) = match serde_json::to_vec(value) {
+        Ok(b) => (status, b),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            br#"{"ok":false,"error":{"code":"internal","message":"failed to encode response"}}"#
+                .to_vec(),
+        ),
+    };
+    let mut resp = (final_status, body).into_response();
+    resp.headers_mut().insert(
+        HEADER_WIRE_VERSION,
+        HeaderValue::from_static(WIRE_VERSION),
+    );
+    resp.headers_mut().insert(
+        axum::http::header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    resp
+}
+
+// ---------------------------------------------------------------------------
+// Constant-time Bearer token check (pure safe Rust SHA-256 + 32-byte XOR fold)
+// ---------------------------------------------------------------------------
+
+const DUMMY_TOKEN: &[u8] = b"caravan-rpc-wire-v2-dummy-token-placeholder";
+
+fn check_bearer_token(auth_header: &str, expected: Option<&str>) -> bool {
+    let (provided, has_provided) = match auth_header.strip_prefix("Bearer ") {
+        Some(tok) if !tok.is_empty() => (tok.as_bytes(), true),
+        _ => (b"".as_slice(), false),
+    };
+    let (target, has_expected) = match expected {
+        Some(tok) if !tok.is_empty() => (tok.as_bytes(), true),
+        _ => (DUMMY_TOKEN, false),
+    };
+    let d_provided = sha256(provided);
+    let d_target = sha256(target);
+    let mut diff = 0u8;
+    for i in 0..32 {
+        diff |= d_provided[i] ^ d_target[i];
+    }
+    has_provided && has_expected && diff == 0
+}
+
+fn sha256(data: &[u8]) -> [u8; 32] {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut padded = Vec::with_capacity(data.len() + 72);
+    padded.extend_from_slice(data);
+    padded.push(0x80);
+    while (padded.len() % 64) != 56 {
+        padded.push(0);
+    }
+    padded.extend_from_slice(&bit_len.to_be_bytes());
+
+    for chunk in padded.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let temp1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+
+    let mut out = [0u8; 32];
+    for (i, word) in h.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    out
+}
+
+/// Bind to `addr` and serve `router` forever.
 pub async fn serve_forever(addr: std::net::SocketAddr, router: Router) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, router).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bearer_check_constant_time_and_strict() {
+        assert!(check_bearer_token("Bearer secret", Some("secret")));
+        assert!(!check_bearer_token("Bearer wrong", Some("secret")));
+        assert!(!check_bearer_token("Basic secret", Some("secret")));
+        assert!(!check_bearer_token("Bearer ", Some("secret")));
+        assert!(!check_bearer_token("", Some("secret")));
+        assert!(!check_bearer_token("Bearer secret", None));
+        assert!(!check_bearer_token("Bearer secret", Some("")));
+    }
+
+    #[test]
+    fn interface_header_undescribed_and_described() {
+        assert!(check_interface_header("Conformance", "Conformance", None).is_ok());
+        assert!(check_interface_header("Conformance@1.0.0", "Conformance", None).is_err());
+        assert!(check_interface_header("", "Conformance", None).is_err());
+
+        assert!(check_interface_header("Billing@1.1.0", "Billing", Some("1.2.0")).is_ok());
+        assert!(check_interface_header("Billing@1.2.0", "Billing", Some("1.2.0")).is_ok());
+        assert!(check_interface_header("Billing@1.3.0", "Billing", Some("1.2.0")).is_err());
+        assert!(check_interface_header("Billing@2.0.0", "Billing", Some("1.2.0")).is_err());
+        assert!(check_interface_header("Billing", "Billing", Some("1.2.0")).is_err());
+        for version in ["01.1.0", "1.01.0", "1.1.00", "+1.1.0", "1.1.+0", "1.1.1\u{0662}"] {
+            let header = format!("Billing@{version}");
+            assert!(check_interface_header(&header, "Billing", Some("1.2.0")).is_err(), "{header}");
+        }
+    }
 }

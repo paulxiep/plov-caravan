@@ -1,0 +1,22 @@
+[package]
+name = "caravan-conformance-rust"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "conformance-rust-server"
+path = "src/bin/server.rs"
+
+[[bin]]
+name = "conformance-rust-client"
+path = "src/bin/client_driver.rs"
+
+[dependencies]
+caravan-rpc = { path = "../../../rpc/rust/caravan-rpc" }
+async-trait = "0.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order", "raw_value"] }
+tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "time"] }

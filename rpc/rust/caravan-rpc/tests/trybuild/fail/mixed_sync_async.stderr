@@ -1,0 +1,13 @@
+error: all methods in a #[wagon] trait must be uniformly sync or uniformly async; mixing sync and async methods is not supported
+ --> tests/trybuild/fail/mixed_sync_async.rs:6:5
+  |
+6 |     async fn async_op(&self) -> Result<(), RpcError>;
+  |     ^^^^^
+
+warning: unused import: `RpcError`
+ --> tests/trybuild/fail/mixed_sync_async.rs:1:19
+  |
+1 | use caravan_rpc::{RpcError, wagon};
+  |                   ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

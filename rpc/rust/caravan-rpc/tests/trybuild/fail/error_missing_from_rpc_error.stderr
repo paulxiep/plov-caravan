@@ -1,0 +1,29 @@
+error[E0277]: the trait bound `PlainOnlyError: From<RpcError>` is not satisfied
+  --> tests/trybuild/fail/error_missing_from_rpc_error.rs:16:34
+   |
+16 |     fn run(&self) -> Result<i32, PlainOnlyError>;
+   |                                  ^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `From<RpcError>` is not implemented for `PlainOnlyError`
+  --> tests/trybuild/fail/error_missing_from_rpc_error.rs:6:1
+   |
+ 6 | pub struct PlainOnlyError;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `__assert_wagon_error`
+  --> tests/trybuild/fail/error_missing_from_rpc_error.rs:14:1
+   |
+14 | #[wagon]
+   | ^^^^^^^^ required by this bound in `__assert_wagon_error`
+   = note: this error originates in the attribute macro `wagon` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `PlainOnlyError: From<RpcError>` is not satisfied
+  --> tests/trybuild/fail/error_missing_from_rpc_error.rs:16:34
+   |
+16 |     fn run(&self) -> Result<i32, PlainOnlyError>;
+   |                                  ^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `From<RpcError>` is not implemented for `PlainOnlyError`
+  --> tests/trybuild/fail/error_missing_from_rpc_error.rs:6:1
+   |
+ 6 | pub struct PlainOnlyError;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^

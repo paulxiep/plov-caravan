@@ -1,26 +1,18 @@
-//! Integration tests for the `caravan-rpc` inproc registry + dispatch
-//! mode selection.
-//!
-//! Each test uses its own distinct trait (and therefore its own `TypeId`
-//! key) so the process-global registry doesn't cause cross-test
-//! interference under cargo's default parallel harness.
-//!
-//! Peer-table mode is varied via `peers::__set_table_override_for_tests`
-//! which is per-thread — tests run in parallel without locking and
-//! without mutating process env (no `unsafe` in test code).
+//! Integration tests for the `caravan-rpc` inproc registry, dispatch mode
+//! selection, `#[wagon(local)]` / `#[wagon(identity)]`, and `WagonMetadata`.
 
-#![allow(dead_code)] // some trait methods exist only to occupy unique TypeId slots
+#![allow(dead_code)]
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use caravan_rpc::peers::{
-    __clear_table_override_for_tests, __set_table_override_for_tests, PeerEntry,
+    PeerEntry, __clear_table_override_for_tests, __set_table_override_for_tests,
 };
-use caravan_rpc::{client, is_provided, provide, try_client, wagon};
+use caravan_rpc::{
+    RpcError, WagonMetadata, client, is_provided, provide, try_client, wagon, wagon_metadata,
+};
 
-/// Drop-guard that installs a per-thread peer-table override and clears
-/// it on drop. Tests are parallel-safe — each thread gets its own.
 struct PeerOverride;
 
 impl PeerOverride {
@@ -45,17 +37,15 @@ impl Drop for PeerOverride {
     }
 }
 
-// ---------- inproc lookup (no override / empty override) ----------
-
 #[wagon]
 trait Greeter: Send + Sync {
-    fn greet(&self, name: String) -> String;
+    fn greet(&self, name: String) -> Result<String, RpcError>;
 }
 
 struct ShoutGreeter;
 impl Greeter for ShoutGreeter {
-    fn greet(&self, name: String) -> String {
-        format!("HELLO, {}!", name.to_uppercase())
+    fn greet(&self, name: String) -> Result<String, RpcError> {
+        Ok(format!("HELLO, {}!", name.to_uppercase()))
     }
 }
 
@@ -65,27 +55,32 @@ fn provide_then_client_returns_registered_impl() {
     provide::<dyn Greeter>(Arc::new(ShoutGreeter));
 
     let g = client::<dyn Greeter>();
-    assert_eq!(g.greet("world".to_string()), "HELLO, WORLD!");
+    assert_eq!(g.greet("world".to_string()).unwrap(), "HELLO, WORLD!");
+    assert_eq!(
+        wagon_metadata("Greeter"),
+        Some(&WagonMetadata {
+            interface_name: "Greeter",
+            local_only: false,
+        })
+    );
 }
-
-// ---------- re-register is last-write-wins ----------
 
 #[wagon]
 trait Adder: Send + Sync {
-    fn add(&self, a: i32, b: i32) -> i32;
+    fn add(&self, a: i32, b: i32) -> Result<i32, RpcError>;
 }
 
 struct PlainAdder;
 impl Adder for PlainAdder {
-    fn add(&self, a: i32, b: i32) -> i32 {
-        a + b
+    fn add(&self, a: i32, b: i32) -> Result<i32, RpcError> {
+        Ok(a + b)
     }
 }
 
 struct BiasedAdder;
 impl Adder for BiasedAdder {
-    fn add(&self, a: i32, b: i32) -> i32 {
-        a + b + 100
+    fn add(&self, a: i32, b: i32) -> Result<i32, RpcError> {
+        Ok(a + b + 100)
     }
 }
 
@@ -93,17 +88,15 @@ impl Adder for BiasedAdder {
 fn re_provide_replaces_prior_impl() {
     let _g = PeerOverride::empty();
     provide::<dyn Adder>(Arc::new(PlainAdder));
-    assert_eq!(client::<dyn Adder>().add(2, 3), 5);
+    assert_eq!(client::<dyn Adder>().add(2, 3).unwrap(), 5);
 
     provide::<dyn Adder>(Arc::new(BiasedAdder));
-    assert_eq!(client::<dyn Adder>().add(2, 3), 105);
+    assert_eq!(client::<dyn Adder>().add(2, 3).unwrap(), 105);
 }
-
-// ---------- client() panics when no impl is registered ----------
 
 #[wagon]
 trait NeverRegistered: Send + Sync {
-    fn unreachable(&self) -> i32;
+    fn unreachable(&self) -> Result<i32, RpcError>;
 }
 
 #[test]
@@ -113,17 +106,15 @@ fn client_panics_when_no_impl_registered() {
     let _ = client::<dyn NeverRegistered>();
 }
 
-// ---------- try_client returns None when no impl is registered ----------
-
 #[wagon]
 trait OptionalSeam: Send + Sync {
-    fn ping(&self) -> String;
+    fn ping(&self) -> Result<String, RpcError>;
 }
 
 struct PingImpl;
 impl OptionalSeam for PingImpl {
-    fn ping(&self) -> String {
-        "pong".to_string()
+    fn ping(&self) -> Result<String, RpcError> {
+        Ok("pong".to_string())
     }
 }
 
@@ -137,20 +128,18 @@ fn try_client_returns_none_when_no_impl_registered() {
 
     assert!(is_provided::<dyn OptionalSeam>());
     let s = try_client::<dyn OptionalSeam>().expect("just registered");
-    assert_eq!(s.ping(), "pong");
+    assert_eq!(s.ping().unwrap(), "pong");
 }
-
-// ---------- inproc mode override behaves like no override ----------
 
 #[wagon]
 trait InprocSeam: Send + Sync {
-    fn value(&self) -> i32;
+    fn value(&self) -> Result<i32, RpcError>;
 }
 
 struct InprocImpl;
 impl InprocSeam for InprocImpl {
-    fn value(&self) -> i32 {
-        42
+    fn value(&self) -> Result<i32, RpcError> {
+        Ok(42)
     }
 }
 
@@ -158,27 +147,18 @@ impl InprocSeam for InprocImpl {
 fn inproc_mode_override_behaves_like_no_override() {
     let _g = PeerOverride::set(&[("InprocSeam", PeerEntry::Inproc)]);
     provide::<dyn InprocSeam>(Arc::new(InprocImpl));
-    assert_eq!(client::<dyn InprocSeam>().value(), 42);
+    assert_eq!(client::<dyn InprocSeam>().value().unwrap(), 42);
 }
-
-// ---------- http-mode override + inventory factory routes to HttpClient ----------
-//
-// HttpSeam goes through the full proc-macro codegen path, so an
-// `inventory::submit!` factory exists. With http-mode in the override
-// table + a registered local impl, client() should return the
-// macro-generated HttpClient (not the local impl). We don't have an
-// actual peer server running here, but we can verify the right adapter
-// type comes back by checking it's NOT the local impl.
 
 #[wagon]
 trait HttpSeam: Send + Sync {
-    fn label(&self) -> String;
+    fn label(&self) -> Result<String, RpcError>;
 }
 
 struct HttpSeamLocal;
 impl HttpSeam for HttpSeamLocal {
-    fn label(&self) -> String {
-        "local".to_string()
+    fn label(&self) -> Result<String, RpcError> {
+        Ok("local".to_string())
     }
 }
 
@@ -190,38 +170,24 @@ fn http_mode_override_returns_macro_generated_http_client() {
             url: "http://unreachable:9".to_string(),
         },
     )]);
-    provide::<dyn HttpSeam>(Arc::new(HttpSeamLocal));
+    let local: Arc<dyn HttpSeam> = Arc::new(HttpSeamLocal);
+    provide::<dyn HttpSeam>(Arc::clone(&local));
 
     let h = client::<dyn HttpSeam>();
-    // The HttpClient adapter's label() would try to make a real HTTP
-    // call to http://unreachable:9 and fail. We instead check via Arc
-    // pointer identity that the returned adapter is NOT the local impl.
-    let local: Arc<dyn HttpSeam> = Arc::new(HttpSeamLocal);
-    // Compare Arc data pointers — adapter is a fresh Arc, not the
-    // process-global registered one.
     let h_ptr = Arc::as_ptr(&h) as *const ();
     let local_ptr = Arc::as_ptr(&local) as *const ();
     assert_ne!(h_ptr, local_ptr, "expected HttpClient adapter, got local");
 }
 
-// ---------- lambda-mode override routes to macro-generated client (M7) ----------
-//
-// LambdaSeam goes through the full proc-macro codegen path, so an
-// `inventory::submit!` factory exists. With lambda-mode in the override
-// table + a registered local impl, client() should return the
-// macro-generated adapter wrapping the Function URL (not the local impl).
-// We don't actually make the SigV4 round-trip here; we just verify the
-// returned Arc is NOT the local one (i.e., the factory was consulted).
-
 #[wagon]
 trait LambdaSeam: Send + Sync {
-    fn anything(&self) -> i32;
+    fn anything(&self) -> Result<i32, RpcError>;
 }
 
 struct LambdaImpl;
 impl LambdaSeam for LambdaImpl {
-    fn anything(&self) -> i32 {
-        7
+    fn anything(&self) -> Result<i32, RpcError> {
+        Ok(7)
     }
 }
 
@@ -233,13 +199,6 @@ fn lambda_mode_override_returns_macro_generated_client() {
             function_url: "https://abc.lambda-url.us-east-1.on.aws/".to_string(),
         },
     )]);
-    // Hold a clone of the locally-provided impl before handing one to
-    // provide(). Both Arcs point to the same underlying allocation, so
-    // pointer-equality against `client()`'s return distinguishes:
-    //   - same pointer → client() returned the locally-provided impl
-    //     (Lambda override didn't take effect — regression)
-    //   - different pointer → client() returned a different Arc, i.e.
-    //     the macro-generated Lambda adapter from the inventory factory.
     let local: Arc<dyn LambdaSeam> = Arc::new(LambdaImpl);
     provide::<dyn LambdaSeam>(Arc::clone(&local));
 
@@ -248,33 +207,31 @@ fn lambda_mode_override_returns_macro_generated_client() {
     let local_ptr = Arc::as_ptr(&local) as *const ();
     assert_ne!(
         h_ptr, local_ptr,
-        "expected Lambda adapter from inventory factory, got the locally-provided impl"
+        "expected Lambda adapter from inventory factory, got local impl"
     );
 }
 
-// ---------- distinct interfaces don't collide on TypeId ----------
-
 #[wagon]
 trait AlphaSeam: Send + Sync {
-    fn tag(&self) -> String;
+    fn tag(&self) -> Result<String, RpcError>;
 }
 
 #[wagon]
 trait BetaSeam: Send + Sync {
-    fn tag(&self) -> String;
+    fn tag(&self) -> Result<String, RpcError>;
 }
 
 struct AlphaImpl;
 impl AlphaSeam for AlphaImpl {
-    fn tag(&self) -> String {
-        "alpha".to_string()
+    fn tag(&self) -> Result<String, RpcError> {
+        Ok("alpha".to_string())
     }
 }
 
 struct BetaImpl;
 impl BetaSeam for BetaImpl {
-    fn tag(&self) -> String {
-        "beta".to_string()
+    fn tag(&self) -> Result<String, RpcError> {
+        Ok("beta".to_string())
     }
 }
 
@@ -284,20 +241,18 @@ fn distinct_traits_are_keyed_independently() {
     provide::<dyn AlphaSeam>(Arc::new(AlphaImpl));
     provide::<dyn BetaSeam>(Arc::new(BetaImpl));
 
-    assert_eq!(client::<dyn AlphaSeam>().tag(), "alpha");
-    assert_eq!(client::<dyn BetaSeam>().tag(), "beta");
+    assert_eq!(client::<dyn AlphaSeam>().tag().unwrap(), "alpha");
+    assert_eq!(client::<dyn BetaSeam>().tag().unwrap(), "beta");
 }
 
-// ---------- arc clone semantics: same underlying impl ----------
-
-#[wagon]
-trait Counter: Send + Sync {
+#[wagon(local)]
+trait LocalCounter: Send + Sync {
     fn get(&self) -> usize;
     fn incr(&self);
 }
 
 struct AtomicCounter(std::sync::atomic::AtomicUsize);
-impl Counter for AtomicCounter {
+impl LocalCounter for AtomicCounter {
     fn get(&self) -> usize {
         self.0.load(std::sync::atomic::Ordering::SeqCst)
     }
@@ -306,15 +261,35 @@ impl Counter for AtomicCounter {
     }
 }
 
-#[test]
-fn client_returns_clones_of_same_underlying_arc() {
-    let _g = PeerOverride::empty();
-    provide::<dyn Counter>(Arc::new(AtomicCounter(0.into())));
+#[wagon(identity)]
+trait LegacyIdentitySeam: Send + Sync {
+    fn peek(&self) -> &str;
+}
 
-    let a = client::<dyn Counter>();
-    let b = client::<dyn Counter>();
+#[test]
+fn local_and_identity_wagons_register_metadata_and_run_inproc() {
+    let _g = PeerOverride::empty();
+    provide::<dyn LocalCounter>(Arc::new(AtomicCounter(0.into())));
+
+    let a = client::<dyn LocalCounter>();
+    let b = client::<dyn LocalCounter>();
     a.incr();
     b.incr();
     assert_eq!(a.get(), 2);
     assert_eq!(b.get(), 2);
+
+    assert_eq!(
+        wagon_metadata("LocalCounter"),
+        Some(&WagonMetadata {
+            interface_name: "LocalCounter",
+            local_only: true,
+        })
+    );
+    assert_eq!(
+        wagon_metadata("LegacyIdentitySeam"),
+        Some(&WagonMetadata {
+            interface_name: "LegacyIdentitySeam",
+            local_only: true,
+        })
+    );
 }

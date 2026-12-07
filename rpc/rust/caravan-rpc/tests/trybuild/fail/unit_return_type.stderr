@@ -1,0 +1,5 @@
+error: #[wagon] methods must return Result<T, E> where E: From<caravan_rpc::RpcError> + Display (or mark the trait #[wagon(local)])
+ --> tests/trybuild/fail/unit_return_type.rs:5:5
+  |
+5 |     fn ping(&self);
+  |     ^^^^^^^^^^^^^^

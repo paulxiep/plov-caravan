@@ -1,182 +1,368 @@
-//! HTTP client dispatchers used by macro-generated client adapters.
+//! Wire 2 HTTP and Lambda Function URL client dispatchers.
 //!
-//! Four entry points: sync/async × HTTP/Lambda. The proc-macro picks
-//! sync-vs-async based on the seam trait's method shape; the HTTP-vs-Lambda
-//! split is decided at call time from the `PeerEntry` variant the client
-//! adapter was constructed with. All four speak the Wire-version-1 protocol
-//! in `codec.rs`.
-//!
-//! Auth split:
-//! * HTTP mode: bearer-token via `CARAVAN_RPC_SHARED_SECRET`.
-//! * Lambda mode (M7): SigV4 with the `lambda` service name, signed against
-//!   the credentials resolved by the AWS default provider chain (env vars
-//!   on Lambda, ECS container credentials endpoint on Fargate, etc).
-//!
-//! Gated by the `client` cargo feature. WASM consumers (`code-rag-engine`)
-//! compile with `default-features = false` and so do not pull in reqwest
-//! or aws-sigv4.
+//! Guarantees:
+//! - Default client timeout of 30 seconds (overridable via [`DispatchOptions`]).
+//! - Zero automatic retries and zero automatic HTTP `3xx` redirects.
+//! - Strict HTTP `200` header (`X-Caravan-Rpc-Version: 2`, `Content-Type: application/json`)
+//!   and envelope validation (violations map to `RpcError::Transport`, never `Remote`).
+//! - W3C `traceparent` / `tracestate` propagation from [`crate::trace::current_trace_context`].
+//! - Zero `.expect()` or `.unwrap()` panics on wire paths.
 
 #![cfg(feature = "client")]
 
 use std::sync::OnceLock;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use serde_json::Value;
+use reqwest::redirect::Policy;
+use serde_json::value::RawValue;
+use serde_json::{Map, Value};
 
 use crate::codec::{
-    HEADER_AUTHORIZATION, HEADER_WIRE_VERSION, Request, Response, WIRE_VERSION, path_for,
+    CODE_BAD_ARGUMENT, HEADER_AUTHORIZATION, HEADER_INTERFACE, HEADER_TRACEPARENT,
+    HEADER_TRACESTATE, HEADER_WIRE_VERSION, ParsedOkEnvelope, WIRE_VERSION, encode_request_envelope,
+    is_json_content_type, parse_error_envelope, parse_ok_response_envelope, path_for,
 };
-use crate::errors::{RpcError, RpcTransportError};
-use crate::peers::{PeerEntry, shared_secret};
+use crate::errors::{
+    RpcAuthError, RpcContractError, RpcError, RpcTransportError,
+};
+use crate::peers::{PeerEntry, shared_secret, snapshot_thread_override, with_thread_override};
+use crate::trace::{TraceContext, current_trace_context, with_trace_context};
 
-/// Build the bearer-auth header value, if a shared secret is configured.
-fn bearer(secret: Option<&str>) -> Option<String> {
-    secret.map(|s| format!("Bearer {s}"))
+/// Default client timeout per Wire 2 specification (30 seconds).
+pub const DEFAULT_CLIENT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Per-call or per-client dispatch options.
+#[derive(Debug, Clone, Default)]
+pub struct DispatchOptions {
+    /// Explicit bearer token override. `Some("")` omits the `Authorization`
+    /// header; `None` falls back to `CARAVAN_RPC_SHARED_SECRET`.
+    pub token: Option<String>,
+    /// Per-call deadline. Defaults to [`DEFAULT_CLIENT_TIMEOUT`] (30s).
+    pub timeout: Option<Duration>,
+    /// Explicit `X-Caravan-Rpc-Interface` header value. Defaults to bare
+    /// `<Interface>` when `None`.
+    pub interface_header: Option<String>,
 }
 
-/// Build the request URL by joining the peer base URL with the wire path.
-/// Trailing slash on `base_url` is tolerated so compose-generated URLs and
-/// hand-edited URLs both work.
+impl DispatchOptions {
+    fn resolved_timeout(&self) -> Duration {
+        match self.timeout {
+            Some(d) if !d.is_zero() => d,
+            _ => DEFAULT_CLIENT_TIMEOUT,
+        }
+    }
+
+    fn resolved_token(&self) -> Option<String> {
+        let tok = match &self.token {
+            Some(t) => Some(t.clone()),
+            None => shared_secret(),
+        };
+        tok.filter(|t| !t.is_empty())
+    }
+
+    fn resolved_interface_header<'a>(&'a self, interface: &'a str) -> &'a str {
+        self.interface_header
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(interface)
+    }
+}
+
+fn async_http_client() -> Result<&'static reqwest::Client, RpcTransportError> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    let res = CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .redirect(Policy::none())
+            .build()
+            .map_err(|e| format!("build async http client: {e}"))
+    });
+    res.as_ref()
+        .map_err(|msg| RpcTransportError::new(0, "", msg.clone()))
+}
+
+fn blocking_http_client() -> Result<&'static reqwest::blocking::Client, RpcTransportError> {
+    static CLIENT: OnceLock<Result<reqwest::blocking::Client, String>> = OnceLock::new();
+    let res = CLIENT.get_or_init(|| {
+        reqwest::blocking::Client::builder()
+            .redirect(Policy::none())
+            .build()
+            .map_err(|e| format!("build blocking http client: {e}"))
+    });
+    res.as_ref()
+        .map_err(|msg| RpcTransportError::new(0, "", msg.clone()))
+}
+
 fn join_url(base_url: &str, interface: &str, method: &str) -> String {
     let trimmed = base_url.trim_end_matches('/');
     let path = path_for(interface, method);
     format!("{trimmed}{path}")
 }
 
-/// Inspect a status code; return a transport error for anything that isn't
-/// 200 OK. Logical errors (`{ok: false, error}`) still come over HTTP 200
-/// per the wire contract — the peer separates transport from logic.
-fn check_status(status: u16, body: &str) -> Result<(), RpcTransportError> {
-    if status == 200 {
-        Ok(())
+fn truncate_utf8_body(bytes: &[u8], max_chars: usize) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    text.trim().chars().take(max_chars).collect()
+}
+
+fn map_reqwest_error(e: reqwest::Error) -> RpcError {
+    if e.is_timeout() {
+        RpcTransportError::timeout(e.to_string()).into()
     } else {
-        Err(RpcTransportError::BadStatus {
-            status,
-            body: body.chars().take(512).collect(),
-        })
+        RpcTransportError::new(0, "", e.to_string()).into()
     }
 }
 
-/// Synchronous HTTP dispatcher. Used by the macro for sync trait methods
-/// (Embedder, Reranker in code-rag at B0p). Blocks the calling thread on
-/// the HTTP roundtrip — when invoked from inside a tokio runtime, the
-/// executor thread blocks (documented limitation per the M2 plan).
+fn validate_and_map_response(
+    status: u16,
+    version_hdr: Option<&str>,
+    content_type_hdr: Option<&str>,
+    body: &[u8],
+) -> Result<Box<RawValue>, RpcError> {
+    if status == 200 {
+        if version_hdr != Some(WIRE_VERSION) {
+            return Err(RpcTransportError::new(
+                200,
+                "",
+                format!(
+                    "missing or invalid {HEADER_WIRE_VERSION} header (got {:?})",
+                    version_hdr.unwrap_or("")
+                ),
+            )
+            .into());
+        }
+        if !is_json_content_type(content_type_hdr) {
+            return Err(RpcTransportError::new(
+                200,
+                "",
+                format!(
+                    "missing or invalid Content-Type header (got {:?})",
+                    content_type_hdr.unwrap_or("")
+                ),
+            )
+            .into());
+        }
+        return match parse_ok_response_envelope(body) {
+            Ok(ParsedOkEnvelope::ResultRaw(raw)) => Ok(raw),
+            Ok(ParsedOkEnvelope::LogicalError(rem)) => Err(RpcError::Remote(rem)),
+            Err(msg) => Err(RpcTransportError::new(200, "", msg).into()),
+        };
+    }
+
+    let (code, message) = parse_error_envelope(body)
+        .unwrap_or_else(|| (String::new(), truncate_utf8_body(body, 512)));
+    match status {
+        401 => Err(RpcAuthError::new(401, code, message).into()),
+        400 | 404 | 413 => Err(RpcContractError::new(status, code, message).into()),
+        _ => Err(RpcTransportError::new(status, code, message).into()),
+    }
+}
+
+fn encode_args_body(args: &Map<String, Value>) -> Result<Vec<u8>, RpcError> {
+    encode_request_envelope(args)
+        .map_err(|e| RpcContractError::new(0, CODE_BAD_ARGUMENT, e.to_string()).into())
+}
+
+/// Synchronous HTTP Wire 2 dispatcher with explicit [`DispatchOptions`].
+pub fn dispatch_sync_with_options(
+    base_url: &str,
+    interface: &str,
+    method: &str,
+    args: &Map<String, Value>,
+    opts: &DispatchOptions,
+) -> Result<Box<RawValue>, RpcError> {
+    let body = encode_args_body(args)?;
+    let url = join_url(base_url, interface, method);
+    let iface_hdr = opts.resolved_interface_header(interface).to_owned();
+    let token = opts.resolved_token();
+    let timeout = opts.resolved_timeout();
+    let trace = current_trace_context();
+
+    let run = move || -> Result<Box<RawValue>, RpcError> {
+        let client = blocking_http_client()?;
+        let mut req = client
+            .post(&url)
+            .timeout(timeout)
+            .header("Content-Type", "application/json")
+            .header(HEADER_WIRE_VERSION, WIRE_VERSION)
+            .header(HEADER_INTERFACE, &iface_hdr)
+            .body(body);
+        if let Some(tok) = token {
+            req = req.header(HEADER_AUTHORIZATION, format!("Bearer {tok}"));
+        }
+        if !trace.traceparent.is_empty() {
+            req = req.header(HEADER_TRACEPARENT, &trace.traceparent);
+        }
+        if !trace.tracestate.is_empty() {
+            req = req.header(HEADER_TRACESTATE, &trace.tracestate);
+        }
+        let resp = req.send().map_err(map_reqwest_error)?;
+        let status = resp.status().as_u16();
+        let ver_hdr = resp
+            .headers()
+            .get(HEADER_WIRE_VERSION)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        let ct_hdr = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        let bytes = resp.bytes().map_err(map_reqwest_error)?;
+        validate_and_map_response(status, ver_hdr.as_deref(), ct_hdr.as_deref(), &bytes)
+    };
+
+    if tokio::runtime::Handle::try_current().is_ok() {
+        let peer_override = snapshot_thread_override();
+        let trace_clone = current_trace_context();
+        std::thread::scope(|s| {
+            let handle = s.spawn(move || {
+                with_thread_override(peer_override, || with_trace_context(trace_clone, run))
+            });
+            match handle.join() {
+                Ok(res) => res,
+                Err(_) => Err(RpcTransportError::new(
+                    0,
+                    "",
+                    "blocking dispatch thread panicked",
+                )
+                .into()),
+            }
+        })
+    } else {
+        run()
+    }
+}
+
+/// Synchronous HTTP Wire 2 dispatcher using default options.
 pub fn dispatch_sync(
     base_url: &str,
     interface: &str,
     method: &str,
-    args: Vec<Value>,
-) -> Result<Value, RpcError> {
-    let request = Request::from_args(args);
-    let body = request.to_json_bytes();
-    let url = join_url(base_url, interface, method);
-
-    let client = reqwest::blocking::Client::new();
-    let mut req = client
-        .post(&url)
-        .header("Content-Type", "application/json")
-        .header(HEADER_WIRE_VERSION, WIRE_VERSION)
-        .body(body);
-    if let Some(b) = bearer(shared_secret().as_deref()) {
-        req = req.header(HEADER_AUTHORIZATION, b);
-    }
-    let resp = req
-        .send()
-        .map_err(|e| RpcTransportError::Http(e.to_string()))?;
-    let status = resp.status().as_u16();
-    let bytes = resp
-        .bytes()
-        .map_err(|e| RpcTransportError::Http(e.to_string()))?;
-    let body_str = std::str::from_utf8(&bytes).unwrap_or("<non-utf8>");
-    check_status(status, body_str)?;
-    let envelope = Response::from_json_bytes(&bytes)?;
-    envelope.into_result().map_err(Into::into)
+    args: &Map<String, Value>,
+) -> Result<Box<RawValue>, RpcError> {
+    dispatch_sync_with_options(base_url, interface, method, args, &DispatchOptions::default())
 }
 
-/// Asynchronous HTTP dispatcher. Used by the macro for async / async-trait
-/// trait methods (LlmClient, VectorReader in code-rag at B0p). Non-blocking
-/// roundtrip via reqwest's async client.
+/// Asynchronous HTTP Wire 2 dispatcher with explicit [`DispatchOptions`].
+pub async fn dispatch_async_with_options(
+    base_url: &str,
+    interface: &str,
+    method: &str,
+    args: &Map<String, Value>,
+    opts: &DispatchOptions,
+) -> Result<Box<RawValue>, RpcError> {
+    let body = encode_args_body(args)?;
+    let url = join_url(base_url, interface, method);
+    let iface_hdr = opts.resolved_interface_header(interface).to_owned();
+    let token = opts.resolved_token();
+    let timeout = opts.resolved_timeout();
+    let trace = current_trace_context();
+    let client = async_http_client()?;
+
+    let mut req = client
+        .post(&url)
+        .timeout(timeout)
+        .header("Content-Type", "application/json")
+        .header(HEADER_WIRE_VERSION, WIRE_VERSION)
+        .header(HEADER_INTERFACE, &iface_hdr)
+        .body(body);
+    if let Some(tok) = token {
+        req = req.header(HEADER_AUTHORIZATION, format!("Bearer {tok}"));
+    }
+    if !trace.traceparent.is_empty() {
+        req = req.header(HEADER_TRACEPARENT, &trace.traceparent);
+    }
+    if !trace.tracestate.is_empty() {
+        req = req.header(HEADER_TRACESTATE, &trace.tracestate);
+    }
+
+    let io_future = async move {
+        let resp = req.send().await.map_err(map_reqwest_error)?;
+        let status = resp.status().as_u16();
+        let ver_hdr = resp
+            .headers()
+            .get(HEADER_WIRE_VERSION)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        let ct_hdr = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        let bytes = resp.bytes().await.map_err(map_reqwest_error)?;
+        validate_and_map_response(status, ver_hdr.as_deref(), ct_hdr.as_deref(), &bytes)
+    };
+
+    match tokio::time::timeout(timeout, io_future).await {
+        Ok(res) => res,
+        Err(_) => Err(RpcTransportError::timeout(format!(
+            "request to {url} exceeded deadline of {}ms",
+            timeout.as_millis()
+        ))
+        .into()),
+    }
+}
+
+/// Asynchronous HTTP Wire 2 dispatcher using default options.
 pub async fn dispatch_async(
     base_url: &str,
     interface: &str,
     method: &str,
-    args: Vec<Value>,
-) -> Result<Value, RpcError> {
-    let request = Request::from_args(args);
-    let body = request.to_json_bytes();
-    let url = join_url(base_url, interface, method);
-
-    let client = reqwest::Client::new();
-    let mut req = client
-        .post(&url)
-        .header("Content-Type", "application/json")
-        .header(HEADER_WIRE_VERSION, WIRE_VERSION)
-        .body(body);
-    if let Some(b) = bearer(shared_secret().as_deref()) {
-        req = req.header(HEADER_AUTHORIZATION, b);
-    }
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| RpcTransportError::Http(e.to_string()))?;
-    let status = resp.status().as_u16();
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| RpcTransportError::Http(e.to_string()))?;
-    let body_str = std::str::from_utf8(&bytes).unwrap_or("<non-utf8>");
-    check_status(status, body_str)?;
-    let envelope = Response::from_json_bytes(&bytes)?;
-    envelope.into_result().map_err(Into::into)
+    args: &Map<String, Value>,
+) -> Result<Box<RawValue>, RpcError> {
+    dispatch_async_with_options(base_url, interface, method, args, &DispatchOptions::default()).await
 }
 
-/// Unified sync entry point: dispatches based on the `PeerEntry` variant.
-/// HTTP → bearer-auth path; Lambda → SigV4 path. Inproc shouldn't reach
-/// here (the macro-generated client only constructs over Http or Lambda).
+/// Unified sync entry point dispatching based on [`PeerEntry`].
 pub fn dispatch_sync_by_peer(
     peer: &PeerEntry,
     interface: &str,
     method: &str,
-    args: Vec<Value>,
-) -> Result<Value, RpcError> {
+    args: &Map<String, Value>,
+    opts: &DispatchOptions,
+) -> Result<Box<RawValue>, RpcError> {
     match peer {
-        PeerEntry::Http { url } => dispatch_sync(url, interface, method, args),
+        PeerEntry::Http { url } => dispatch_sync_with_options(url, interface, method, args, opts),
         PeerEntry::Lambda { function_url } => {
-            dispatch_sync_sigv4(function_url, interface, method, args)
+            dispatch_sync_sigv4(function_url, interface, method, args, opts)
         }
-        PeerEntry::Inproc => Err(RpcTransportError::Http(
-            "caravan-rpc: inproc peer reached HTTP dispatch (internal bug)".to_string(),
+        PeerEntry::Inproc => Err(RpcTransportError::new(
+            0,
+            "",
+            "caravan-rpc: inproc peer reached HTTP dispatch (internal bug)",
         )
         .into()),
     }
 }
 
-/// Unified async entry point. See [`dispatch_sync_by_peer`].
+/// Unified async entry point dispatching based on [`PeerEntry`].
 pub async fn dispatch_async_by_peer(
     peer: &PeerEntry,
     interface: &str,
     method: &str,
-    args: Vec<Value>,
-) -> Result<Value, RpcError> {
+    args: &Map<String, Value>,
+    opts: &DispatchOptions,
+) -> Result<Box<RawValue>, RpcError> {
     match peer {
-        PeerEntry::Http { url } => dispatch_async(url, interface, method, args).await,
-        PeerEntry::Lambda { function_url } => {
-            dispatch_async_sigv4(function_url, interface, method, args).await
+        PeerEntry::Http { url } => {
+            dispatch_async_with_options(url, interface, method, args, opts).await
         }
-        PeerEntry::Inproc => Err(RpcTransportError::Http(
-            "caravan-rpc: inproc peer reached HTTP dispatch (internal bug)".to_string(),
+        PeerEntry::Lambda { function_url } => {
+            dispatch_async_sigv4(function_url, interface, method, args, opts).await
+        }
+        PeerEntry::Inproc => Err(RpcTransportError::new(
+            0,
+            "",
+            "caravan-rpc: inproc peer reached HTTP dispatch (internal bug)",
         )
         .into()),
     }
 }
 
 /// Extract the AWS region from a Function URL of the form
-/// `https://<id>.lambda-url.<region>.on.aws/`. Returns None if the URL
-/// doesn't match the lambda-url shape.
+/// `https://<id>.lambda-url.<region>.on.aws/` (with optional `:port`).
 fn region_from_function_url(function_url: &str) -> Option<String> {
     let after_scheme = function_url.split("://").nth(1)?;
-    let host = after_scheme.split('/').next()?;
-    // Expect `<id>.lambda-url.<region>.on.aws`.
+    let host = after_scheme.split('/').next()?.split(':').next()?;
     let parts: Vec<&str> = host.split('.').collect();
     if parts.len() >= 5 && parts[1] == "lambda-url" && parts[3] == "on" && parts[4] == "aws" {
         Some(parts[2].to_string())
@@ -185,45 +371,136 @@ fn region_from_function_url(function_url: &str) -> Option<String> {
     }
 }
 
-/// Process-global cache of the SDK config. Loaded once on first SigV4
-/// dispatch via a fresh single-thread tokio runtime (no requirement that
-/// the caller be inside tokio). The cached config's credential provider
-/// internally handles refresh of expiring temporary credentials.
-fn aws_config() -> &'static aws_config::SdkConfig {
-    static CONFIG: OnceLock<aws_config::SdkConfig> = OnceLock::new();
-    CONFIG.get_or_init(|| {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("caravan-rpc: build current-thread runtime for aws_config init");
-        rt.block_on(async {
-            aws_config::defaults(aws_config::BehaviorVersion::latest())
-                .load()
-                .await
+fn resolve_lambda_region(function_url: &str) -> Option<String> {
+    region_from_function_url(function_url)
+        .or_else(|| std::env::var("AWS_REGION").ok().filter(|s| !s.is_empty()))
+        .or_else(|| {
+            std::env::var("AWS_DEFAULT_REGION")
+                .ok()
+                .filter(|s| !s.is_empty())
         })
-    })
 }
 
-/// Resolve fresh AWS credentials via the default provider chain. Blocking;
-/// uses a single-thread runtime so callers don't need to be inside tokio.
-fn resolve_credentials() -> Result<aws_credential_types::Credentials, RpcTransportError> {
+type SigV4Runtime = Result<tokio::runtime::Runtime, String>;
+type RuntimeJob = Box<dyn FnOnce(&SigV4Runtime) + Send>;
+
+fn on_sigv4_runtime(
+    job: impl FnOnce(&SigV4Runtime) + Send + 'static,
+) -> Result<(), RpcTransportError> {
+    static RUNTIME: OnceLock<SigV4Runtime> = OnceLock::new();
+    static PENDING: std::sync::Mutex<Vec<RuntimeJob>> = std::sync::Mutex::new(Vec::new());
+    if let Some(ready) = RUNTIME.get() {
+        job(ready);
+        return Ok(());
+    }
+    // Concurrent cold callers share one initializer and keep their own timers.
+    let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(ready) = RUNTIME.get() {
+        drop(pending);
+        job(ready);
+        return Ok(());
+    }
+    if pending.is_empty() {
+        std::thread::Builder::new()
+            .name("caravan-sigv4-init".into())
+            .spawn(|| {
+                let ready = RUNTIME.get_or_init(|| {
+                    tokio::runtime::Builder::new_multi_thread()
+                        .worker_threads(2)
+                        .enable_all()
+                        .thread_name("caravan-rpc-sigv4")
+                        .build()
+                        .map_err(|e| format!("build SigV4 runtime: {e}"))
+                });
+                let jobs = std::mem::take(&mut *PENDING.lock().unwrap_or_else(|e| e.into_inner()));
+                for job in jobs {
+                    job(ready);
+                }
+            })
+            .map_err(|e| RpcTransportError::new(0, "", format!("start SigV4 runtime: {e}")))?;
+    }
+    pending.push(Box::new(job));
+    Ok(())
+}
+
+// An AWS config or credential provider may do blocking work during a future poll.
+// Keep those polls off the executor driving the caller's timer. Dropping the wait
+// cancels pending provider I/O; this worker only prepares credentials and a client.
+async fn prepare_sigv4<T: Send + 'static>(
+    setup: impl Future<Output = Result<T, RpcTransportError>> + Send + 'static,
+) -> Result<T, RpcTransportError> {
+    let (mut complete, result) = tokio::sync::oneshot::channel();
+    on_sigv4_runtime(move |ready| match ready {
+        Ok(runtime) => {
+            runtime.spawn(async move {
+                tokio::select! {
+                    biased;
+                    _ = complete.closed() => {}
+                    prepared = setup => {
+                        let _ = complete.send(prepared);
+                    }
+                }
+            });
+        }
+        Err(e) => {
+            let _ = complete.send(Err(RpcTransportError::new(0, "", e.clone())));
+        }
+    })?;
+    result.await
+        .map_err(|_| RpcTransportError::new(0, "", "SigV4 preparation stopped"))?
+}
+
+fn sync_sigv4_http_client() -> Result<&'static reqwest::Client, RpcTransportError> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    let res = CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .redirect(Policy::none())
+            .build()
+            .map_err(|e| format!("build sync sigv4 http client: {e}"))
+    });
+    res.as_ref()
+        .map_err(|msg| RpcTransportError::new(0, "", msg.clone()))
+}
+
+type CachedAwsConfig = tokio::sync::Mutex<Option<(Vec<(String, String)>, aws_config::SdkConfig)>>;
+
+fn capture_aws_env_fingerprint() -> Vec<(String, String)> {
+    let mut vars: Vec<(String, String)> = std::env::vars()
+        .filter(|(k, _)| k.starts_with("AWS_"))
+        .collect();
+    vars.sort_unstable();
+    vars
+}
+
+async fn resolve_credentials_async() -> Result<aws_credential_types::Credentials, RpcTransportError> {
     use aws_credential_types::provider::ProvideCredentials;
-    let cfg = aws_config();
+
+    static AWS_CONFIG: CachedAwsConfig = tokio::sync::Mutex::const_new(None);
+    let env_key = capture_aws_env_fingerprint();
+    let cfg = {
+        let mut guard = AWS_CONFIG.lock().await;
+        if let Some((cached_key, cached_cfg)) = guard.as_ref()
+            && *cached_key == env_key
+        {
+            cached_cfg.clone()
+        } else {
+            let loaded = aws_config::defaults(aws_config::BehaviorVersion::latest())
+                .load()
+                .await;
+            *guard = Some((env_key, loaded.clone()));
+            loaded
+        }
+    };
+
     let provider = cfg
         .credentials_provider()
-        .ok_or_else(|| RpcTransportError::Http("aws credentials provider missing".into()))?;
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| RpcTransportError::Http(format!("build runtime: {e}")))?;
-    rt.block_on(provider.provide_credentials())
-        .map_err(|e| RpcTransportError::Http(format!("resolve aws credentials: {e}")))
+        .ok_or_else(|| RpcTransportError::new(0, "", "aws credentials provider missing"))?;
+    provider
+        .provide_credentials()
+        .await
+        .map_err(|e| RpcTransportError::new(0, "", format!("resolve aws credentials: {e}")))
 }
 
-/// Sign a request body for a Lambda Function URL POST and return the
-/// (header-name, header-value) pairs that should be added to the outbound
-/// request. Includes `host`, `x-amz-date`, `x-amz-security-token` (if
-/// session creds), `x-amz-content-sha256`, and `Authorization`.
 fn sigv4_sign(
     function_url: &str,
     region: &str,
@@ -242,7 +519,7 @@ fn sigv4_sign(
         .time(SystemTime::now())
         .settings(signing_settings)
         .build()
-        .map_err(|e| RpcTransportError::Http(format!("sigv4 params: {e}")))?
+        .map_err(|e| RpcTransportError::new(0, "", format!("sigv4 params: {e}")))?
         .into();
 
     let signable = SignableRequest::new(
@@ -251,10 +528,10 @@ fn sigv4_sign(
         std::iter::empty(),
         SignableBody::Bytes(body),
     )
-    .map_err(|e| RpcTransportError::Http(format!("sigv4 signable: {e}")))?;
+    .map_err(|e| RpcTransportError::new(0, "", format!("sigv4 signable: {e}")))?;
 
     let (instructions, _signature) = sign(signable, &signing_params)
-        .map_err(|e| RpcTransportError::Http(format!("sigv4 sign: {e}")))?
+        .map_err(|e| RpcTransportError::new(0, "", format!("sigv4 sign: {e}")))?
         .into_parts();
     let (signing_headers, _params) = instructions.into_parts();
     Ok(signing_headers
@@ -263,94 +540,228 @@ fn sigv4_sign(
         .collect())
 }
 
-/// Synchronous Lambda dispatcher (M7). Signs the POST with SigV4 and
-/// targets the Function URL directly. Mirrors `dispatch_sync` for the
-/// HTTP path: same Wire-v1 envelope, same 200/non-200 handling.
+#[allow(clippy::too_many_arguments)]
+async fn execute_sigv4_call(
+    use_sync_cache: bool,
+    url: String,
+    region: String,
+    iface_hdr: String,
+    body: Vec<u8>,
+    trace: TraceContext,
+    timeout: Duration,
+    deadline: tokio::time::Instant,
+) -> Result<Box<RawValue>, RpcError> {
+    let url_for_err = url.clone();
+    let make_timeout_err = move || -> RpcError {
+        RpcTransportError::timeout(format!(
+            "request to {url_for_err} exceeded deadline of {}ms",
+            timeout.as_millis()
+        ))
+        .into()
+    };
+
+    if tokio::time::Instant::now() >= deadline {
+        return Err(make_timeout_err());
+    }
+
+    let make_timeout_err_inner = make_timeout_err.clone();
+    let fut = async move {
+        let setup = prepare_sigv4(async move {
+            let client = if use_sync_cache {
+                sync_sigv4_http_client()?
+            } else {
+                async_http_client()?
+            };
+            Ok((client, resolve_credentials_async().await?))
+        });
+        let (client, creds) = match setup.await {
+            Ok(c) => c,
+            Err(e) => {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(make_timeout_err_inner());
+                }
+                return Err(e.into());
+            }
+        };
+        if tokio::time::Instant::now() >= deadline {
+            return Err(make_timeout_err_inner());
+        }
+        let signed_headers = sigv4_sign(&url, &region, &body, &creds)?;
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            return Err(make_timeout_err_inner());
+        }
+        let remaining = deadline - now;
+
+        let mut req = client
+            .post(&url)
+            .timeout(remaining)
+            .header("Content-Type", "application/json")
+            .header(HEADER_WIRE_VERSION, WIRE_VERSION)
+            .header(HEADER_INTERFACE, &iface_hdr)
+            .body(body);
+        if !trace.traceparent.is_empty() {
+            req = req.header(HEADER_TRACEPARENT, &trace.traceparent);
+        }
+        if !trace.tracestate.is_empty() {
+            req = req.header(HEADER_TRACESTATE, &trace.tracestate);
+        }
+        for (name, value) in signed_headers {
+            req = req.header(name, value);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(make_timeout_err_inner());
+        }
+        let resp = req.send().await.map_err(|e| {
+            if e.is_timeout() || tokio::time::Instant::now() >= deadline {
+                make_timeout_err_inner()
+            } else {
+                map_reqwest_error(e)
+            }
+        })?;
+        let status = resp.status().as_u16();
+        let ver_hdr = resp
+            .headers()
+            .get(HEADER_WIRE_VERSION)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        let ct_hdr = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        let bytes = resp.bytes().await.map_err(|e| {
+            if e.is_timeout() || tokio::time::Instant::now() >= deadline {
+                make_timeout_err_inner()
+            } else {
+                map_reqwest_error(e)
+            }
+        })?;
+        validate_and_map_response(status, ver_hdr.as_deref(), ct_hdr.as_deref(), &bytes)
+    };
+
+    match tokio::time::timeout_at(deadline, fut).await {
+        Ok(res) => res,
+        Err(_) => Err(make_timeout_err()),
+    }
+}
+
+/// Synchronous Lambda Function URL SigV4 Wire 2 dispatcher.
 pub fn dispatch_sync_sigv4(
     function_url: &str,
     interface: &str,
     method: &str,
-    args: Vec<Value>,
-) -> Result<Value, RpcError> {
-    let request = Request::from_args(args);
-    let body = request.to_json_bytes();
+    args: &Map<String, Value>,
+    opts: &DispatchOptions,
+) -> Result<Box<RawValue>, RpcError> {
+    let timeout = opts.resolved_timeout();
+    let deadline = tokio::time::Instant::from_std(
+        std::time::Instant::now()
+            .checked_add(timeout)
+            .unwrap_or_else(|| std::time::Instant::now() + DEFAULT_CLIENT_TIMEOUT),
+    );
+    let body = encode_args_body(args)?;
     let url = join_url(function_url, interface, method);
-    let region = region_from_function_url(function_url)
-        .ok_or_else(|| RpcTransportError::Http(format!("can't extract region from {url}")))?;
+    let region = resolve_lambda_region(function_url)
+        .ok_or_else(|| RpcTransportError::new(0, "", format!("can't extract region from {url}")))?;
+    let iface_hdr = opts.resolved_interface_header(interface).to_owned();
+    let trace = current_trace_context();
 
-    let creds = resolve_credentials()?;
-    let signed_headers = sigv4_sign(&url, &region, &body, &creds)?;
-
-    let client = reqwest::blocking::Client::new();
-    let mut req = client
-        .post(&url)
-        .header("Content-Type", "application/json")
-        .header(HEADER_WIRE_VERSION, WIRE_VERSION)
-        .body(body);
-    for (name, value) in signed_headers {
-        req = req.header(name, value);
+    let (complete, result) = std::sync::mpsc::sync_channel(1);
+    on_sigv4_runtime(move |ready| match ready {
+        Ok(rt) => {
+            rt.spawn(async move {
+                let reply = execute_sigv4_call(
+                    true, url, region, iface_hdr, body, trace, timeout, deadline,
+                )
+                .await;
+                let _ = complete.send(reply);
+            });
+        }
+        Err(e) => {
+            let _ = complete.send(Err(RpcTransportError::new(0, "", e.clone()).into()));
+        }
+    })?;
+    match result.recv_timeout(deadline.saturating_duration_since(tokio::time::Instant::now())) {
+        Ok(reply) => reply,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(RpcTransportError::timeout(format!(
+            "request to {function_url} exceeded deadline of {}ms",
+            timeout.as_millis()
+        )).into()),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            Err(RpcTransportError::new(0, "", "SigV4 dispatch worker stopped").into())
+        }
     }
-    let resp = req
-        .send()
-        .map_err(|e| RpcTransportError::Http(e.to_string()))?;
-    let status = resp.status().as_u16();
-    let bytes = resp
-        .bytes()
-        .map_err(|e| RpcTransportError::Http(e.to_string()))?;
-    let body_str = std::str::from_utf8(&bytes).unwrap_or("<non-utf8>");
-    check_status(status, body_str)?;
-    let envelope = Response::from_json_bytes(&bytes)?;
-    envelope.into_result().map_err(Into::into)
 }
 
-/// Asynchronous Lambda dispatcher (M7). Async sibling of
-/// [`dispatch_sync_sigv4`].
+/// Asynchronous Lambda Function URL SigV4 Wire 2 dispatcher.
 pub async fn dispatch_async_sigv4(
     function_url: &str,
     interface: &str,
     method: &str,
-    args: Vec<Value>,
-) -> Result<Value, RpcError> {
-    let request = Request::from_args(args);
-    let body = request.to_json_bytes();
+    args: &Map<String, Value>,
+    opts: &DispatchOptions,
+) -> Result<Box<RawValue>, RpcError> {
+    let timeout = opts.resolved_timeout();
+    let deadline = tokio::time::Instant::from_std(
+        std::time::Instant::now()
+            .checked_add(timeout)
+            .unwrap_or_else(|| std::time::Instant::now() + DEFAULT_CLIENT_TIMEOUT),
+    );
+    let body = encode_args_body(args)?;
     let url = join_url(function_url, interface, method);
-    let region = region_from_function_url(function_url)
-        .ok_or_else(|| RpcTransportError::Http(format!("can't extract region from {url}")))?;
-
-    // Resolve creds via the default chain. tokio::task::spawn_blocking
-    // keeps the sync block_on dance off the async executor thread.
-    let creds = tokio::task::spawn_blocking(resolve_credentials)
-        .await
-        .map_err(|e| RpcTransportError::Http(format!("join creds task: {e}")))??;
-    let signed_headers = sigv4_sign(&url, &region, &body, &creds)?;
-
-    let client = reqwest::Client::new();
-    let mut req = client
-        .post(&url)
-        .header("Content-Type", "application/json")
-        .header(HEADER_WIRE_VERSION, WIRE_VERSION)
-        .body(body);
-    for (name, value) in signed_headers {
-        req = req.header(name, value);
-    }
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| RpcTransportError::Http(e.to_string()))?;
-    let status = resp.status().as_u16();
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| RpcTransportError::Http(e.to_string()))?;
-    let body_str = std::str::from_utf8(&bytes).unwrap_or("<non-utf8>");
-    check_status(status, body_str)?;
-    let envelope = Response::from_json_bytes(&bytes)?;
-    envelope.into_result().map_err(Into::into)
+    let region = resolve_lambda_region(function_url)
+        .ok_or_else(|| RpcTransportError::new(0, "", format!("can't extract region from {url}")))?;
+    let iface_hdr = opts.resolved_interface_header(interface).to_owned();
+    let trace = current_trace_context();
+    execute_sigv4_call(
+        false, url, region, iface_hdr, body, trace, timeout, deadline,
+    )
+    .await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn blocking_sigv4_setup_keeps_timer_live_and_cancels_pending_lookup() {
+        let (started, entered) = tokio::sync::oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        let (lookup, dropped) = tokio::sync::oneshot::channel::<()>();
+        let mut task = tokio::spawn(prepare_sigv4(async move {
+            let _lookup_lifetime = lookup;
+            started.send(()).unwrap();
+            blocked.recv_timeout(Duration::from_secs(2)).expect("setup release");
+            std::future::pending::<Result<(), RpcTransportError>>().await
+        }));
+        entered.await.unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), &mut task).await.is_err()
+        );
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        release.send(()).unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), dropped).await.unwrap().is_err()
+        );
+    }
+
+    #[test]
+    fn sigv4_setup_supports_callers_with_one_blocking_thread() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let setup = prepare_sigv4(async {
+                Ok(tokio::task::spawn_blocking(|| 42).await.unwrap())
+            });
+            let value = tokio::time::timeout(Duration::from_secs(2), setup).await.unwrap().unwrap();
+            assert_eq!(value, 42);
+        });
+    }
 
     #[test]
     fn url_joining_trims_trailing_slash() {
@@ -365,35 +776,70 @@ mod tests {
     }
 
     #[test]
-    fn bearer_header_format() {
-        assert_eq!(bearer(Some("hex123")).as_deref(), Some("Bearer hex123"));
-        assert_eq!(bearer(None), None);
-    }
+    fn status_mapping_matches_wire_v2() {
+        let ok_res = validate_and_map_response(
+            200,
+            Some("2"),
+            Some("application/json"),
+            br#"{"ok":true,"result":42}"#,
+        )
+        .unwrap();
+        assert_eq!(ok_res.get(), "42");
 
-    #[test]
-    fn check_status_ok() {
-        assert!(check_status(200, "ok").is_ok());
-    }
+        let rem_err = validate_and_map_response(
+            200,
+            Some("2"),
+            Some("application/json"),
+            br#"{"ok":false,"error":{"code":"CardDeclined","message":"nope"}}"#,
+        )
+        .unwrap_err();
+        assert!(matches!(rem_err, RpcError::Remote(_)));
 
-    #[test]
-    fn check_status_5xx_returns_bad_status() {
-        let err = check_status(500, "boom").unwrap_err();
-        match err {
-            RpcTransportError::BadStatus { status, body } => {
-                assert_eq!(status, 500);
-                assert_eq!(body, "boom");
-            }
-            other => panic!("unexpected: {other:?}"),
+        // Missing header on 200 -> Transport
+        let missing_ver = validate_and_map_response(
+            200,
+            None,
+            Some("application/json"),
+            br#"{"ok":true,"result":null}"#,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            missing_ver,
+            RpcError::Transport(RpcTransportError { status: 200, .. })
+        ));
+
+        // 401 -> Auth
+        let auth = validate_and_map_response(
+            401,
+            Some("2"),
+            Some("application/json"),
+            br#"{"ok":false,"error":{"code":"unauthenticated","message":"denied"}}"#,
+        )
+        .unwrap_err();
+        assert!(matches!(auth, RpcError::Auth(_)));
+
+        // 400 / 404 / 413 -> Contract
+        for status in [400_u16, 404, 413] {
+            let err = validate_and_map_response(
+                status,
+                Some("2"),
+                Some("application/json"),
+                br#"{"ok":false,"error":{"code":"bad-request","message":"bad"}}"#,
+            )
+            .unwrap_err();
+            assert!(matches!(err, RpcError::Contract(_)));
         }
-    }
 
-    #[test]
-    fn check_status_truncates_large_body() {
-        let big_body = "x".repeat(2000);
-        let err = check_status(500, &big_body).unwrap_err();
-        match err {
-            RpcTransportError::BadStatus { body, .. } => assert_eq!(body.len(), 512),
-            other => panic!("unexpected: {other:?}"),
+        // 307 / 500 / 503 -> Transport
+        for status in [307_u16, 500, 503] {
+            let err = validate_and_map_response(
+                status,
+                Some("2"),
+                Some("application/json"),
+                br#"{"ok":false,"error":{"code":"internal","message":"err"}}"#,
+            )
+            .unwrap_err();
+            assert!(matches!(err, RpcError::Transport(_)));
         }
     }
 
