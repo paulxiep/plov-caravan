@@ -67,7 +67,7 @@ Every response from `/_caravan/rpc/{Interface}/{method}` (across all 8 check ste
 |---|---|---|
 | `null` | `null` | Permitted only for nullable parameters/fields or void results. |
 | `boolean` | `true` / `false` | Strict JSON boolean (not integer `0`/`1`). |
-| `integer` | JSON integer number | Must lie within `[-9007199254740991, 9007199254740991]` (`±(2^53 − 1)`). Integers outside this range and non-integer numbers are rejected with `400 bad-argument`. |
+| `integer` | JSON integer number | Must lie within `[-9007199254740991, 9007199254740991]` (`±(2^53 − 1)`). An integer token has no fraction or exponent. For example, `7` is valid and `7.0` and `7e0` yield `400 bad-argument` for an integer argument. |
 | `number` | JSON number | Finite IEEE-754 floating-point number (`NaN` and `±Infinity` are invalid). |
 | `string` | JSON string | Valid UTF-8 string. |
 | `bytes` | JSON string | RFC 4648 §4 standard base64 (`+`, `/`) **with `=` padding**, no whitespace or newlines, no URL-safe `-_`, and zeroed trailing pad bits. Applies both top-level and inside nested structs, lists, and maps. |
@@ -125,7 +125,7 @@ Every Wire 2 server **must** execute the following 8 checks in exact order. No r
 | 3 | **Readiness / drain** | No | `503` `unavailable` | Server starting or draining; response body names no interfaces or methods. |
 | 4 | **Interface and method** (`/{Interface}/{method}`) | No | `404` `unknown-interface` / `unknown-method` | Unknown `{Interface}` yields `unknown-interface`; unknown `{method}` on a registered `{Interface}` yields `unknown-method`. |
 | 5 | **Interface version** (`X-Caravan-Rpc-Interface`) | No | `400` `interface-mismatch` | Undescribed provider: must equal `<Interface>` bare (rejects missing header, wrong `<Interface>`, or any `@<version>` suffix). Described provider at `M.n.p`: must equal `<Interface>@<M.k.q>` with same `<Interface>`, same major `M`, and `k <= n` (naming provider version on mismatch). |
-| 6 | **Body size and envelope** | Yes (bounded) | `413` `payload-too-large` / `400` `bad-request` | Bounded read up to `max_body_bytes` (default `4 MiB`); exceeding limit yields `413` `payload-too-large`. Invalid `Content-Type`, invalid UTF-8/JSON, non-object root, unknown top-level keys, or non-object `"args"` yields `400` `bad-request`. |
+| 6 | **Body size and envelope** | Yes (bounded) | `413` `payload-too-large` / `400` `bad-request` | Check the body size first. A body larger than `max_body_bytes` (default `4 MiB`) yields `413` `payload-too-large` even with an invalid `Content-Type`. For a body within the limit, an invalid `Content-Type`, invalid UTF-8/JSON, non-object root, unknown top-level key, or non-object `"args"` yields `400` `bad-request`. |
 | 7 | **Arguments** (`args` map) | Already read | `400` `bad-argument` | Unknown parameter, missing required parameter, wrong type, `null` for non-nullable parameter, integer outside `±(2^53 − 1)`, non-finite number, invalid padded base64 for `bytes`, or invalid struct/enum field. Absent optional parameter takes its default. |
 | 8 | **The call** | — | `200` (`ok: true` / `ok: false`) or `500` `internal` | Invokes implementation with W3C `traceparent` and `tracestate` bound in context. |
 
@@ -147,7 +147,9 @@ On HTTP `200`, clients must verify `Content-Type` media type `application/json`,
 | `200`, `ok: false` with valid `"error"` | `remote` (`code`, `message`, optional `details`) | Never |
 | `401` | `auth` (`status: 401`, `code`, `message`) | Never |
 | `400`, `404`, `413` | `contract` (`status`, `code`, `message`) | Never |
-| `3xx`, `5xx`, connection refused, timeout, malformed JSON, missing `200` headers, or invalid `200` envelope | `transport` (`status` if HTTP, `code`, `message`) | Never |
+| `3xx`, `5xx`, connection refused, timeout, malformed `200` JSON, missing `200` headers, or invalid `200` envelope | `transport` (`status` if HTTP, `code`, `message`) | Never |
+
+On `400`, `401`, `404`, or `413`, the HTTP status determines the category even if the response body cannot be parsed.
 
 ---
 
@@ -168,7 +170,7 @@ The conformance kit tests servers and clients against the undescribed interface 
    - `BinaryRecord`: `{"name": string, "payload": bytes, "note": string | null}` (`note` optional, defaults `null`).
    - `EchoCollections`: `{"items": list<string>, "counts": map<string, integer>, "mode": Mode, "record": BinaryRecord}`.
 6. `fail_logical(code: string, message: string, with_details: boolean = false) -> string`
-   - Always fails logically with HTTP `200` `ok: false`, `error.code = code`, `error.message = message`, and when `with_details` is `true`, `error.details = {"field": "amount", "retryable": false}` (omitted when `false`).
+   - Returns a logical error with HTTP `200` `ok: false`, `error.code = code`, `error.message = message`, and when `with_details` is `true`, `error.details = {"field": "amount", "retryable": false}` (omitted when `false`). If the implementation supplies an empty code, the server returns `500 internal`.
 7. `async_echo(text: string, delay_ms: integer = 0) -> string`
    - Waits `delay_ms` milliseconds and returns `text`.
 8. `echo_trace(forward: boolean = false, text: string = "") -> TraceReport`
@@ -190,9 +192,14 @@ A conformance vector suite is a JSON object with no unknown fields:
 - `maxBodyBytes` (integer, required, `> 0`): body limit configured on servers under test during conformance runs (for example `65536`).
 - `vectors` (non-empty array, required): ordered list of vector objects, each with a unique non-empty `id`, non-empty `description`, `expect` object with `outcome` (`"ok"` or `"error"`), and `kind` equal to one of:
   - `"health"`: raw readiness probe (`http_method`, `path`, `expect.status > 0`, `expect.outcome`; `"error"` also requires non-empty `expect.code`). Ready `200` requires `{"ok": true}`; `503` requires `{"ok": false, "error": {"code": "unavailable", "message": "..."}}`.
-  - `"server-raw"`: raw HTTP request sent directly by the runner to a server under test (`http_method`, `path`, optional `headers`, optional `raw_body` or `repeat_body_bytes`, `expect.status > 0`). When `expect.outcome` is `"ok"`, `expect.status` must be `200` and the response must carry `Content-Type: application/json`, `X-Caravan-Rpc-Version: 2`, and a strict `{"ok": true, "result": <value>}` envelope (compared against `expect.result` when provided). When `expect.outcome` is `"error"`, `expect.code` is required and the response must carry a strict `{"ok": false, "error": {"code", "message", ...}}` envelope.
+  - `"server-raw"`: raw HTTP request sent directly by the runner to a server under test (`http_method`, `path`, optional `headers`, optional request body, `expect.status > 0`). When `expect.outcome` is `"ok"`, `expect.status` must be `200` and the response must carry `Content-Type: application/json`, `X-Caravan-Rpc-Version: 2`, and a strict `{"ok": true, "result": <value>}` envelope (compared against `expect.result` when provided). When `expect.outcome` is `"error"`, `expect.code` is required and the response must carry a strict `{"ok": false, "error": {"code", "message", ...}}` envelope.
+    A request body defaults to empty. Select at most one of the following fields. Each requires a non-null value.
+    - `raw_body` supplies literal UTF-8 text. Optional integer `pad_body_to_bytes` appends ASCII spaces up to the specified total byte length, which must be at least the UTF-8 byte length of `raw_body`.
+    - `raw_body_base64` supplies the exact request bytes encoded using the standard padded base64 form in §3.
+    - `repeat_body_bytes` is a nonnegative integer. A positive value `N` builds the JSON envelope `{"args":{"pad":"..."}}` with exactly `N` ASCII `a` bytes as the value of `pad`. A value of zero sends an empty body.
   - `"call"`: typed RPC invocation on `Conformance` (`method`, required JSON object `args`, optional `omit_args`, optional `token`, optional `timeout_ms`, optional `trace`, optional `requires_forward_peer: true` for 2-hop trace forwarding, optional `peer_fault`, and `expect`). When `expect.outcome` is `"ok"`, `expect.result` is required (may be `null`). When `expect.outcome` is `"error"`, `expect.category` is required (`"remote"`, `"contract"`, `"auth"`, or `"transport"`), `"remote"` requires non-empty `expect.code`, optional `expect.details` asserts exact JSON equality when non-null or asserts that `error.details` is omitted on the wire (and omitted or `null` in driver JSONL output) when set to `null`, and optional `expect.timeout: true` (valid only with `category: "transport"`, `timeout_ms > 0`, and no `expect.status`) asserts a client-side deadline expiry with no completed HTTP response.
 - `peer_fault` (optional, on `"call"` vectors only): scripted reference-peer behavior for client-driver testing; `type` is one of `"http_error"`, `"malformed_json"`, `"raw_response"`, `"redirect"`, or `"hang_ms"`.
+  A `raw_response` sends `raw_body` with both Wire 2 headers by default. Its optional `omit_headers` array lists which of `Content-Type` and `X-Caravan-Rpc-Version` to leave out.
 
 Suites that are empty, omit required fields, carry an unsupported `format` or `wireVersion`, contain duplicate `id`s, contain unknown fields, or use an unrecognized `kind` are rejected.
 

@@ -55,11 +55,15 @@ async fn spawn_counting_rpc_server(counter: Arc<AtomicUsize>) -> u16 {
         .await
         .expect("bind rpc server");
     let port = listener.local_addr().expect("addr").port();
-    let app = Router::new().fallback(post(move || {
+    let app = Router::new().fallback(post(move |headers: axum::http::HeaderMap| {
         let counter = counter.clone();
         async move {
             counter.fetch_add(1, Ordering::SeqCst);
-            axum::Json(json!({"ok": true, "result": "unexpected"}))
+            assert!(headers["authorization"].to_str().unwrap().starts_with("AWS4-HMAC-SHA256 "));
+            (
+                [("x-caravan-rpc-version", "2")],
+                axum::Json(json!({"ok": true, "result": "pong"})),
+            )
         }
     }));
     tokio::spawn(async move {
@@ -149,4 +153,9 @@ async fn sync_and_async_lambda_calls_respect_deadline_during_credential_lookup()
         0,
         "no POST may be sent after deadline expiry"
     );
+
+    // A canceled credential lookup must leave subsequent signed requests usable.
+    let client = async_client.with_timeout(Duration::from_secs(5));
+    assert_eq!(client.ping("hello").await.unwrap(), "pong");
+    assert_eq!(post_count.load(Ordering::SeqCst), 1);
 }

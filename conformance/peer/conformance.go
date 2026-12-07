@@ -486,6 +486,8 @@ type Vector struct {
 	Path                string                     `json:"path,omitempty"`
 	Headers             map[string]string          `json:"headers,omitempty"`
 	RawBody             string                     `json:"raw_body,omitempty"`
+	RawBodyBase64       wire.Bytes                 `json:"raw_body_base64,omitempty"`
+	PadBodyToBytes      *int                       `json:"pad_body_to_bytes,omitempty"`
 	RepeatBodyBytes     int                        `json:"repeat_body_bytes,omitempty"`
 	Method              string                     `json:"method,omitempty"`
 	Args                map[string]json.RawMessage `json:"args,omitempty"`
@@ -499,13 +501,14 @@ type Vector struct {
 }
 
 type PeerFault struct {
-	Type     string `json:"type"` // "http_error" | "malformed_json" | "raw_response" | "redirect" | "hang_ms"
-	Status   int    `json:"status,omitempty"`
-	Code     string `json:"code,omitempty"`
-	Message  string `json:"message,omitempty"`
-	RawBody  string `json:"raw_body,omitempty"`
-	Location string `json:"location,omitempty"`
-	MS       int    `json:"ms,omitempty"`
+	Type        string   `json:"type"` // "http_error" | "malformed_json" | "raw_response" | "redirect" | "hang_ms"
+	Status      int      `json:"status,omitempty"`
+	Code        string   `json:"code,omitempty"`
+	Message     string   `json:"message,omitempty"`
+	RawBody     string   `json:"raw_body,omitempty"`
+	OmitHeaders []string `json:"omit_headers,omitempty"` // raw_response only
+	Location    string   `json:"location,omitempty"`
+	MS          int      `json:"ms,omitempty"`
 }
 
 type Expectation struct {
@@ -645,6 +648,10 @@ func serveFault(w http.ResponseWriter, r *http.Request, f *PeerFault) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set(wire.HeaderWireVersion, wire.Version)
+		for _, name := range f.OmitHeaders {
+			// A present nil slice also suppresses net/http's automatic Content-Type.
+			w.Header()[http.CanonicalHeaderKey(name)] = nil
+		}
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(f.RawBody))
 	case "redirect":
@@ -883,6 +890,23 @@ func ParseVectorSuite(raw []byte) (*VectorSuite, error) {
 		if err := json.Unmarshal(rawVec["kind"], &kind); err != nil {
 			return nil, fmt.Errorf("vectors[%d]: field \"kind\" must be a string", i)
 		}
+		var bodySource string
+		for _, key := range []string{"raw_body", "raw_body_base64", "repeat_body_bytes"} {
+			value, present := rawVec[key]
+			if !present {
+				continue
+			}
+			if kind != "server-raw" || isNullJSON(value) {
+				return nil, fmt.Errorf("vectors[%d]: %s requires a non-null value on a server-raw vector", i, key)
+			}
+			if bodySource != "" {
+				return nil, fmt.Errorf("vectors[%d]: %s and %s are mutually exclusive", i, bodySource, key)
+			}
+			bodySource = key
+		}
+		if padding, present := rawVec["pad_body_to_bytes"]; present && (isNullJSON(padding) || bodySource != "raw_body") {
+			return nil, fmt.Errorf("vectors[%d]: pad_body_to_bytes requires a non-null length and raw_body", i)
+		}
 		var rawExpect map[string]json.RawMessage
 		if err := json.Unmarshal(rawVec["expect"], &rawExpect); err != nil || rawExpect == nil {
 			return nil, fmt.Errorf("vectors[%d]: field \"expect\" must be a JSON object", i)
@@ -991,6 +1015,12 @@ func ValidateVectorSuite(suite *VectorSuite) error {
 				return fmt.Errorf("vector %q (health): call-only fields are not valid on health vectors", v.ID)
 			}
 		case "server-raw":
+			if v.RepeatBodyBytes < 0 {
+				return fmt.Errorf("vector %q: repeat_body_bytes must be nonnegative", v.ID)
+			}
+			if v.PadBodyToBytes != nil && *v.PadBodyToBytes < len(v.RawBody) {
+				return fmt.Errorf("vector %q: pad_body_to_bytes is shorter than the UTF-8 raw_body", v.ID)
+			}
 			if v.HTTPMethod == "" || v.Path == "" {
 				return fmt.Errorf("vector %q (server-raw): http_method and path are required", v.ID)
 			}
@@ -1078,6 +1108,11 @@ func ValidateVectorSuite(suite *VectorSuite) error {
 				}
 			}
 			if v.PeerFault != nil {
+				for _, name := range v.PeerFault.OmitHeaders {
+					if v.PeerFault.Type != "raw_response" || (!strings.EqualFold(name, "Content-Type") && !strings.EqualFold(name, wire.HeaderWireVersion)) {
+						return fmt.Errorf("vector %q: omit_headers only accepts Wire 2 response headers on raw_response faults", v.ID)
+					}
+				}
 				switch v.PeerFault.Type {
 				case "http_error":
 					if v.PeerFault.Status <= 0 {

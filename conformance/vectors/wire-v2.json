@@ -183,13 +183,72 @@
       }
     },
     {
-      "id": "raw-step6-payload-too-large",
+      "id": "raw-body-at-limit",
       "kind": "server-raw",
-      "description": "Step 6: body exceeding maxBodyBytes (65536) returns 413 payload-too-large",
+      "description": "A valid ping at the configured body limit succeeds",
       "http_method": "POST",
       "path": "/_caravan/rpc/Conformance/ping",
       "headers": {
         "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{}}",
+      "pad_body_to_bytes": 65536,
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": null
+      }
+    },
+    {
+      "id": "raw-body-one-byte-over-limit",
+      "kind": "server-raw",
+      "description": "A valid ping one byte above the configured body limit returns 413",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/ping",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{}}",
+      "pad_body_to_bytes": 65537,
+      "expect": {
+        "outcome": "error",
+        "status": 413,
+        "code": "payload-too-large"
+      }
+    },
+    {
+      "id": "raw-invalid-utf8",
+      "kind": "server-raw",
+      "description": "A string argument containing an invalid UTF-8 byte fails envelope decoding",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_optional",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body_base64": "eyJhcmdzIjp7InJlcSI6Iv8ifX0=",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-request"
+      }
+    },
+    {
+      "id": "raw-step6-payload-too-large",
+      "kind": "server-raw",
+      "description": "Step 6 checks the body limit before the media type",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/ping",
+      "headers": {
+        "Content-Type": "text/plain",
         "X-Caravan-Rpc-Version": "2",
         "X-Caravan-Rpc-Interface": "Conformance",
         "Authorization": "Bearer conformance-secret-token"
@@ -366,6 +425,234 @@
         "Authorization": "Bearer conformance-secret-token"
       },
       "raw_body": "{\"args\":{\"s\":\"hi\",\"n\":-9007199254740992,\"f\":1.0,\"flag\":false,\"maybe\":null}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-empty-logical-code",
+      "kind": "server-raw",
+      "description": "An implementation returning an empty logical error code yields an internal error",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/fail_logical",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"code\":\"\",\"message\":\"example\"}}",
+      "expect": {
+        "outcome": "error",
+        "status": 500,
+        "code": "internal"
+      }
+    },
+    {
+      "id": "raw-envelope-missing-args",
+      "kind": "server-raw",
+      "description": "The request envelope must contain args",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/ping",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-request"
+      }
+    },
+    {
+      "id": "raw-envelope-null",
+      "kind": "server-raw",
+      "description": "The request envelope must be an object",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/ping",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "null",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-request"
+      }
+    },
+    {
+      "id": "raw-envelope-trailing-json",
+      "kind": "server-raw",
+      "description": "The request body must contain exactly one JSON value",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/ping",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{}} {}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-request"
+      }
+    },
+    {
+      "id": "raw-integer-decimal",
+      "kind": "server-raw",
+      "description": "An integer argument rejects a decimal token with an integral value",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_optional",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"req\":\"x\",\"count\":7.0}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-integer-exponent",
+      "kind": "server-raw",
+      "description": "An integer argument rejects an exponent token with an integral value",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_optional",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"req\":\"x\",\"count\":1e3}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-boolean-zero",
+      "kind": "server-raw",
+      "description": "A boolean argument rejects the number zero",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_scalars",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"s\":\"hi\",\"n\":1,\"f\":1,\"flag\":0,\"maybe\":null}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-boolean-numeric",
+      "kind": "server-raw",
+      "description": "A boolean argument rejects a numeric token",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_scalars",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"s\":\"hi\",\"n\":1,\"f\":1,\"flag\":1,\"maybe\":null}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-base64-pad-bits",
+      "kind": "server-raw",
+      "description": "A bytes argument requires zero trailing pad bits",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_bytes",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"data\":\"QR==\"}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-base64-whitespace",
+      "kind": "server-raw",
+      "description": "A bytes argument rejects embedded whitespace",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_bytes",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"data\":\"Q Q==\"}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-enum-undeclared",
+      "kind": "server-raw",
+      "description": "The enum value must be a declared member",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_collections",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"items\":[],\"counts\":{},\"mode\":\"slow\",\"record\":{\"name\":\"r\",\"payload\":\"\"}}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-struct-undeclared-field",
+      "kind": "server-raw",
+      "description": "The declared input struct rejects extra fields",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_collections",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"items\":[],\"counts\":{},\"mode\":\"fast\",\"record\":{\"name\":\"r\",\"payload\":\"\",\"extra\":true}}}",
       "expect": {
         "outcome": "error",
         "status": 400,
@@ -999,6 +1286,165 @@
         "outcome": "error",
         "category": "transport",
         "status": 200
+      }
+    },
+    {
+      "id": "fault-client-200-missing-version",
+      "kind": "call",
+      "description": "A successful response requires the Wire version header",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":true,\"result\":null}",
+        "omit_headers": [
+          "X-Caravan-Rpc-Version"
+        ]
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-200-missing-content-type",
+      "kind": "call",
+      "description": "A successful response requires the JSON content type",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":true,\"result\":null}",
+        "omit_headers": [
+          "Content-Type"
+        ]
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-200-unknown-envelope-key",
+      "kind": "call",
+      "description": "A successful response rejects an undeclared envelope key",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":true,\"result\":null,\"extra\":false}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-200-unknown-error-key",
+      "kind": "call",
+      "description": "A logical error rejects an undeclared error key",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Example\",\"message\":\"example\",\"extra\":false}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-200-empty-error-code",
+      "kind": "call",
+      "description": "A logical error requires a nonempty string code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"\",\"message\":\"example\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-400-non-json",
+      "kind": "call",
+      "description": "An HTTP 400 with an unparseable error body is a contract error",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "raw_body": "Bad Request"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400
+      }
+    },
+    {
+      "id": "fault-client-401-non-json",
+      "kind": "call",
+      "description": "An HTTP 401 with an unparseable error body is an authentication error",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "raw_body": "Unauthorized"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401
+      }
+    },
+    {
+      "id": "fault-client-302-redirect",
+      "kind": "call",
+      "description": "A client returns the redirect status after a single POST",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "redirect",
+        "status": 302,
+        "location": "/redirected"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 302
+      }
+    },
+    {
+      "id": "fault-client-303-redirect",
+      "kind": "call",
+      "description": "A client reports HTTP 303 after one POST",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "redirect",
+        "status": 303,
+        "location": "/redirected"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 303
       }
     },
     {

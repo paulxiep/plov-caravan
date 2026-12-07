@@ -174,6 +174,24 @@ def test_e2e_real_http_roundtrip_sync_async_and_trace():
     assert impl.calls == 2
 
 
+def test_e2e_decoder_recursion_returns_step_specific_errors():
+    impl = GeminiExtractor()
+    provide(LLMExtraction, impl)
+    with _running_server(LLMExtraction) as port:
+        peer = client(LLMExtraction, url=f"http://127.0.0.1:{port}")
+        for decoder, code in (
+            ("caravan_rpc._wire.parse_json_strict", "bad-request"),
+            ("caravan_rpc._codec.decode_call", "bad-argument"),
+        ):
+            with patch(decoder, side_effect=RecursionError("decoder limit")):
+                with pytest.raises(RpcContractError) as exc_info:
+                    peer.extract()
+            assert exc_info.value.status == 400
+            assert exc_info.value.code == code
+        assert impl.calls == 0
+        assert peer.extract().vendor == "gemini:"
+
+
 def test_e2e_remote_exception_returns_200_ok_false():
     impl = BrokenExtractor()
     provide(LLMExtraction, impl)

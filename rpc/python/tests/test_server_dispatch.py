@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from http.client import HTTPMessage
 from http.server import ThreadingHTTPServer
 from io import BytesIO
 from threading import Thread
@@ -12,7 +13,7 @@ import pytest
 from caravan_rpc import client, wagon
 from caravan_rpc._wire import AUTH_NONE, WireServer
 from caravan_rpc.lambda_handler import make_lambda_handler
-from caravan_rpc.serve import _make_handler
+from caravan_rpc.serve import _make_handler, _read_http_body
 
 
 @wagon
@@ -51,11 +52,10 @@ def test_http_dispatch_requires_complete_body(labels, chunked, complete):
     handler.path = "/_caravan/rpc/Labels/join"
     handler.close_connection = False
     handler.wfile = BytesIO()
-    handler.headers = {
-        "X-Caravan-Rpc-Version": "2",
-        "X-Caravan-Rpc-Interface": "Labels",
-        "Content-Type": "application/json",
-    }
+    handler.headers = HTTPMessage()
+    handler.headers["X-Caravan-Rpc-Version"] = "2"
+    handler.headers["X-Caravan-Rpc-Interface"] = "Labels"
+    handler.headers["Content-Type"] = "application/json"
     data = json.dumps({"args": {"first": "a", "suffix": "z"}}).encode()
     if chunked:
         handler.headers["Transfer-Encoding"] = "chunked"
@@ -77,6 +77,74 @@ def test_http_dispatch_requires_complete_body(labels, chunked, complete):
         assert result["error"]["code"] == "bad-request"
         assert handler.close_connection
         assert service.calls == 0
+
+
+@pytest.mark.parametrize("fields", [
+    [("Content-Length", "+2")],
+    [("Content-Length", "1_0")],
+    [("Content-Length", "2,3")],
+    [("Content-Length", "2"), ("content-length", "3")],
+    [("Transfer-Encoding", "notchunked")],
+    [("Transfer-Encoding", "gzip, chunked")],
+    [("Transfer-Encoding", "chunked"), ("transfer-encoding", "chunked")],
+    [("Transfer-Encoding", "chunked"), ("Content-Length", "2")],
+])
+def test_ambiguous_or_unsupported_framing_rejected_before_body_read(fields):
+    headers = HTTPMessage()
+    for name, value in fields:
+        headers[name] = value
+    unread = Mock()
+    with pytest.raises(ValueError):
+        _read_http_body(unread, headers, 32)
+    assert not unread.mock_calls
+
+
+def test_identical_combined_lengths_and_chunk_extensions():
+    headers = HTTPMessage()
+    headers["Content-Length"] = "002"
+    headers["content-length"] = "2, 2"
+    assert _read_http_body(BytesIO(b"ok"), headers, 2) == (b"ok", False)
+    assert _read_http_body(BytesIO(), headers, 1) == (b"", True)
+
+    headers = HTTPMessage()
+    headers["transfer-encoding"] = "Chunked"
+    source = BytesIO(b'2; tag="a;b"\r\nok\r\n0\r\nNote: hello\r\n\r\n')
+    assert _read_http_body(source, headers, 2) == (b"ok", False)
+
+
+@pytest.mark.parametrize("size", [b"0x2", b"+2", b"1_0"])
+def test_chunk_size_is_hex_digits_only(size):
+    headers = HTTPMessage()
+    headers["Transfer-Encoding"] = "chunked"
+    with pytest.raises(ValueError, match="invalid chunk header"):
+        _read_http_body(BytesIO(size + b"\r\n"), headers, 32)
+
+
+def test_http_body_read_timeout_closes_before_dispatch(labels):
+    server, service = labels
+    handler_cls = _make_handler(Labels, wire_server=server)
+    handler = handler_cls.__new__(handler_cls)
+    handler.request = Mock()
+    handler.setup()
+    handler.request.settimeout.assert_called_once_with(30.0)
+
+    handler.rfile.read.side_effect = TimeoutError
+    handler.path = "/_caravan/rpc/Labels/join"
+    handler.close_connection = False
+    handler.wfile = BytesIO()
+    handler.send_response = Mock()
+    handler.send_header = Mock()
+    handler.end_headers = Mock()
+    handler.headers = HTTPMessage()
+    handler.headers["X-Caravan-Rpc-Version"] = "2"
+    handler.headers["X-Caravan-Rpc-Interface"] = "Labels"
+    handler.headers["Content-Length"] = "2"
+    handler.headers["Content-Type"] = "application/json"
+    handler.do_POST()
+    handler.send_response.assert_called_once_with(400)
+    assert json.loads(handler.wfile.getvalue())["error"]["code"] == "bad-request"
+    assert handler.close_connection
+    assert service.calls == 0
 
 
 def test_positional_only_methods_over_http(labels):

@@ -411,7 +411,7 @@ class WireServer:
 
         try:
             envelope = parse_json_strict(raw_body)
-        except (UnicodeDecodeError, ValueError, json.JSONDecodeError) as exc:
+        except (ValueError, RecursionError) as exc:
             return _error_response(400, CODE_BAD_REQUEST, f"invalid JSON request body: {exc}")
 
         if type(envelope) is not dict or set(envelope.keys()) != {"args"}:
@@ -426,7 +426,7 @@ class WireServer:
             kwargs = _codec.decode_call(
                 entry.interface_cls, method_name, envelope, apply_defaults=True
             )
-        except BadArgumentError as exc:
+        except (BadArgumentError, RecursionError) as exc:
             return _error_response(400, CODE_BAD_ARGUMENT, str(exc))
 
         # Step 8: Method invocation with W3C trace context bound.
@@ -442,6 +442,10 @@ class WireServer:
             signature = entry.interface_cls.__caravan_methods__[method_name]
             result = _invoke_method(fn, signature, kwargs, traceparent, tracestate)
         except RpcRemoteError as exc:
+            if not isinstance(exc.code, str) or not exc.code or not isinstance(exc.message, str):
+                return _error_response(
+                    500, CODE_INTERNAL, "logical error requires a non-empty string code and a string message"
+                )
             try:
                 return _error_response(
                     200,

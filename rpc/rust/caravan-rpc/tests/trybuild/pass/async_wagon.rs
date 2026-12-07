@@ -38,7 +38,7 @@ impl WireError for AsyncErr {
 
 #[wagon]
 pub trait AsyncService: Send + Sync {
-    async fn run(&self, input: &str, #[default = false] dry_run: bool) -> Result<String, AsyncErr>;
+    async fn run<'a>(&self, input: &'a str, #[default = None] send: Option<&'a str>) -> Result<String, AsyncErr>;
 }
 
 fn main() {}

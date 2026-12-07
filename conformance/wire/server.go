@@ -279,6 +279,10 @@ func (s *Server) serveRPC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if logicalErr != nil {
+		if logicalErr.Code == "" {
+			writeWireError(w, http.StatusInternalServerError, CodeInternal, "logical error code must not be empty")
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":    false,
 			"error": logicalErr,

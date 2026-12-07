@@ -214,6 +214,17 @@ struct ParamSpec {
     default_expr: Option<Expr>,
 }
 
+impl ParamSpec {
+    fn setter_ident(&self) -> Ident {
+        if self.wire_name == "send" {
+            // Wire parameter names must begin with a lowercase letter.
+            format_ident!("_send")
+        } else {
+            self.ident.clone()
+        }
+    }
+}
+
 struct MethodSpec {
     ident: Ident,
     wire_name: String,
@@ -231,6 +242,9 @@ struct MethodSpec {
 ///   adapters plus `WagonMetadata { local_only: false }`.
 /// - `#[wagon(local)]` (and deprecated alias `#[wagon(identity)]`) — emits the
 ///   trait unchanged and registers `WagonMetadata { local_only: true }`.
+///
+/// A call builder's optional setters use the parameter names. For an optional
+/// parameter named `send`, use `._send(value)` and dispatch with `.send()`.
 #[proc_macro_attribute]
 pub fn wagon(attrs: TokenStream, item: TokenStream) -> TokenStream {
     let attrs2: TokenStream2 = attrs.into();
@@ -1239,7 +1253,9 @@ fn emit_call_builder(
     for p in &m.params {
         let p_ident = &p.ident;
         let p_wire = &p.wire_name;
-        let p_ty = &p.orig_ty;
+        // Builders serialize inputs immediately. Only the client is borrowed
+        // by the returned builder, so input lifetimes are local to each call.
+        let p_ty = elide_lifetimes(&p.orig_ty);
         let enc_expr = emit_param_encode_expr(p_ident, &p.wire);
         let insert_stmt = quote! {
             if let ::std::result::Result::Ok(ref mut __map) = __args {
@@ -1261,8 +1277,9 @@ fn emit_call_builder(
         };
 
         if p.default_expr.is_some() {
+            let setter = p.setter_ident();
             opt_setters.push(quote! {
-                #vis fn #p_ident(mut self, #p_ident: #p_ty) -> Self {
+                #vis fn #setter(mut self, #p_ident: #p_ty) -> Self {
                     let mut __args = self.args;
                     #insert_stmt
                     self.args = __args;
@@ -1400,7 +1417,8 @@ fn emit_client_trait_method(m: &MethodSpec, mode: TraitMode) -> syn::Result<Toke
     for p in &m.params {
         let p_ident = &p.ident;
         if p.default_expr.is_some() {
-            opt_chain.push(quote! { .#p_ident(#p_ident) });
+            let setter = p.setter_ident();
+            opt_chain.push(quote! { .#setter(#p_ident) });
         } else {
             req_args.push(quote! { #p_ident });
         }

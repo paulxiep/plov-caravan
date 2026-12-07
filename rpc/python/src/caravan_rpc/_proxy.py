@@ -637,7 +637,7 @@ def _parse_ok_response(
             )
         try:
             return _codec.decode_return(interface_cls, method_name, parsed["result"])
-        except BadArgumentError as exc:
+        except (BadArgumentError, RecursionError) as exc:
             raise RpcTransportError(
                 f"HTTP 200 invalid result payload: {exc}", status=200
             ) from exc

@@ -132,6 +132,31 @@ def _make_event(
     }
 
 
+@pytest.mark.parametrize(("code", "message"), [("", "failure"), (7, "failure"), ("Example", None)])
+def test_lambda_invalid_logical_error_returns_internal(code, message):
+    service = ValidatorImpl()
+    server = WireServer(auth_mode=AUTH_PROVIDER)
+    server.register(ValidateExtraction, impl=service)
+    handler = lh_mod.make_lambda_handler(ValidateExtraction, wire_server=server)
+    event = _make_event(
+        "/_caravan/rpc/ValidateExtraction/fail_custom",
+        headers={
+            "content-type": "application/json",
+            "x-caravan-rpc-version": "2",
+            "x-caravan-rpc-interface": "ValidateExtraction",
+        },
+        body='{"args":{}}',
+    )
+    with patch.object(service, "fail_custom", side_effect=RpcRemoteError(code, message)):
+        response = handler(event, None)
+    assert response["statusCode"] == 500
+    assert response["headers"]["X-Caravan-Rpc-Version"] == "2"
+    payload = json.loads(response["body"])
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "internal"
+    assert isinstance(payload["error"]["message"], str)
+
+
 def test_lambda_handler_health_draining_and_8_step_precedence():
     provide(ValidateExtraction, ValidatorImpl())
     ws = WireServer(auth_mode=AUTH_PROVIDER, max_body_bytes=128)

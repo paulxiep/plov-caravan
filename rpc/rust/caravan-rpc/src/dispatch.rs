@@ -381,18 +381,73 @@ fn resolve_lambda_region(function_url: &str) -> Option<String> {
         })
 }
 
-fn sync_sigv4_runtime() -> Result<&'static tokio::runtime::Runtime, RpcTransportError> {
-    static RT: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
-    let res = RT.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .thread_name("caravan-rpc-sigv4")
-            .build()
-            .map_err(|e| format!("build sync sigv4 runtime: {e}"))
-    });
-    res.as_ref()
-        .map_err(|msg| RpcTransportError::new(0, "", msg.clone()))
+type SigV4Runtime = Result<tokio::runtime::Runtime, String>;
+type RuntimeJob = Box<dyn FnOnce(&SigV4Runtime) + Send>;
+
+fn on_sigv4_runtime(
+    job: impl FnOnce(&SigV4Runtime) + Send + 'static,
+) -> Result<(), RpcTransportError> {
+    static RUNTIME: OnceLock<SigV4Runtime> = OnceLock::new();
+    static PENDING: std::sync::Mutex<Vec<RuntimeJob>> = std::sync::Mutex::new(Vec::new());
+    if let Some(ready) = RUNTIME.get() {
+        job(ready);
+        return Ok(());
+    }
+    // Concurrent cold callers share one initializer and keep their own timers.
+    let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(ready) = RUNTIME.get() {
+        drop(pending);
+        job(ready);
+        return Ok(());
+    }
+    if pending.is_empty() {
+        std::thread::Builder::new()
+            .name("caravan-sigv4-init".into())
+            .spawn(|| {
+                let ready = RUNTIME.get_or_init(|| {
+                    tokio::runtime::Builder::new_multi_thread()
+                        .worker_threads(2)
+                        .enable_all()
+                        .thread_name("caravan-rpc-sigv4")
+                        .build()
+                        .map_err(|e| format!("build SigV4 runtime: {e}"))
+                });
+                let jobs = std::mem::take(&mut *PENDING.lock().unwrap_or_else(|e| e.into_inner()));
+                for job in jobs {
+                    job(ready);
+                }
+            })
+            .map_err(|e| RpcTransportError::new(0, "", format!("start SigV4 runtime: {e}")))?;
+    }
+    pending.push(Box::new(job));
+    Ok(())
+}
+
+// An AWS config or credential provider may do blocking work during a future poll.
+// Keep those polls off the executor driving the caller's timer. Dropping the wait
+// cancels pending provider I/O; this worker only prepares credentials and a client.
+async fn prepare_sigv4<T: Send + 'static>(
+    setup: impl Future<Output = Result<T, RpcTransportError>> + Send + 'static,
+) -> Result<T, RpcTransportError> {
+    let (mut complete, result) = tokio::sync::oneshot::channel();
+    on_sigv4_runtime(move |ready| match ready {
+        Ok(runtime) => {
+            runtime.spawn(async move {
+                tokio::select! {
+                    biased;
+                    _ = complete.closed() => {}
+                    prepared = setup => {
+                        let _ = complete.send(prepared);
+                    }
+                }
+            });
+        }
+        Err(e) => {
+            let _ = complete.send(Err(RpcTransportError::new(0, "", e.clone())));
+        }
+    })?;
+    result.await
+        .map_err(|_| RpcTransportError::new(0, "", "SigV4 preparation stopped"))?
 }
 
 fn sync_sigv4_http_client() -> Result<&'static reqwest::Client, RpcTransportError> {
@@ -417,24 +472,13 @@ fn capture_aws_env_fingerprint() -> Vec<(String, String)> {
     vars
 }
 
-fn aws_config_cache(use_sync_cache: bool) -> &'static CachedAwsConfig {
-    static ASYNC_AWS_CONFIG: OnceLock<CachedAwsConfig> = OnceLock::new();
-    static SYNC_AWS_CONFIG: OnceLock<CachedAwsConfig> = OnceLock::new();
-    if use_sync_cache {
-        SYNC_AWS_CONFIG.get_or_init(|| tokio::sync::Mutex::new(None))
-    } else {
-        ASYNC_AWS_CONFIG.get_or_init(|| tokio::sync::Mutex::new(None))
-    }
-}
-
-async fn resolve_credentials_async(
-    use_sync_cache: bool,
-) -> Result<aws_credential_types::Credentials, RpcTransportError> {
+async fn resolve_credentials_async() -> Result<aws_credential_types::Credentials, RpcTransportError> {
     use aws_credential_types::provider::ProvideCredentials;
 
+    static AWS_CONFIG: CachedAwsConfig = tokio::sync::Mutex::const_new(None);
     let env_key = capture_aws_env_fingerprint();
     let cfg = {
-        let mut guard = aws_config_cache(use_sync_cache).lock().await;
+        let mut guard = AWS_CONFIG.lock().await;
         if let Some((cached_key, cached_cfg)) = guard.as_ref()
             && *cached_key == env_key
         {
@@ -498,7 +542,6 @@ fn sigv4_sign(
 
 #[allow(clippy::too_many_arguments)]
 async fn execute_sigv4_call(
-    client: &'static reqwest::Client,
     use_sync_cache: bool,
     url: String,
     region: String,
@@ -523,7 +566,15 @@ async fn execute_sigv4_call(
 
     let make_timeout_err_inner = make_timeout_err.clone();
     let fut = async move {
-        let creds = match resolve_credentials_async(use_sync_cache).await {
+        let setup = prepare_sigv4(async move {
+            let client = if use_sync_cache {
+                sync_sigv4_http_client()?
+            } else {
+                async_http_client()?
+            };
+            Ok((client, resolve_credentials_async().await?))
+        });
+        let (client, creds) = match setup.await {
             Ok(c) => c,
             Err(e) => {
                 if tokio::time::Instant::now() >= deadline {
@@ -557,6 +608,9 @@ async fn execute_sigv4_call(
         }
         for (name, value) in signed_headers {
             req = req.header(name, value);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(make_timeout_err_inner());
         }
         let resp = req.send().await.map_err(|e| {
             if e.is_timeout() || tokio::time::Instant::now() >= deadline {
@@ -613,33 +667,30 @@ pub fn dispatch_sync_sigv4(
     let iface_hdr = opts.resolved_interface_header(interface).to_owned();
     let trace = current_trace_context();
 
-    let run = move || -> Result<Box<RawValue>, RpcError> {
-        let rt = sync_sigv4_runtime()?;
-        let client = sync_sigv4_http_client()?;
-        rt.block_on(execute_sigv4_call(
-            client, true, url, region, iface_hdr, body, trace, timeout, deadline,
-        ))
-    };
-
-    if tokio::runtime::Handle::try_current().is_ok() {
-        let peer_override = snapshot_thread_override();
-        let trace_clone = current_trace_context();
-        std::thread::scope(|s| {
-            let handle = s.spawn(move || {
-                with_thread_override(peer_override, || with_trace_context(trace_clone, run))
-            });
-            match handle.join() {
-                Ok(res) => res,
-                Err(_) => Err(RpcTransportError::new(
-                    0,
-                    "",
-                    "blocking sigv4 dispatch thread panicked",
+    let (complete, result) = std::sync::mpsc::sync_channel(1);
+    on_sigv4_runtime(move |ready| match ready {
+        Ok(rt) => {
+            rt.spawn(async move {
+                let reply = execute_sigv4_call(
+                    true, url, region, iface_hdr, body, trace, timeout, deadline,
                 )
-                .into()),
-            }
-        })
-    } else {
-        run()
+                .await;
+                let _ = complete.send(reply);
+            });
+        }
+        Err(e) => {
+            let _ = complete.send(Err(RpcTransportError::new(0, "", e.clone()).into()));
+        }
+    })?;
+    match result.recv_timeout(deadline.saturating_duration_since(tokio::time::Instant::now())) {
+        Ok(reply) => reply,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(RpcTransportError::timeout(format!(
+            "request to {function_url} exceeded deadline of {}ms",
+            timeout.as_millis()
+        )).into()),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            Err(RpcTransportError::new(0, "", "SigV4 dispatch worker stopped").into())
+        }
     }
 }
 
@@ -663,10 +714,8 @@ pub async fn dispatch_async_sigv4(
         .ok_or_else(|| RpcTransportError::new(0, "", format!("can't extract region from {url}")))?;
     let iface_hdr = opts.resolved_interface_header(interface).to_owned();
     let trace = current_trace_context();
-    let client = async_http_client()?;
-
     execute_sigv4_call(
-        client, false, url, region, iface_hdr, body, trace, timeout, deadline,
+        false, url, region, iface_hdr, body, trace, timeout, deadline,
     )
     .await
 }
@@ -674,6 +723,45 @@ pub async fn dispatch_async_sigv4(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn blocking_sigv4_setup_keeps_timer_live_and_cancels_pending_lookup() {
+        let (started, entered) = tokio::sync::oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        let (lookup, dropped) = tokio::sync::oneshot::channel::<()>();
+        let mut task = tokio::spawn(prepare_sigv4(async move {
+            let _lookup_lifetime = lookup;
+            started.send(()).unwrap();
+            blocked.recv_timeout(Duration::from_secs(2)).expect("setup release");
+            std::future::pending::<Result<(), RpcTransportError>>().await
+        }));
+        entered.await.unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), &mut task).await.is_err()
+        );
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        release.send(()).unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), dropped).await.unwrap().is_err()
+        );
+    }
+
+    #[test]
+    fn sigv4_setup_supports_callers_with_one_blocking_thread() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let setup = prepare_sigv4(async {
+                Ok(tokio::task::spawn_blocking(|| 42).await.unwrap())
+            });
+            let value = tokio::time::timeout(Duration::from_secs(2), setup).await.unwrap().unwrap();
+            assert_eq!(value, 42);
+        });
+    }
 
     #[test]
     fn url_joining_trims_trailing_slash() {

@@ -230,14 +230,8 @@ pub trait EncodeStructuredWireError {
 
 impl<E: WireError> EncodeStructuredWireError for &WireErrorEncoder<'_, E> {
     fn encode_wire_error(&self) -> RpcRemoteError {
-        let raw_code = self.0.wire_code();
-        let code = if raw_code.is_empty() {
-            short_type_name::<E>()
-        } else {
-            raw_code
-        };
         RpcRemoteError {
-            code,
+            code: self.0.wire_code(),
             message: self.0.wire_message(),
             details: self.0.wire_details(),
         }
@@ -315,5 +309,11 @@ mod tests {
         assert_eq!(encoded.code, "ValidationFailed");
         assert_eq!(encoded.message, "invalid amount");
         assert_eq!(encoded.details, Some(json!({"field": "amount"})));
+    }
+
+    #[test]
+    fn structured_empty_code_reaches_server_validation() {
+        let e = RpcError::Remote(RpcRemoteError::new("", "invalid code"));
+        assert!((&&WireErrorEncoder(&e)).encode_wire_error().code.is_empty());
     }
 }

@@ -79,7 +79,7 @@ http = { version = "1", optional = true }
 # Server-side HTTP (gated by `server` feature). axum 0.8 matches code-rag's
 # pinned axum so the synthetic peer crate can share a workspace tokio.
 axum = { version = "0.8", optional = true }
-tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "signal"], optional = true }
+tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"], optional = true }
 
 # Lambda server adapter (M7). Wraps an axum Router into a Lambda handler so
 # the same router code that serves HTTP peers also serves Lambda peers.
@@ -97,9 +97,6 @@ url = { version = "2", optional = true }
 uuid = { version = "1", features = ["v4"], optional = true }
 # YAML parsing for the optional yaml_fallback dict on auto_register.
 serde_yaml = "0.9"
-http-body = "1"
-tower = { version = "0.5", features = ["util"] }
-trybuild = "1"
 
 [dev-dependencies]
 # Tests use both runtimes — codec / peers / dispatcher unit tests don't need

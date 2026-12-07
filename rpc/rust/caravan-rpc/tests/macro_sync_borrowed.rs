@@ -30,6 +30,7 @@ pub trait BorrowedEmbedder: Send + Sync {
     fn echo_optional_str(&self, tag: Option<&str>) -> Result<Option<String>, BorrowedEmbError>;
     fn echo_optional_bytes(&self, payload: Option<&[u8]>) -> Result<Option<Vec<u8>>, BorrowedEmbError>;
     fn echo_byte_slices(&self, chunks: &[&[u8]]) -> Result<Vec<Vec<u8>>, BorrowedEmbError>;
+    fn label<'a>(&self, text: &'a str, #[default = None] send: Option<&'a str>) -> Result<String, BorrowedEmbError>;
     fn greet(
         &self,
         #[default = "world"] name: &str,
@@ -76,6 +77,10 @@ impl BorrowedEmbedder for ByteEmbedder {
 
     fn echo_byte_slices(&self, chunks: &[&[u8]]) -> Result<Vec<Vec<u8>>, BorrowedEmbError> {
         Ok(chunks.iter().map(|c| c.to_vec()).collect())
+    }
+
+    fn label<'a>(&self, text: &'a str, send: Option<&'a str>) -> Result<String, BorrowedEmbError> {
+        Ok(format!("{text}:{}", send.unwrap_or("default")))
     }
 
     fn greet(&self, name: &str, r#type: &str, tag: &[u8]) -> Result<String, BorrowedEmbError> {
@@ -125,6 +130,15 @@ async fn borrowed_args_and_bytes_roundtrip() {
     // Non-UTF-8 binary payload round-trips cleanly as base64.
     let raw = [0xff, 0x00, 0xfe, 0x80];
     assert_eq!(client.echo_raw_bytes(&raw), Ok(raw.to_vec()));
+
+    let call = {
+        let text = String::from("batch");
+        let address = String::from("inbox");
+        client.label_call(&text)._send(Some(&address))
+    };
+    assert_eq!(call.send(), Ok("batch:inbox".into()));
+    assert_eq!(client.label_call("batch").send(), Ok("batch:default".into()));
+    assert_eq!(client.label("batch", Some("queue")), Ok("batch:queue".into()));
 
     // Borrowed Option<&str>, Option<&[u8]>, and &[&[u8]] round-trip cleanly.
     assert_eq!(client.echo_optional_str(Some("v2")), Ok(Some("v2".into())));

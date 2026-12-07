@@ -588,6 +588,25 @@ func TestRunnerSelfTestAndIndependentDriver(t *testing.T) {
 	}
 }
 
+func TestVectorSuiteRejectsInvalidRawBodyFixtures(t *testing.T) {
+	const suite = `{"format":"build.caravanserai.rpc.vectors","wireVersion":2,"sharedToken":"t","maxBodyBytes":64,"vectors":[{"id":"r","kind":"server-raw","description":"request","http_method":"POST","path":"/_caravan/rpc/Conformance/ping",%s,"expect":{"outcome":"ok","status":200}}]}`
+	for _, fixture := range []string{
+		`"raw_body":"","repeat_body_bytes":0`,
+		`"raw_body":"x","raw_body_base64":""`,
+		`"repeat_body_bytes":1,"raw_body_base64":"eA=="`,
+		`"repeat_body_bytes":-1`,
+		`"pad_body_to_bytes":12`,
+		`"raw_body":"é","pad_body_to_bytes":1`,
+		`"raw_body":"","pad_body_to_bytes":null`,
+		`"raw_body":null`,
+		`"raw_body_base64":"eA"`,
+	} {
+		if _, err := peer.ParseVectorSuite([]byte(fmt.Sprintf(suite, fixture))); err == nil {
+			t.Errorf("accepted invalid body fixture %s", fixture)
+		}
+	}
+}
+
 func TestRunnerRejectsInvalidVectorSuites(t *testing.T) {
 	runnerBin, _ := buildRunnerAndDriver(t)
 	dir := t.TempDir()

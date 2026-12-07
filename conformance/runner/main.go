@@ -298,7 +298,12 @@ func runServerVectors(suite *peer.VectorSuite, baseURL string, hasForwardPeer bo
 		case "server-raw":
 			executed++
 			reqBody := v.RawBody
-			if v.RepeatBodyBytes > 0 {
+			switch {
+			case v.RawBodyBase64 != nil:
+				reqBody = string(v.RawBodyBase64)
+			case v.PadBodyToBytes != nil:
+				reqBody += strings.Repeat(" ", *v.PadBodyToBytes-len(reqBody))
+			case v.RepeatBodyBytes > 0:
 				reqBody = `{"args":{"pad":"` + strings.Repeat("a", v.RepeatBodyBytes) + `"}}`
 			}
 			probeTimeout := wire.DefaultClientTimeout
@@ -322,7 +327,8 @@ func runServerVectors(suite *peer.VectorSuite, baseURL string, hasForwardPeer bo
 				if err != nil {
 					return fmt.Errorf("%s: invalid success envelope (%s): %w", v.ID, body, err)
 				}
-				if len(v.Expect.Result) > 0 && !jsonEqual(v.Expect.Result, resRaw) {
+				method, _ := strings.CutPrefix(v.Path, wire.PathPrefix+peer.InterfaceName+"/")
+				if len(v.Expect.Result) > 0 && !resultEqual(method, v.Expect.Result, resRaw) {
 					return fmt.Errorf("%s: result mismatch\nwant: %s\ngot:  %s", v.ID, string(v.Expect.Result), string(resRaw))
 				}
 			} else {
@@ -683,7 +689,7 @@ func verifyRecordedCallRequest(suite *peer.VectorSuite, v peer.Vector, req peer.
 		if !ok {
 			return fmt.Errorf("%s: missing recorded argument %q", v.ID, k)
 		}
-		if !jsonEqual(wantVal, gotVal) {
+		if !fieldEqual(v.Method, k, wantVal, gotVal) {
 			return fmt.Errorf("%s: recorded argument %q mismatch: want %s, got %s", v.ID, k, string(wantVal), string(gotVal))
 		}
 	}
@@ -711,7 +717,7 @@ func verifyRecordedServerResponse(v peer.Vector, ex peer.RecordedExchange) error
 		if err != nil {
 			return fmt.Errorf("%s: server 200 success envelope: %w (%s)", v.ID, err, string(ex.ResponseBody))
 		}
-		if !jsonEqual(v.Expect.Result, resRaw) {
+		if !resultEqual(v.Method, v.Expect.Result, resRaw) {
 			return fmt.Errorf("%s: server result mismatch\nwant: %s\ngot:  %s", v.ID, string(v.Expect.Result), string(resRaw))
 		}
 		return nil
@@ -933,7 +939,7 @@ func assertOutcome(v peer.Vector, got peer.DriverOutcome) error {
 			v.ID, v.Expect.Outcome, got.Outcome, got.Category, got.Status, got.Code, got.Message)
 	}
 	if v.Expect.Outcome == "ok" {
-		if !jsonEqual(v.Expect.Result, got.Result) {
+		if !resultEqual(v.Method, v.Expect.Result, got.Result) {
 			return fmt.Errorf("%s: result mismatch\nwant: %s\ngot:  %s", v.ID, string(v.Expect.Result), string(got.Result))
 		}
 		return nil
@@ -964,6 +970,56 @@ func assertOutcome(v peer.Vector, got peer.DriverOutcome) error {
 		}
 	}
 	return nil
+}
+
+// The Conformance interface uses the same integer fields in arguments and
+// echoed records. Number fields such as echo_scalars.f accept any finite spelling.
+func fieldEqual(method, field string, want, got json.RawMessage) bool {
+	switch {
+	case method == "echo_scalars" && field == "f":
+		a, errA := wire.ParseFiniteFloat(want)
+		b, errB := wire.ParseFiniteFloat(got)
+		return errA == nil && errB == nil && a == b
+	case method == "echo_scalars" && field == "n",
+		method == "echo_optional" && field == "count",
+		method == "async_echo" && field == "delay_ms":
+		return integerEqual(want, got)
+	case method == "echo_collections" && field == "counts":
+		return objectEqual(want, got, func(_ string, a, b json.RawMessage) bool {
+			return integerEqual(a, b)
+		})
+	}
+	return jsonEqual(want, got)
+}
+
+func integerEqual(a, b json.RawMessage) bool {
+	x, errA := wire.ParseSafeInt(a)
+	y, errB := wire.ParseSafeInt(b)
+	return errA == nil && errB == nil && x == y
+}
+
+func resultEqual(method string, want, got json.RawMessage) bool {
+	switch method {
+	case "echo_scalars", "echo_optional", "echo_collections":
+		return objectEqual(want, got, func(field string, a, b json.RawMessage) bool {
+			return fieldEqual(method, field, a, b)
+		})
+	}
+	return jsonEqual(want, got)
+}
+
+func objectEqual(want, got json.RawMessage, equal func(string, json.RawMessage, json.RawMessage) bool) bool {
+	var expected, actual map[string]json.RawMessage
+	if json.Unmarshal(want, &expected) != nil || expected == nil ||
+		json.Unmarshal(got, &actual) != nil || actual == nil || len(expected) != len(actual) {
+		return false
+	}
+	for field, raw := range expected {
+		if value, ok := actual[field]; !ok || !equal(field, raw, value) {
+			return false
+		}
+	}
+	return true
 }
 
 func jsonEqual(a, b json.RawMessage) bool {

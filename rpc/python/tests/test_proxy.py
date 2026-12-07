@@ -342,6 +342,18 @@ def test_finite_error_details_keep_integer_precision_and_float_type():
     assert type(approx) is float and approx == 1e18
 
 
+def test_typed_result_decoder_recursion_is_a_transport_error():
+    opener = _fake_open({"ok": True, "result": {"vendor": "v", "total": 1.0}})
+    with (
+        patch("caravan_rpc._proxy._open_request", side_effect=opener),
+        patch.object(_codec, "decode_return", side_effect=RecursionError("decoder limit")),
+        pytest.raises(RpcTransportError) as exc_info,
+    ):
+        client(LLMExtraction, url="http://fixture").extract()
+    assert exc_info.value.status == 200
+    assert isinstance(exc_info.value.__cause__, RecursionError)
+
+
 def test_http_mode_url_error_and_timeout_raise_transport_error():
     os.environ["CARAVAN_RPC_PEERS"] = json.dumps(
         {"LLMExtraction": {"mode": "http", "url": "http://x:1"}}
