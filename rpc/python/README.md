@@ -2,7 +2,7 @@
 
 Runtime SDK for the [Caravan](https://github.com/paulxiep/caravan) application-definition compiler.
 
-**Status: 0.1.1 (Wire 2).** Requires Python `>=3.12` and `pydantic>=2.11,<3`. Functional runtime with `@wagon`, `provide`, `client`, `CARAVAN_RPC_PEERS` env-var dispatch (inproc / HTTP / Lambda Function URL via SigV4), peer-mode self-call guard, strict Wire 2 codec, and Caravan-shipped resource adapters (BlobStore, MessageQueue) for S3 / Redis / RabbitMQ / SQS.
+**Status: 0.1.1 (Wire 2).** Requires Python `>=3.12` and `pydantic>=2.11,<3`. Functional runtime with `@wagon`, `provide`, `client`, settings-driven dispatch (inproc / HTTP / Lambda Function URL via SigV4), the [start-up contract](../../wire/startup-v2.md) (`run`, `serve`, `mount`, fail-closed tokens, refusals before any socket), strict Wire 2 codec, and Caravan-shipped resource adapters (BlobStore, MessageQueue) for S3 / Redis / RabbitMQ / SQS.
 
 ## What is Caravan?
 
@@ -83,27 +83,91 @@ Application validation order:
 1. Validate incoming Wire 2 type and bounds and decode into the declared Python representation (e.g., `bytes` validators receive decoded `bytes`, not base64 text; a `BeforeValidator(int)` cannot coerce JSON `"7"` into `7`).
 2. Run Pydantic constraints and application validators (`BeforeValidator`, `WrapValidator`, `AfterValidator`, `@field_validator`, `@model_validator`). Exploring a union branch never reruns validators on already-accepted sibling fields.
 
-## Dispatch modes
+## Start-up: settings, roles and serving
 
-`CARAVAN_RPC_PEERS` is a per-deploy-unit JSON map the compiler emits:
+How a process reads its settings, what it serves, where it listens and when it refuses to start is the [start-up contract](../../wire/startup-v2.md), shared by every Caravan SDK and checked by the shared vectors in [`conformance/vectors/startup.json`](../../conformance/vectors/startup.json). The settings are read once, at the first `client()`, `run`, `serve`, mount or `make_lambda_handler(I)`; a later change to the environment is not seen.
+
+### Calling: `client(I)`
+
+A plain `client(I)` finds its callee in this order:
+
+1. this process serves `I` → the local implementation (a process never calls itself over the wire);
+2. `CARAVAN_RPC_PEER_<I>` → HTTP at that base address (`<I>` in upper snake case: `LLMExtraction` → `LLM_EXTRACTION`);
+3. the `CARAVAN_RPC_PEERS` entry for `I`;
+4. otherwise → the local implementation.
+
+`CARAVAN_RPC_PEERS` is a JSON map the compiler emits per deploy unit:
 
 ```json
 {
-  "LLMExtraction":     {"mode": "http",   "url": "http://llm-extractor:8080"},
-  "OCRText":           {"mode": "inproc"},
-  "ValidateExtraction": {"mode": "lambda", "function_url": "https://...lambda-url.ap-southeast-1.on.aws/"}
+  "LLMExtraction":      {"mode": "http", "url": "http://llm-extractor:8080", "timeout_ms": 60000},
+  "OCRText":            {"mode": "inproc"},
+  "Billing":            {"mode": "http", "urlSetting": "BILLING_URL", "tokenSetting": "BILLING_TOKEN"},
+  "ValidateExtraction": {"mode": "function", "url": "https://...lambda-url.ap-southeast-1.on.aws/"}
 }
 ```
 
-- `inproc` → `client(I).method` returns the registered impl's bound method directly (zero overhead, no-config-inert).
-- `http`  → returns a callable that POSTs to `/_caravan/rpc/<iface>/<method>` with a Bearer token.
-- `lambda` → SigV4-signed POST to the Lambda Function URL (requires `[lambda]` extra).
+- `inproc` → a call to `client(I).method` goes straight to the registered impl in process.
+- `http` → a callable that POSTs to `/_caravan/rpc/<iface>/<method>`. The bearer token is the first of: `client(I, token=...)`, `CARAVAN_RPC_TOKEN_<I>`, the entry's `tokenSetting`, `CARAVAN_RPC_SHARED_SECRET`.
+- `function` (`lambda` and `function_url` are read as aliases) → a SigV4-signed POST to the Lambda Function URL (requires the `[lambda]` extra).
 
-Peer-mode self-call guard: when `CARAVAN_RPC_ROLE=peer-<Interface>` matches the served interface, `client(I)` falls through to the local impl instead of an HTTP dispatcher pointing back at this same container. Peer containers share the consumer's `CARAVAN_RPC_PEERS`, so without the guard requests would loop.
+`client(I).method` picks its target each time it is called, so a method saved before this process starts or stops serving `I` follows the change. An invalid table, or a `urlSetting`/`tokenSetting` naming an unset setting, is a refusal at `client()` (`caravan_rpc.StartupRefusal`), not a failure at the first call. `client(I, url=..., token=..., timeout=...)` still works and wins over the settings for that client only.
 
-## Peer-mode entry: `python -m caravan_rpc.serve`
+A wagon that must never be split is declared `@wagon(local=True)`: settings that would make it remote, or a role that would serve it, are refused.
 
-Caravan emits compose peer services that invoke this module:
+### Serving: `run`, `serve` and `mount`
+
+```python
+from caravan_rpc import provide, run
+
+provide(LLMExtraction, GeminiExtractor())
+
+def main():
+    ...  # the application
+
+run(main)
+```
+
+`run(main)` does what `CARAVAN_RPC_ROLE` says:
+
+| `CARAVAN_RPC_ROLE` | `run(main)` |
+|---|---|
+| unset | runs `main` and returns or raises what it does |
+| `serve:A[,B]` | serves `A` (and `B`) on `PORT`, else `CARAVAN_RPC_BIND_ADDR`, else `0.0.0.0:8080`; never runs `main` |
+| `main+serve:A[,B]` | serves on `CARAVAN_RPC_BIND_ADDR` beside `main`; exits `0` when `main` returns, `1` when it raises |
+| `peer-A` | an alias of `serve:A`, kept for hosts that already emit it |
+
+`serve(A, port=None)` serves in code without a role. Both drain on `SIGTERM`/`SIGINT`: health and new calls answer `503`, calls in flight complete, then the process exits `0`.
+
+Serving is **fail-closed**: each served interface needs `CARAVAN_RPC_TOKEN_<I>` or `CARAVAN_RPC_SHARED_SECRET`, unless `CARAVAN_RPC_AUTH=none` is set explicitly. A misconfigured process opens no socket; it prints one line and exits `2`:
+
+```
+caravan-rpc: refused: token-missing: LLMExtraction
+```
+
+A credential follows Caravan's grammar: the selected, non-empty one must consist only of the bytes `0x21` through `0x7E` (visible ASCII; wider than RFC 6750's `b64token`, so `!` and `#` are kept). That covers a server token, the token a client would send (`CARAVAN_RPC_TOKEN_<I>`, a `tokenSetting` target, `CARAVAN_RPC_SHARED_SECRET`) and an explicit `client(I, token=...)`. One outside it, or not valid UTF-8 in the environment, is refused with `token-invalid`, naming only the setting, or `token` for the argument: a server before it binds, a client when it is built. A credential that is not selected is not checked, an empty setting is unset, and `token=""` still sends no `Authorization` header.
+
+**Migration: an intentional compatibility break.** Some credentials this SDK used to accept now refuse at start-up: a Latin-1 token such as one containing `é`, which the SDK sent and accepted as the one byte `0xE9`, and a token containing a space, such as `a, Bearer b` (which two joined `Authorization` fields could also spell). Replace such a credential with a visible-ASCII one, for example its base64 or hex form, on the callers and the server together. See `wire/startup-v2.md` §7.4.
+
+An ASGI application that owns its own port mounts the wire routes instead:
+
+```python
+from caravan_rpc.asgi import mount
+
+app = mount(app, LLMExtraction)   # /_caravan/* goes to the wire; everything else to the app
+app.handle.set_draining()         # the application owns shutdown; only it clears this request
+```
+
+The middleware is framework-free ASGI 3. An `async def` wagon method is awaited on the application's own event loop.
+
+While the mount serves an interface, this process's clients call it locally:
+
+- the mount itself owns it from `mount()` until the first lifespan startup completes, the application sends `lifespan.startup.failed`, or the middleware is garbage-collected, so keep a reference for as long as it serves (a server with lifespan disabled serves for that long);
+- then each lifespan (one per event loop) owns it from its completed startup until its shutdown completes, so stopping one loop leaves the others serving; after the last stops, clients go to the configured peer.
+
+The routes answer `503` while the host's drain request (`handle.set_draining()`) or the lifespan drain (no started lifespan still running) is on. A lifespan startup clears only the lifespan drain; the host's request stays until the host clears it.
+
+### The serve command: `python -m caravan_rpc.serve`
 
 ```
 python -m caravan_rpc.serve --interface LLMExtraction \
@@ -111,7 +175,17 @@ python -m caravan_rpc.serve --interface LLMExtraction \
     --port 8080
 ```
 
-The CLI imports the impl, calls `provide()`, then serves `@wagon` methods on `/_caravan/rpc/<iface>/<method>`. Same wire contract the `client(I)` HTTP dispatcher targets.
+The command is an adapter over the same serving path: it imports the impl, calls `provide()`, then serves as `serve(I, port=8080)` would. An explicit `--port` wins over `PORT`; tokens, auth mode and body limit come from the start-up contract.
+
+### Function URLs: `caravan_rpc.lambda_handler`
+
+The Lambda entry point serves one interface (`CARAVAN_RPC_LAMBDA_INTERFACE`, `CARAVAN_RPC_LAMBDA_IMPL`). Its default auth mode, `provider`, admits a request only when the Function URL event carries the platform's IAM caller identity (auth type `AWS_IAM`); any other request gets the same `401` as a missing bearer token. `CARAVAN_RPC_AUTH=bearer` and `none` keep their meaning.
+
+Importing `caravan_rpc.lambda_handler` reads nothing unless `CARAVAN_RPC_LAMBDA_INTERFACE` and `CARAVAN_RPC_LAMBDA_IMPL` are both set. When they are, the import is the function's cold start: it reads the settings, runs the serving checks, and a refusal (or a malformed bootstrap setting) fails the import. A process that only imports `make_lambda_handler` keeps its settings unread until its own first `client()`, `run`, `serve`, mount or `make_lambda_handler(I)` call; `make_lambda_handler(I)` reads them (if nothing has yet) and runs the serving checks, so the environment can change only before then.
+
+A handler from `make_lambda_handler(I)` serves and owns `I` only, while it is alive: this process's `client(I)` calls run in process until the last such handler is garbage-collected, and then follow the settings again. The handler and a local `client(I)` call the same implementation, the one provided when the call is made.
+
+**Migration:** `make_lambda_handler` no longer accepts `wire_server=`. Register the implementation with `provide(I, impl)`, configure authentication through the start-up settings (`CARAVAN_RPC_AUTH` and the tokens), then call `make_lambda_handler(I)`. `max_body_bytes=` is unchanged.
 
 ## Resource adapters
 

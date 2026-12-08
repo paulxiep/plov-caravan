@@ -1,0 +1,52 @@
+error[E0425]: cannot find function `serve_forever` in module `caravan_rpc::server`
+  --> tests/trybuild/fail/no_unchecked_server.rs:23:34
+   |
+23 |     let _ = caravan_rpc::server::serve_forever("127.0.0.1:8080".parse().unwrap(), app).await;
+   |                                  ^^^^^^^^^^^^^ not found in `caravan_rpc::server`
+
+error[E0603]: tuple struct constructor `Sealed` is private
+  --> tests/trybuild/fail/no_unchecked_server.rs:17:70
+   |
+17 |         let _ = (factory.build_router)(caravan_rpc::__macro_support::Sealed(()));
+   |                                                                      ^^^^^^ private tuple struct constructor
+   |
+  ::: src/lib.rs
+   |
+   |     pub struct Sealed(pub(crate) ());
+   |                       ------------- a constructor is private if any of the fields is private
+   |
+note: the tuple struct constructor `Sealed` is defined here
+  --> src/lib.rs
+   |
+   |     pub struct Sealed(pub(crate) ());
+   |     ^^^^^^^^^^^^^^^^^
+
+error[E0599]: no method named `into_axum_router` found for struct `RpcRouter` in the current scope
+  --> tests/trybuild/fail/no_unchecked_server.rs:22:22
+   |
+22 |     let app = router.into_axum_router(None);
+   |                      ^^^^^^^^^^^^^^^^ method not found in `RpcRouter`
+
+error[E0609]: no field `build_rpc_router_from_registry` on type `&caravan_rpc::HttpServerFactory`
+  --> tests/trybuild/fail/no_unchecked_server.rs:14:26
+   |
+14 |         let _ = (factory.build_rpc_router_from_registry)();
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `interface_name`, `build_router`
+
+error[E0609]: no field `build_router_from_registry` on type `&caravan_rpc::HttpServerFactory`
+  --> tests/trybuild/fail/no_unchecked_server.rs:15:26
+   |
+15 |         let _ = (factory.build_router_from_registry)();
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `interface_name`, `build_router`
+
+error[E0609]: no field `build_live_rpc_router` on type `&caravan_rpc::HttpServerFactory`
+  --> tests/trybuild/fail/no_unchecked_server.rs:16:26
+   |
+16 |         let _ = (factory.build_live_rpc_router)();
+   |                          ^^^^^^^^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `interface_name`, `build_router`

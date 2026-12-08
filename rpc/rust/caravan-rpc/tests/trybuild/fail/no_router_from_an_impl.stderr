@@ -1,0 +1,34 @@
+error[E0433]: cannot find `ProviderSource` in `server`
+  --> tests/trybuild/fail/no_router_from_an_impl.rs:24:34
+   |
+24 |     let _ = caravan_rpc::server::ProviderSource::Fixed(Arc::new(Fixed) as Arc<dyn Ledger>);
+   |                                  ^^^^^^^^^^^^^^ could not find `ProviderSource` in `server`
+
+error[E0603]: tuple struct constructor `Sealed` is private
+  --> tests/trybuild/fail/no_router_from_an_impl.rs:23:79
+   |
+23 |     let _ = caravan_rpc::server::RpcRouter::new(caravan_rpc::__macro_support::Sealed(()), "Ledger");
+   |                                                                               ^^^^^^ private tuple struct constructor
+   |
+  ::: src/lib.rs
+   |
+   |     pub struct Sealed(pub(crate) ());
+   |                       ------------- a constructor is private if any of the fields is private
+   |
+note: the tuple struct constructor `Sealed` is defined here
+  --> src/lib.rs
+   |
+   |     pub struct Sealed(pub(crate) ());
+   |     ^^^^^^^^^^^^^^^^^
+
+error[E0425]: cannot find function `build_ledger_rpc_router` in this scope
+  --> tests/trybuild/fail/no_router_from_an_impl.rs:21:13
+   |
+21 |     let _ = build_ledger_rpc_router(Arc::new(Fixed));
+   |             ^^^^^^^^^^^^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `build_ledger_router` in this scope
+  --> tests/trybuild/fail/no_router_from_an_impl.rs:22:13
+   |
+22 |     let _ = build_ledger_router(Arc::new(Fixed));
+   |             ^^^^^^^^^^^^^^^^^^^ not found in this scope

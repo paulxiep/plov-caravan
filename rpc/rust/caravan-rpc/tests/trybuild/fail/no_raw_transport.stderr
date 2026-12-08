@@ -1,0 +1,28 @@
+error[E0616]: field `remote` of struct `LedgerHttpClient` is private
+  --> tests/trybuild/fail/no_raw_transport.rs:21:21
+   |
+21 |     let _ = &client.remote;
+   |                     ^^^^^^ private field
+
+error[E0616]: field `remote` of struct `LedgerHttpClient` is private
+  --> tests/trybuild/fail/no_raw_transport.rs:22:20
+   |
+22 |     let _ = client.remote.dispatch_sync("Vault", "open", &args);
+   |                    ^^^^^^ private field
+
+error[E0061]: this method takes 2 arguments but 3 arguments were supplied
+  --> tests/trybuild/fail/no_raw_transport.rs:28:20
+   |
+28 |     let _ = remote.dispatch_sync("Vault", "open", &args);
+   |                    ^^^^^^^^^^^^^          ------ unexpected argument #2 of type `&'static str`
+   |
+note: method defined here
+  --> src/startup.rs
+   |
+   |     pub fn dispatch_sync(
+   |            ^^^^^^^^^^^^^
+help: remove the extra argument
+   |
+28 -     let _ = remote.dispatch_sync("Vault", "open", &args);
+28 +     let _ = remote.dispatch_sync("Vault", &args);
+   |

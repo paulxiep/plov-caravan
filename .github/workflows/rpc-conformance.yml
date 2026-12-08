@@ -29,3 +29,7 @@ jobs:
       - name: Clean up Compose verification resources
         if: always()
         run: docker compose -f compose.dev.yaml down -v --rmi local
+
+      - name: Assert nothing from the project remains
+        if: always()
+        run: sh conformance/assert-teardown.sh caravan-dev

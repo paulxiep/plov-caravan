@@ -1,10 +1,30 @@
 FROM golang:1.26.3-bookworm AS go-base
 FROM rust:1.97.1-bookworm AS rust-base
 
+# Node 26.14.0, multi-arch index digest. Node and pnpm are copied into the final
+# image like Go and Rust; the node image bundles npm but not corepack.
+FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS node-base
+# pnpm 10.34.9 is pure JavaScript (the newer majors download a native binary at
+# first run). The tarball `npm pack` fetches must have the pinned SHA-512 below,
+# then it is installed with lifecycle scripts off.
+ARG PNPM_VERSION=10.34.9
+ARG PNPM_INTEGRITY=sha512-9JtajqD97bRLs8DB1ldQkqU8KVDZW3rRXfEfF5dId6LeOgHAfpNOmyjOcW5RwJqUlixzBtCb4uHksYqMh2L9Mg==
+RUN set -eu; cd /tmp; \
+    npm pack "pnpm@${PNPM_VERSION}" --json > pnpm-pack.json; \
+    grep -qF "\"integrity\": \"${PNPM_INTEGRITY}\"" pnpm-pack.json; \
+    npm install --global --ignore-scripts --no-audit --no-fund "pnpm-${PNPM_VERSION}.tgz"; \
+    rm -f pnpm-pack.json "pnpm-${PNPM_VERSION}.tgz"; \
+    test "$(pnpm --version)" = "$PNPM_VERSION"
+
 FROM python:3.12-bookworm
 COPY --from=go-base /usr/local/go /usr/local/go
 COPY --from=rust-base /usr/local/rustup /usr/local/rustup
 COPY --from=rust-base /usr/local/cargo /usr/local/cargo
+COPY --from=node-base /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-base /usr/local/lib/node_modules/pnpm /usr/local/lib/node_modules/pnpm
+RUN ln -s ../lib/node_modules/pnpm/bin/pnpm.cjs /usr/local/bin/pnpm \
+    && node --version \
+    && pnpm --version
 
 ENV RUSTUP_HOME="/usr/local/rustup" \
     CARGO_HOME="/usr/local/cargo" \
@@ -16,6 +36,7 @@ RUN python -m venv /opt/venv \
         "pytest>=8,<9" \
         "ruff>=0.11,<1" \
         "hatchling>=1.27,<2" \
-        "botocore>=1.34,<2"
+        "botocore>=1.34,<2" \
+        "uvicorn==0.34.0"
 
 WORKDIR /workspace

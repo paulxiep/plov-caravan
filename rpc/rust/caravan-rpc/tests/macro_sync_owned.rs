@@ -1,13 +1,15 @@
 //! Verify owned sync `#[wagon]` traits on Wire 2, including safe integer bounds,
 //! closed structs with `#[serde(skip)]` and `#[serde(rename = ...)]`, optional
-//! `#[default = ...]` parameters, and acronym-aware router builder naming.
+//! `#[default = ...]` parameters, and acronym-aware generated names.
 
 #![cfg(all(feature = "client", feature = "server"))]
+
+#[macro_use]
+mod support;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -16,7 +18,10 @@ use thiserror::Error;
 use caravan_rpc::codec::{
     HEADER_INTERFACE, HEADER_WIRE_VERSION, MAX_SAFE_INT, MIN_SAFE_INT, PATH_PREFIX, WIRE_VERSION,
 };
-use caravan_rpc::{Bytes, RpcContractError, RpcError, RpcRemoteError, wagon};
+use caravan_rpc::mount::Mount;
+use caravan_rpc::{
+    Bytes, ClientOptions, RpcContractError, RpcError, RpcRemoteError, client_with, provide, wagon,
+};
 
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum DemoError {
@@ -102,7 +107,7 @@ impl DemoEmbedder for DemoImpl {
     }
 }
 
-/// Acronym-aware naming check: `LLMExtraction` -> `build_llm_extraction_router`.
+/// Acronym-aware naming check: `LLMExtraction` -> `LLMExtractionHttpClient`.
 #[wagon]
 pub trait LLMExtraction: Send + Sync {
     fn extract(&self, text: String) -> Result<String, RpcError>;
@@ -116,27 +121,24 @@ impl LLMExtraction for StubLLM {
 }
 
 async fn spawn_server(impl_arc: Arc<dyn DemoEmbedder>) -> u16 {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind");
-    let port = listener.local_addr().expect("addr").port();
-    let router = build_demo_embedder_router(impl_arc);
-    tokio::spawn(async move {
-        axum::serve(listener, router).await.expect("serve");
-    });
-    tokio::time::sleep(Duration::from_millis(30)).await;
-    port
+    provide::<dyn DemoEmbedder>(impl_arc);
+    let mounted = Mount::new().interface::<dyn DemoEmbedder>().build().unwrap();
+    support::serve_routes(mounted.routes()).await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn owned_roundtrip_defaults_bounds_and_closed_structs() {
+#[test]
+fn owned_roundtrip_defaults_bounds_and_closed_structs() {
+    in_child!("owned_roundtrip_defaults_bounds_and_closed_structs", &[("CARAVAN_RPC_AUTH", "none")], owned_roundtrip_defaults_bounds_and_closed_structs_body())
+}
+
+async fn owned_roundtrip_defaults_bounds_and_closed_structs_body() {
     let mode_invoked = Arc::new(AtomicBool::new(false));
     let server_impl: Arc<dyn DemoEmbedder> = Arc::new(DemoImpl {
         mode_invoked: mode_invoked.clone(),
     });
     let port = spawn_server(server_impl).await;
     let base_url = format!("http://127.0.0.1:{port}");
-    let client = DemoEmbedderHttpClient::new(&base_url);
+    let client = client_with::<DemoEmbedderHttpClient>(ClientOptions::new().url(&base_url)).unwrap();
 
     assert_eq!(client.embed("hi".into()), Ok(vec![104.0, 105.0, 0.0, 0.0]));
     assert_eq!(client.dimension(), Ok(4));
@@ -247,14 +249,13 @@ async fn owned_roundtrip_defaults_bounds_and_closed_structs() {
     );
     assert!(mode_invoked.load(Ordering::SeqCst));
 
-    // Acronym-aware router builder name compiles and serves.
-    let llm_router = build_llm_extraction_router(Arc::new(StubLLM));
-    let llm_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let llm_port = llm_listener.local_addr().unwrap().port();
-    tokio::spawn(async move {
-        axum::serve(llm_listener, llm_router).await.unwrap();
-    });
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    let llm_client = LLMExtractionHttpClient::new(format!("http://127.0.0.1:{llm_port}"));
+    // Acronym-aware names compile and serve.
+    provide::<dyn LLMExtraction>(Arc::new(StubLLM));
+    let llm = Mount::new().interface::<dyn LLMExtraction>().build().unwrap();
+    let llm_port = support::serve_routes(llm.routes()).await;
+    let llm_client = client_with::<LLMExtractionHttpClient>(
+        ClientOptions::new().url(format!("http://127.0.0.1:{llm_port}")),
+    )
+    .unwrap();
     assert_eq!(llm_client.extract("ok".into()).unwrap(), "ok");
 }

@@ -12,7 +12,7 @@ use caravan_conformance_rust::{
     BinaryRecord, Conformance, ConformanceHttpClient, Mode,
 };
 use caravan_rpc::codec::{ByteSliceRef, from_wire_str, to_wire_value};
-use caravan_rpc::{RpcError, TraceContext, with_trace_context_async};
+use caravan_rpc::{ClientOptions, RpcError, TraceContext, client_with, with_trace_context_async};
 
 #[derive(Debug, Deserialize)]
 struct VectorSuite {
@@ -348,9 +348,19 @@ async fn main() {
         } else {
             Duration::from_secs(30)
         };
-        let client = ConformanceHttpClient::new(cli.target_url.clone())
-            .with_token(token)
-            .with_timeout(timeout);
+        // An explicitly addressed wire client, after the caller checks; its
+        // call builders leave an omitted optional argument off the wire.
+        let options = ClientOptions::new()
+            .url(cli.target_url.clone())
+            .token(token)
+            .timeout(timeout);
+        let client = match client_with::<ConformanceHttpClient>(options) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("client for {}: {e}", v.id);
+                std::process::exit(1);
+            }
+        };
 
         let tc = match &v.trace {
             Some(t) => TraceContext::new(t.traceparent.clone(), t.tracestate.clone()),

@@ -4,3 +4,4 @@
 # and break TestSpecJSON / TestEmitComposeOverride.
 *.spec.json   text eol=lf
 *.golden.yaml text eol=lf
+*.sh          text eol=lf

@@ -1,10 +1,10 @@
-//! Verify `run_or_serve` routes between user code and peer-serve mode based on
-//! `CARAVAN_RPC_ROLE`, and verify `HttpServerFactory` inventory wiring.
+//! Verify `run_or_serve` runs user code with no role, and that every `#[wagon]`
+//! trait registers its routes for the one serving path. (A serving role is
+//! covered in `startup_contract.rs`, `run_or_serve_serves_the_peer_alias`.)
 
 #![cfg(all(feature = "client", feature = "server"))]
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use thiserror::Error;
 
@@ -60,24 +60,4 @@ async fn server_factory_inventory_has_entry_for_wagon_trait() {
         .into_iter()
         .any(|f| f.interface_name == "RoSEmbedder");
     assert!(found, "no HttpServerFactory found for RoSEmbedder");
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn server_factory_build_router_resolves_registered_impl() {
-    caravan_rpc::provide::<dyn RoSEmbedder>(Arc::new(StubEmbedder));
-
-    let factory = caravan_rpc::__macro_support::inventory::iter::<caravan_rpc::HttpServerFactory>
-        .into_iter()
-        .find(|f| f.interface_name == "RoSEmbedder")
-        .expect("RoSEmbedder factory present");
-
-    let _router =
-        (factory.build_router_from_registry)().expect("router built from registered impl");
-
-    let unknown = caravan_rpc::__macro_support::inventory::iter::<caravan_rpc::HttpServerFactory>
-        .into_iter()
-        .any(|f| f.interface_name == "ThisTraitDoesNotExist");
-    assert!(!unknown);
-
-    tokio::time::sleep(Duration::from_millis(1)).await;
 }

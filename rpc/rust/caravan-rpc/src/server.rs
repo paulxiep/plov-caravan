@@ -15,21 +15,33 @@
 //! 8. Panic-safe method invocation with W3C trace context -> `200` (`ok: true` /
 //!    `ok: false`) or `500 internal`.
 
+//!
+//! A request that carries `Authorization` more than once fails Step 2 with the
+//! same `401` as a missing token, and repeated `Content-Length` values must
+//! agree (`400 bad-request`). A response that leaves the request body unread
+//! (`413`, or an error before Step 6) is sent at once; the rest of the body is
+//! then read and discarded in the background for at most
+//! [`DISCARD_MAX_BYTES`] and [`DISCARD_MAX_TIME`], so the client can finish
+//! its upload and read the response, and a stalled upload cannot hold the
+//! connection, or a shutdown, open (RFC 9112 §9.6).
+
 #![cfg(feature = "server")]
 
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use axum::Router;
-use axum::body::HttpBody as _;
+use axum::body::{Body, HttpBody as _};
 use axum::extract::{Request as AxumRequest, State};
-use axum::http::{HeaderValue, Method, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response as AxumResponse};
+use axum::routing::any;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
@@ -41,54 +53,24 @@ use crate::codec::{
     PATH_PREFIX, WIRE_VERSION, decode_request_envelope, is_json_content_type,
 };
 use crate::errors::RpcRemoteError;
+use crate::startup::ServingOwner;
 use crate::trace::TraceContext;
 
-/// Default maximum request body size (`4 MiB`).
-pub const DEFAULT_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+/// The most bytes of an unread request body discarded after the response.
+pub const DISCARD_MAX_BYTES: u64 = 16 * 1024 * 1024;
 
-/// Authentication mode for Step 2 of the Wire 2 check order.
+/// The longest an unread request body is discarded after the response.
+pub const DISCARD_MAX_TIME: Duration = Duration::from_secs(2);
+
+/// Authentication mode for Step 2 of the Wire 2 check order, as the serving
+/// checks resolved it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AuthMode {
+pub(crate) enum AuthMode {
     Bearer,
     None,
+    /// The platform's caller identity must be on the request: a Lambda
+    /// Function URL event's `requestContext.authorizer.iam`.
     Provider,
-}
-
-impl AuthMode {
-    /// Parse `CARAVAN_RPC_AUTH` if set (`"bearer"`, `"none"`, `"provider"`).
-    pub fn from_env() -> Result<Option<Self>, String> {
-        let Ok(raw) = std::env::var("CARAVAN_RPC_AUTH") else {
-            return Ok(None);
-        };
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Ok(None);
-        }
-        match trimmed.to_ascii_lowercase().as_str() {
-            "bearer" => Ok(Some(AuthMode::Bearer)),
-            "none" => Ok(Some(AuthMode::None)),
-            "provider" => Ok(Some(AuthMode::Provider)),
-            other => Err(format!("invalid CARAVAN_RPC_AUTH mode {other:?}")),
-        }
-    }
-}
-
-/// Parse `CARAVAN_RPC_MAX_BODY_BYTES` from env if set, else return `default`.
-pub fn parse_max_body_bytes_from_env(default: usize) -> Result<usize, String> {
-    let Ok(raw) = std::env::var("CARAVAN_RPC_MAX_BODY_BYTES") else {
-        return Ok(default);
-    };
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(default);
-    }
-    let val: usize = trimmed
-        .parse()
-        .map_err(|_| format!("CARAVAN_RPC_MAX_BODY_BYTES must be a positive integer; got {raw:?}"))?;
-    if val == 0 {
-        return Err("CARAVAN_RPC_MAX_BODY_BYTES must be positive".to_string());
-    }
-    Ok(val)
 }
 
 /// Raw named arguments extracted at Step 6 and passed to a [`MethodHandler`].
@@ -112,6 +94,9 @@ pub type MethodHandler = Arc<
 >;
 
 /// Clonable readiness/drain control handle for a running Wire 2 server.
+///
+/// It does not keep the server's routes, or their ownership of what they
+/// serve, alive.
 #[derive(Clone, Debug)]
 pub struct ServerHandle {
     lifecycle: Arc<ServerLifecycle>,
@@ -121,6 +106,23 @@ pub struct ServerHandle {
 struct ServerLifecycle {
     ready: AtomicBool,
     draining: AtomicBool,
+    inflight: AtomicUsize,
+    idle: tokio::sync::Notify,
+}
+
+impl ServerLifecycle {
+    fn new(ready: bool) -> Self {
+        Self {
+            ready: AtomicBool::new(ready),
+            draining: AtomicBool::new(false),
+            inflight: AtomicUsize::new(0),
+            idle: tokio::sync::Notify::new(),
+        }
+    }
+
+    fn is_ready(&self) -> bool {
+        self.ready.load(Ordering::SeqCst) && !self.draining.load(Ordering::SeqCst)
+    }
 }
 
 impl ServerHandle {
@@ -129,16 +131,40 @@ impl ServerHandle {
     }
 
     pub fn is_ready(&self) -> bool {
-        self.lifecycle.ready.load(Ordering::SeqCst)
-            && !self.lifecycle.draining.load(Ordering::SeqCst)
+        self.lifecycle.is_ready()
     }
 
+    /// Set or clear the drain: health and new authenticated calls answer `503`
+    /// while it is set.
     pub fn set_draining(&self, draining: bool) {
         self.lifecycle.draining.store(draining, Ordering::SeqCst);
     }
 
     pub fn is_draining(&self) -> bool {
         self.lifecycle.draining.load(Ordering::SeqCst)
+    }
+
+    /// Requests being handled now.
+    pub fn inflight(&self) -> usize {
+        self.lifecycle.inflight.load(Ordering::SeqCst)
+    }
+}
+
+/// Counts one request in flight until it is dropped.
+struct Inflight(Arc<ServerLifecycle>);
+
+impl Inflight {
+    fn enter(lifecycle: &Arc<ServerLifecycle>) -> Self {
+        lifecycle.inflight.fetch_add(1, Ordering::SeqCst);
+        Self(Arc::clone(lifecycle))
+    }
+}
+
+impl Drop for Inflight {
+    fn drop(&mut self) {
+        if self.0.inflight.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.0.idle.notify_waiters();
+        }
     }
 }
 
@@ -149,19 +175,34 @@ struct InterfaceEntry {
     methods: HashMap<String, MethodHandler>,
 }
 
-/// Map-backed multi-interface builder for a Wire 2 Axum [`Router`].
+/// The routes of one or more `#[wagon]` interfaces, built by generated code for
+/// the one serving path.
 ///
-/// Supports merging multiple interfaces without duplicate-route panics.
+/// A router is only ever served by [`crate::Serve`], [`crate::run`], a mount
+/// ([`crate::mount`]) or the function adapter ([`crate::function`]), which
+/// resolve its authentication, body limit and lifecycle from the settings
+/// snapshot after the serving checks. Its routes call the provider registered
+/// for their interface when each call is made. Making one takes a
+/// [`crate::__macro_support::Sealed`] value that only this crate can make, so
+/// no router is built, or served, outside that path.
 pub struct RpcRouter {
-    primary_interface: Option<String>,
+    primary_interface: String,
     interfaces: HashMap<String, InterfaceEntry>,
-    auth_mode: Option<AuthMode>,
-    max_body_bytes: Option<usize>,
+}
+
+/// How the one serving path configures the wire state.
+pub(crate) struct StateConfig {
+    pub(crate) auth_mode: AuthMode,
+    pub(crate) shared_token: Option<String>,
+    pub(crate) max_body_bytes: usize,
+    pub(crate) ready: bool,
+    pub(crate) owner: Option<ServingOwner>,
 }
 
 impl RpcRouter {
-    /// Start a new router scoped to one interface name.
-    pub fn new(interface: impl Into<String>) -> Self {
+    /// Start a router scoped to one interface name. Generated code only.
+    #[doc(hidden)]
+    pub fn new(_sealed: crate::__macro_support::Sealed, interface: impl Into<String>) -> Self {
         let name = interface.into();
         let mut interfaces = HashMap::new();
         interfaces.insert(
@@ -174,142 +215,175 @@ impl RpcRouter {
             },
         );
         Self {
-            primary_interface: Some(name),
+            primary_interface: name,
             interfaces,
-            auth_mode: None,
-            max_body_bytes: None,
         }
     }
 
-    /// Set a semantic version (`M.n.p`) on the primary interface.
-    pub fn with_version(mut self, version: impl Into<String>) -> Self {
-        if let Some(ref primary) = self.primary_interface
-            && let Some(entry) = self.interfaces.get_mut(primary)
-        {
-            let v = version.into();
-            entry.version = if v.is_empty() { None } else { Some(v) };
+    /// Register a method handler on the primary interface. Generated code only.
+    #[doc(hidden)]
+    pub fn add_method(mut self, method: impl Into<String>, handler: MethodHandler) -> Self {
+        if let Some(entry) = self.interfaces.get_mut(&self.primary_interface) {
+            entry.methods.insert(method.into(), handler);
         }
         self
     }
 
     /// Set a per-interface bearer token on the primary interface.
-    pub fn with_token(mut self, token: impl Into<String>) -> Self {
-        if let Some(ref primary) = self.primary_interface
-            && let Some(entry) = self.interfaces.get_mut(primary)
-        {
+    pub(crate) fn with_token(mut self, token: impl Into<String>) -> Self {
+        if let Some(entry) = self.interfaces.get_mut(&self.primary_interface) {
             let t = token.into();
             entry.token = if t.is_empty() { None } else { Some(t) };
         }
         self
     }
 
-    /// Register a method handler on the primary interface.
-    pub fn add_method(mut self, method: impl Into<String>, handler: MethodHandler) -> Self {
-        if let Some(ref primary) = self.primary_interface
-            && let Some(entry) = self.interfaces.get_mut(primary)
-        {
-            entry.methods.insert(method.into(), handler);
-        }
-        self
-    }
-
     /// Merge all interfaces from `other` into `self` in one map-backed router.
-    pub fn merge(mut self, other: RpcRouter) -> Self {
+    pub(crate) fn merge(mut self, other: RpcRouter) -> Self {
         for (name, entry) in other.interfaces {
             self.interfaces.insert(name, entry);
         }
-        if self.auth_mode.is_none() {
-            self.auth_mode = other.auth_mode;
-        }
-        if self.max_body_bytes.is_none() {
-            self.max_body_bytes = other.max_body_bytes;
-        }
         self
     }
 
-    /// Explicitly configure the Step 2 authentication mode.
-    pub fn with_auth_mode(mut self, auth_mode: AuthMode) -> Self {
-        self.auth_mode = Some(auth_mode);
-        self
-    }
-
-    /// Configure the Step 6 maximum request body size in bytes.
-    pub fn with_max_body_bytes(mut self, max_body_bytes: usize) -> Self {
-        self.max_body_bytes = Some(max_body_bytes.max(1));
-        self
-    }
-
-    /// Lower into an Axum [`Router`] with a clonable [`ServerHandle`].
-    pub fn into_axum_router_with_handle(
-        self,
-        secret: Option<String>,
-    ) -> (Router, ServerHandle) {
-        let shared_token = secret.filter(|s| !s.is_empty());
-        let has_any_interface_token = self
-            .interfaces
-            .values()
-            .any(|e| e.token.as_deref().is_some_and(|t| !t.is_empty()));
-
-        let (auth_mode, invalid_auth_mode) = match self.auth_mode {
-            Some(m) => (m, false),
-            None => match AuthMode::from_env() {
-                Ok(Some(m)) => (m, false),
-                Ok(None) => {
-                    if shared_token.is_some() || has_any_interface_token {
-                        (AuthMode::Bearer, false)
-                    } else {
-                        (AuthMode::None, false)
-                    }
-                }
-                Err(_) => (AuthMode::Bearer, true),
-            },
-        };
-
-        let max_body_bytes = match self.max_body_bytes {
-            Some(n) => n,
-            None => parse_max_body_bytes_from_env(DEFAULT_MAX_BODY_BYTES)
-                .unwrap_or(DEFAULT_MAX_BODY_BYTES),
-        };
-
-        let lifecycle = Arc::new(ServerLifecycle {
-            ready: AtomicBool::new(true),
-            draining: AtomicBool::new(false),
-        });
-        let handle = ServerHandle {
-            lifecycle: Arc::clone(&lifecycle),
-        };
-        let state = Arc::new(ServerState {
+    /// The wire state the one serving path builds from a resolved snapshot.
+    pub(crate) fn into_state(self, config: StateConfig) -> Arc<ServerState> {
+        Arc::new(ServerState {
             interfaces: self.interfaces,
-            shared_token,
-            auth_mode,
-            invalid_auth_mode,
-            max_body_bytes,
-            lifecycle,
-        });
-
-        let router = Router::new().fallback(dispatch_request).with_state(state);
-        (router, handle)
-    }
-
-    /// Lower into an Axum [`Router`].
-    pub fn into_axum_router(self, secret: Option<String>) -> Router {
-        self.into_axum_router_with_handle(secret).0
+            shared_token: config.shared_token.filter(|s| !s.is_empty()),
+            auth_mode: config.auth_mode,
+            max_body_bytes: config.max_body_bytes,
+            lifecycle: Arc::new(ServerLifecycle::new(config.ready)),
+            _owner: Mutex::new(config.owner),
+        })
     }
 }
 
-struct ServerState {
+/// The Wire 2 core's state: routes, authentication, body limit and lifecycle.
+/// While it lives it may own the interfaces it serves (a mount or a function
+/// handler), so they are local to this process's clients.
+pub(crate) struct ServerState {
     interfaces: HashMap<String, InterfaceEntry>,
     shared_token: Option<String>,
     auth_mode: AuthMode,
-    invalid_auth_mode: bool,
     max_body_bytes: usize,
     lifecycle: Arc<ServerLifecycle>,
+    _owner: Mutex<Option<ServingOwner>>,
 }
 
 impl ServerState {
     fn is_ready(&self) -> bool {
-        self.lifecycle.ready.load(Ordering::SeqCst)
-            && !self.lifecycle.draining.load(Ordering::SeqCst)
+        self.lifecycle.is_ready()
+    }
+
+    pub(crate) fn handle(&self) -> ServerHandle {
+        ServerHandle {
+            lifecycle: Arc::clone(&self.lifecycle),
+        }
+    }
+
+    /// Wait until no request is in flight.
+    pub(crate) async fn wait_idle(&self) {
+        loop {
+            let idle = self.lifecycle.idle.notified();
+            if self.lifecycle.inflight.load(Ordering::SeqCst) == 0 {
+                return;
+            }
+            idle.await;
+        }
+    }
+}
+
+/// The standalone (and function adapter) router: every path goes to the core.
+pub(crate) fn standalone_router(state: Arc<ServerState>) -> Router {
+    Router::new().fallback(dispatch_request).with_state(state)
+}
+
+/// Explicit routes for every `/_caravan/` path, to nest in a host router that
+/// keeps its own routes and fallback.
+pub(crate) fn mounted_routes<S>(state: Arc<ServerState>) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    Router::new()
+        .route(HEALTH_PATH, any(dispatch_request))
+        .route("/_caravan/rpc/{interface}/{method}", any(dispatch_request))
+        .route("/_caravan/", any(dispatch_request))
+        .route("/_caravan/{*rest}", any(dispatch_request))
+        .with_state(state)
+}
+
+/// Whether the request declares a body on the wire: a `Content-Length` other
+/// than zero, or a `Transfer-Encoding`. A request with neither has no body on an
+/// HTTP/1.1 connection, so there is nothing left to read from the client.
+fn declares_body(headers: &HeaderMap) -> bool {
+    headers.contains_key(axum::http::header::TRANSFER_ENCODING)
+        || !matches!(declared_length(headers), Ok(None | Some(0)))
+}
+
+/// Read and discard what is left of an unread request body, bounded by both
+/// bytes and time, after the response has been handed back.
+fn discard_unread(mut body: Body) {
+    if body.is_end_stream() {
+        return;
+    }
+    tokio::spawn(async move {
+        let drain = async move {
+            let mut left = DISCARD_MAX_BYTES;
+            while let Some(frame) =
+                std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await
+            {
+                let Ok(frame) = frame else {
+                    return;
+                };
+                if let Some(data) = frame.data_ref() {
+                    let n = data.len() as u64;
+                    if n >= left {
+                        return;
+                    }
+                    left -= n;
+                }
+            }
+        };
+        let _ = tokio::time::timeout(DISCARD_MAX_TIME, drain).await;
+    });
+}
+
+/// The declared body length: repeated or comma-combined `Content-Length`
+/// values must give one decimal value. `Err` when they are invalid or disagree.
+fn declared_length(headers: &HeaderMap) -> Result<Option<u64>, ()> {
+    let mut size: Option<String> = None;
+    for value in headers.get_all(axum::http::header::CONTENT_LENGTH) {
+        let text = value.to_str().map_err(|_| ())?;
+        for part in text.split(',') {
+            let digits = part.trim_matches(|c| c == ' ' || c == '\t');
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(());
+            }
+            let digits = digits.trim_start_matches('0');
+            let digits = if digits.is_empty() { "0" } else { digits };
+            match &size {
+                Some(prev) if prev != digits => return Err(()),
+                Some(_) => {}
+                None => size = Some(digits.to_string()),
+            }
+        }
+    }
+    Ok(size.map(|s| s.parse::<u64>().unwrap_or(u64::MAX)))
+}
+
+/// Whether the request carries the platform's caller identity: a Lambda
+/// Function URL event's non-empty `requestContext.authorizer.iam`, which AWS
+/// sets only when the URL's auth type is `AWS_IAM`.
+fn platform_identity(extensions: &axum::http::Extensions) -> bool {
+    use lambda_http::request::RequestContext;
+    match extensions.get::<RequestContext>() {
+        Some(RequestContext::ApiGatewayV2(ctx)) => ctx
+            .authorizer
+            .as_ref()
+            .and_then(|a| a.iam.as_ref())
+            .is_some_and(|iam| *iam != Default::default()),
+        _ => false,
     }
 }
 
@@ -317,18 +391,37 @@ async fn dispatch_request(
     State(state): State<Arc<ServerState>>,
     req: AxumRequest,
 ) -> AxumResponse {
+    let _inflight = Inflight::enter(&state.lifecycle);
     let (parts, body) = req.into_parts();
+    let declares_body = declares_body(&parts.headers);
+    let (response, unread) = check_and_serve(&state, parts, body).await;
+    if let (true, Some(body)) = (declares_body, unread) {
+        discard_unread(body);
+    }
+    response
+}
+
+/// The Wire 2 check order. Returns the response and, when the body was not
+/// read to its end, the body to discard.
+async fn check_and_serve(
+    state: &ServerState,
+    parts: axum::http::request::Parts,
+    body: Body,
+) -> (AxumResponse, Option<Body>) {
     let path = parts.uri.path();
 
     if path == HEALTH_PATH {
-        return handle_health(&state, &parts.method);
+        return (handle_health(state, &parts.method), Some(body));
     }
 
     let Some(tail) = path.strip_prefix(PATH_PREFIX) else {
-        return wire_error(
-            StatusCode::NOT_FOUND,
-            CODE_UNKNOWN_INTERFACE,
-            "unknown rpc endpoint",
+        return (
+            wire_error(
+                StatusCode::NOT_FOUND,
+                CODE_UNKNOWN_INTERFACE,
+                "unknown rpc endpoint",
+            ),
+            Some(body),
         );
     };
 
@@ -345,10 +438,13 @@ async fn dispatch_request(
         .get(HEADER_WIRE_VERSION)
         .and_then(|v| v.to_str().ok());
     if version != Some(WIRE_VERSION) {
-        return wire_error_close(
-            StatusCode::BAD_REQUEST,
-            CODE_UNSUPPORTED_VERSION,
-            &format!("expected {HEADER_WIRE_VERSION}: {WIRE_VERSION}"),
+        return (
+            wire_error_close(
+                StatusCode::BAD_REQUEST,
+                CODE_UNSUPPORTED_VERSION,
+                &format!("expected {HEADER_WIRE_VERSION}: {WIRE_VERSION}"),
+            ),
+            Some(body),
         );
     }
 
@@ -360,61 +456,78 @@ async fn dispatch_request(
     };
 
     // Step 2: Authentication (body unread).
-    if state.invalid_auth_mode {
-        return wire_error_close(
+    let unauthenticated = || {
+        wire_error_close(
             StatusCode::UNAUTHORIZED,
             CODE_UNAUTHENTICATED,
-            "invalid authentication mode",
-        );
-    }
+            "missing or invalid bearer token",
+        )
+    };
     match state.auth_mode {
-        AuthMode::None | AuthMode::Provider => {}
+        AuthMode::None => {}
+        AuthMode::Provider => {
+            if !platform_identity(&parts.extensions) {
+                return (unauthenticated(), Some(body));
+            }
+        }
         AuthMode::Bearer => {
             let expected = iface_entry
                 .and_then(|e| e.token.as_deref())
                 .filter(|t| !t.is_empty())
                 .or_else(|| state.shared_token.as_deref().filter(|t| !t.is_empty()));
-            let auth_hdr = parts
-                .headers
-                .get(HEADER_AUTHORIZATION)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("");
+            // One Authorization field: a repeated one fails whatever its values.
+            let mut fields = parts.headers.get_all(HEADER_AUTHORIZATION).iter();
+            let first = fields.next();
+            let repeated = fields.next().is_some();
+            let auth_hdr = if repeated {
+                ""
+            } else {
+                first.and_then(|v| v.to_str().ok()).unwrap_or("")
+            };
             if !check_bearer_token(auth_hdr, expected) {
-                return wire_error_close(
-                    StatusCode::UNAUTHORIZED,
-                    CODE_UNAUTHENTICATED,
-                    "missing or invalid bearer token",
-                );
+                return (unauthenticated(), Some(body));
             }
         }
     }
 
     // Step 3: Readiness / drain (body unread; zero interface or method names).
     if !state.is_ready() {
-        return wire_error_close(
-            StatusCode::SERVICE_UNAVAILABLE,
-            CODE_UNAVAILABLE,
-            "server is unavailable",
+        return (
+            wire_error_close(
+                StatusCode::SERVICE_UNAVAILABLE,
+                CODE_UNAVAILABLE,
+                "server is unavailable",
+            ),
+            Some(body),
         );
     }
 
     // Step 4: Interface and method lookup (body unread).
     let Some(entry) = iface_entry else {
-        return wire_error_close(
-            StatusCode::NOT_FOUND,
-            CODE_UNKNOWN_INTERFACE,
-            "unknown interface",
+        return (
+            wire_error_close(
+                StatusCode::NOT_FOUND,
+                CODE_UNKNOWN_INTERFACE,
+                "unknown interface",
+            ),
+            Some(body),
         );
     };
     if parts.method != Method::POST {
-        return wire_error_close(
-            StatusCode::METHOD_NOT_ALLOWED,
-            CODE_BAD_REQUEST,
-            "rpc endpoint requires POST",
+        return (
+            wire_error_close(
+                StatusCode::METHOD_NOT_ALLOWED,
+                CODE_BAD_REQUEST,
+                "rpc endpoint requires POST",
+            ),
+            Some(body),
         );
     }
     let Some(handler) = entry.methods.get(method_name).cloned() else {
-        return wire_error_close(StatusCode::NOT_FOUND, CODE_UNKNOWN_METHOD, "unknown method");
+        return (
+            wire_error_close(StatusCode::NOT_FOUND, CODE_UNKNOWN_METHOD, "unknown method"),
+            Some(body),
+        );
     };
 
     // Step 5: Interface version header (body unread).
@@ -424,38 +537,49 @@ async fn dispatch_request(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     if let Err(msg) = check_interface_header(iface_hdr, &entry.name, entry.version.as_deref()) {
-        return wire_error_close(StatusCode::BAD_REQUEST, CODE_INTERFACE_MISMATCH, &msg);
+        return (
+            wire_error_close(StatusCode::BAD_REQUEST, CODE_INTERFACE_MISMATCH, &msg),
+            Some(body),
+        );
     }
 
     // Step 6: Bounded streaming body read (413) + Content-Type & envelope syntax (400).
-    if let Some(cl_val) = parts
-        .headers
-        .get(axum::http::header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        && cl_val > state.max_body_bytes as u64
-    {
-        return wire_error_close(
+    let too_large = || {
+        wire_error_close(
             StatusCode::PAYLOAD_TOO_LARGE,
             CODE_PAYLOAD_TOO_LARGE,
             &format!("request body exceeds limit of {} bytes", state.max_body_bytes),
-        );
+        )
+    };
+    match declared_length(&parts.headers) {
+        Err(()) => {
+            return (
+                wire_error_close(
+                    StatusCode::BAD_REQUEST,
+                    CODE_BAD_REQUEST,
+                    "invalid or conflicting Content-Length",
+                ),
+                Some(body),
+            );
+        }
+        // Answer at once; the unread body is discarded afterwards, bounded.
+        Ok(Some(declared)) if declared > state.max_body_bytes as u64 => {
+            return (too_large(), Some(body));
+        }
+        Ok(_) => {}
     }
 
     let raw_body = match read_bounded_body(body, state.max_body_bytes).await {
         Ok(b) => b,
-        Err(BodyReadError::TooLarge) => {
-            return wire_error_close(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                CODE_PAYLOAD_TOO_LARGE,
-                &format!("request body exceeds limit of {} bytes", state.max_body_bytes),
-            );
-        }
+        Err(BodyReadError::TooLarge(rest)) => return (too_large(), Some(rest)),
         Err(BodyReadError::Transport(msg)) => {
-            return wire_error_close(
-                StatusCode::BAD_REQUEST,
-                CODE_BAD_REQUEST,
-                &format!("failed to read request body: {msg}"),
+            return (
+                wire_error_close(
+                    StatusCode::BAD_REQUEST,
+                    CODE_BAD_REQUEST,
+                    &format!("failed to read request body: {msg}"),
+                ),
+                None,
             );
         }
     };
@@ -465,20 +589,23 @@ async fn dispatch_request(
         .get(axum::http::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok());
     if !is_json_content_type(ct_hdr) {
-        return wire_error(
-            StatusCode::BAD_REQUEST,
-            CODE_BAD_REQUEST,
-            "Content-Type must be application/json",
+        return (
+            wire_error(
+                StatusCode::BAD_REQUEST,
+                CODE_BAD_REQUEST,
+                "Content-Type must be application/json",
+            ),
+            None,
         );
     }
 
     let args = match decode_request_envelope(&raw_body) {
         Ok(a) => a,
         Err(EnvelopeError::BadRequest(msg)) => {
-            return wire_error(StatusCode::BAD_REQUEST, CODE_BAD_REQUEST, &msg);
+            return (wire_error(StatusCode::BAD_REQUEST, CODE_BAD_REQUEST, &msg), None);
         }
         Err(EnvelopeError::BadArgument(msg)) => {
-            return wire_error(StatusCode::BAD_REQUEST, CODE_BAD_ARGUMENT, &msg);
+            return (wire_error(StatusCode::BAD_REQUEST, CODE_BAD_ARGUMENT, &msg), None);
         }
     };
 
@@ -501,10 +628,13 @@ async fn dispatch_request(
     let fut = match std::panic::catch_unwind(AssertUnwindSafe(|| handler(args, tc))) {
         Ok(f) => f,
         Err(_) => {
-            return wire_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                CODE_INTERNAL,
-                "internal server error",
+            return (
+                wire_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    CODE_INTERNAL,
+                    "internal server error",
+                ),
+                None,
             );
         }
     };
@@ -514,7 +644,7 @@ async fn dispatch_request(
         Err(_) => HandlerOutcome::Internal("internal server error".to_string()),
     };
 
-    match outcome {
+    let response = match outcome {
         HandlerOutcome::Ok(result) => json_response(
             StatusCode::OK,
             &json!({ "ok": true, "result": result }),
@@ -539,7 +669,8 @@ async fn dispatch_request(
         HandlerOutcome::Internal(msg) => {
             wire_error(StatusCode::INTERNAL_SERVER_ERROR, CODE_INTERNAL, &msg)
         }
-    }
+    };
+    (response, None)
 }
 
 fn handle_health(state: &ServerState, method: &Method) -> AxumResponse {
@@ -561,18 +692,16 @@ fn handle_health(state: &ServerState, method: &Method) -> AxumResponse {
 }
 
 enum BodyReadError {
-    TooLarge,
+    /// Over the limit; the rest of the body is still to be discarded.
+    TooLarge(Body),
     Transport(String),
 }
 
-async fn read_bounded_body(
-    mut body: axum::body::Body,
-    max_bytes: usize,
-) -> Result<Vec<u8>, BodyReadError> {
+async fn read_bounded_body(mut body: Body, max_bytes: usize) -> Result<Vec<u8>, BodyReadError> {
     if let Some(exact) = body.size_hint().exact()
         && exact > max_bytes as u64
     {
-        return Err(BodyReadError::TooLarge);
+        return Err(BodyReadError::TooLarge(body));
     }
     let mut buf = Vec::new();
     while let Some(frame_res) =
@@ -581,7 +710,7 @@ async fn read_bounded_body(
         let frame = frame_res.map_err(|e| BodyReadError::Transport(e.to_string()))?;
         if let Ok(data) = frame.into_data() {
             if buf.len().saturating_add(data.len()) > max_bytes {
-                return Err(BodyReadError::TooLarge);
+                return Err(BodyReadError::TooLarge(body));
             }
             buf.extend_from_slice(&data);
         }
@@ -814,13 +943,6 @@ fn sha256(data: &[u8]) -> [u8; 32] {
         out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
     }
     out
-}
-
-/// Bind to `addr` and serve `router` forever.
-pub async fn serve_forever(addr: std::net::SocketAddr, router: Router) -> std::io::Result<()> {
-    let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, router).await?;
-    Ok(())
 }
 
 #[cfg(test)]

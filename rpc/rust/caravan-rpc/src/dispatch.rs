@@ -25,23 +25,29 @@ use crate::codec::{
 use crate::errors::{
     RpcAuthError, RpcContractError, RpcError, RpcTransportError,
 };
-use crate::peers::{PeerEntry, shared_secret, snapshot_thread_override, with_thread_override};
+use crate::peers::PeerEntry;
 use crate::trace::{TraceContext, current_trace_context, with_trace_context};
 
 /// Default client timeout per Wire 2 specification (30 seconds).
-pub const DEFAULT_CLIENT_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const DEFAULT_CLIENT_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Per-call or per-client dispatch options.
-#[derive(Debug, Clone, Default)]
-pub struct DispatchOptions {
-    /// Explicit bearer token override. `Some("")` omits the `Authorization`
-    /// header; `None` falls back to `CARAVAN_RPC_SHARED_SECRET`.
-    pub token: Option<String>,
+/// A client's dispatch options, from its resolved callee. Its `Debug` output
+/// shows whether the token is set, never its value.
+#[derive(Clone, Default)]
+pub(crate) struct DispatchOptions {
+    /// The bearer token to send; `None` or empty sends no `Authorization` header.
+    pub(crate) token: Option<String>,
     /// Per-call deadline. Defaults to [`DEFAULT_CLIENT_TIMEOUT`] (30s).
-    pub timeout: Option<Duration>,
-    /// Explicit `X-Caravan-Rpc-Interface` header value. Defaults to bare
-    /// `<Interface>` when `None`.
-    pub interface_header: Option<String>,
+    pub(crate) timeout: Option<Duration>,
+}
+
+impl std::fmt::Debug for DispatchOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DispatchOptions")
+            .field("token", &crate::resolve::redacted(&self.token))
+            .field("timeout", &self.timeout)
+            .finish()
+    }
 }
 
 impl DispatchOptions {
@@ -53,18 +59,35 @@ impl DispatchOptions {
     }
 
     fn resolved_token(&self) -> Option<String> {
-        let tok = match &self.token {
-            Some(t) => Some(t.clone()),
-            None => shared_secret(),
-        };
-        tok.filter(|t| !t.is_empty())
+        self.token.clone().filter(|t| !t.is_empty())
+    }
+}
+
+/// Where a remote call goes and how: made only by the start-up runtime, from a
+/// callee the caller checks resolved.
+#[derive(Debug, Clone)]
+pub(crate) struct Endpoint {
+    pub(crate) peer: PeerEntry,
+    pub(crate) options: DispatchOptions,
+}
+
+impl Endpoint {
+    pub(crate) fn dispatch_sync(
+        &self,
+        interface: &str,
+        method: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Box<RawValue>, RpcError> {
+        dispatch_sync_by_peer(&self.peer, interface, method, args, &self.options)
     }
 
-    fn resolved_interface_header<'a>(&'a self, interface: &'a str) -> &'a str {
-        self.interface_header
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .unwrap_or(interface)
+    pub(crate) async fn dispatch_async(
+        &self,
+        interface: &str,
+        method: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Box<RawValue>, RpcError> {
+        dispatch_async_by_peer(&self.peer, interface, method, args, &self.options).await
     }
 }
 
@@ -162,7 +185,7 @@ fn encode_args_body(args: &Map<String, Value>) -> Result<Vec<u8>, RpcError> {
 }
 
 /// Synchronous HTTP Wire 2 dispatcher with explicit [`DispatchOptions`].
-pub fn dispatch_sync_with_options(
+pub(crate) fn dispatch_sync_with_options(
     base_url: &str,
     interface: &str,
     method: &str,
@@ -171,7 +194,7 @@ pub fn dispatch_sync_with_options(
 ) -> Result<Box<RawValue>, RpcError> {
     let body = encode_args_body(args)?;
     let url = join_url(base_url, interface, method);
-    let iface_hdr = opts.resolved_interface_header(interface).to_owned();
+    let iface_hdr = interface.to_owned();
     let token = opts.resolved_token();
     let timeout = opts.resolved_timeout();
     let trace = current_trace_context();
@@ -211,12 +234,9 @@ pub fn dispatch_sync_with_options(
     };
 
     if tokio::runtime::Handle::try_current().is_ok() {
-        let peer_override = snapshot_thread_override();
         let trace_clone = current_trace_context();
         std::thread::scope(|s| {
-            let handle = s.spawn(move || {
-                with_thread_override(peer_override, || with_trace_context(trace_clone, run))
-            });
+            let handle = s.spawn(move || with_trace_context(trace_clone, run));
             match handle.join() {
                 Ok(res) => res,
                 Err(_) => Err(RpcTransportError::new(
@@ -232,18 +252,8 @@ pub fn dispatch_sync_with_options(
     }
 }
 
-/// Synchronous HTTP Wire 2 dispatcher using default options.
-pub fn dispatch_sync(
-    base_url: &str,
-    interface: &str,
-    method: &str,
-    args: &Map<String, Value>,
-) -> Result<Box<RawValue>, RpcError> {
-    dispatch_sync_with_options(base_url, interface, method, args, &DispatchOptions::default())
-}
-
 /// Asynchronous HTTP Wire 2 dispatcher with explicit [`DispatchOptions`].
-pub async fn dispatch_async_with_options(
+pub(crate) async fn dispatch_async_with_options(
     base_url: &str,
     interface: &str,
     method: &str,
@@ -252,7 +262,7 @@ pub async fn dispatch_async_with_options(
 ) -> Result<Box<RawValue>, RpcError> {
     let body = encode_args_body(args)?;
     let url = join_url(base_url, interface, method);
-    let iface_hdr = opts.resolved_interface_header(interface).to_owned();
+    let iface_hdr = interface.to_owned();
     let token = opts.resolved_token();
     let timeout = opts.resolved_timeout();
     let trace = current_trace_context();
@@ -302,18 +312,8 @@ pub async fn dispatch_async_with_options(
     }
 }
 
-/// Asynchronous HTTP Wire 2 dispatcher using default options.
-pub async fn dispatch_async(
-    base_url: &str,
-    interface: &str,
-    method: &str,
-    args: &Map<String, Value>,
-) -> Result<Box<RawValue>, RpcError> {
-    dispatch_async_with_options(base_url, interface, method, args, &DispatchOptions::default()).await
-}
-
 /// Unified sync entry point dispatching based on [`PeerEntry`].
-pub fn dispatch_sync_by_peer(
+pub(crate) fn dispatch_sync_by_peer(
     peer: &PeerEntry,
     interface: &str,
     method: &str,
@@ -335,7 +335,7 @@ pub fn dispatch_sync_by_peer(
 }
 
 /// Unified async entry point dispatching based on [`PeerEntry`].
-pub async fn dispatch_async_by_peer(
+pub(crate) async fn dispatch_async_by_peer(
     peer: &PeerEntry,
     interface: &str,
     method: &str,
@@ -647,7 +647,7 @@ async fn execute_sigv4_call(
 }
 
 /// Synchronous Lambda Function URL SigV4 Wire 2 dispatcher.
-pub fn dispatch_sync_sigv4(
+pub(crate) fn dispatch_sync_sigv4(
     function_url: &str,
     interface: &str,
     method: &str,
@@ -664,7 +664,7 @@ pub fn dispatch_sync_sigv4(
     let url = join_url(function_url, interface, method);
     let region = resolve_lambda_region(function_url)
         .ok_or_else(|| RpcTransportError::new(0, "", format!("can't extract region from {url}")))?;
-    let iface_hdr = opts.resolved_interface_header(interface).to_owned();
+    let iface_hdr = interface.to_owned();
     let trace = current_trace_context();
 
     let (complete, result) = std::sync::mpsc::sync_channel(1);
@@ -695,7 +695,7 @@ pub fn dispatch_sync_sigv4(
 }
 
 /// Asynchronous Lambda Function URL SigV4 Wire 2 dispatcher.
-pub async fn dispatch_async_sigv4(
+pub(crate) async fn dispatch_async_sigv4(
     function_url: &str,
     interface: &str,
     method: &str,
@@ -712,7 +712,7 @@ pub async fn dispatch_async_sigv4(
     let url = join_url(function_url, interface, method);
     let region = resolve_lambda_region(function_url)
         .ok_or_else(|| RpcTransportError::new(0, "", format!("can't extract region from {url}")))?;
-    let iface_hdr = opts.resolved_interface_header(interface).to_owned();
+    let iface_hdr = interface.to_owned();
     let trace = current_trace_context();
     execute_sigv4_call(
         false, url, region, iface_hdr, body, trace, timeout, deadline,

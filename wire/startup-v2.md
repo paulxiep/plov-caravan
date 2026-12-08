@@ -1,0 +1,381 @@
+# Caravan RPC Start-up Contract — Version 2
+
+**Protocol identity:** `build.caravanserai.rpc`
+**Wire major version:** `2`
+**Status:** Authoritative for Wire 2 SDKs, for hosts that start a Caravan process, and for the start-up vectors.
+
+[`wire-v2.md`](wire-v2.md) defines what crosses the wire. This document defines what a process does before and around it: which settings it reads, when it reads them, what it serves, where it listens, which credentials it demands, how a caller finds a callee, how it starts and stops, and how it refuses to start. The settings are part of the RPC protocol, so this document carries the protocol's major version.
+
+---
+
+## 1. Scope and readers
+
+| Reader | Uses |
+|---|---|
+| An SDK (Python, Rust) | Every section. The resolver's choices are fixed by the shared vectors (§12). |
+| A host that starts a process (a compiler, Compose, a container platform, a function platform) | Settings (§3), roles (§5), binding (§6), authentication (§7), lifecycle and exit status (§9), refusal codes (§11). |
+| A caller with no SDK | Names (§2); the caller's settings in §3 (`CARAVAN_RPC_PEER_<S>`, `CARAVAN_RPC_TOKEN_<S>`, `CARAVAN_RPC_SHARED_SECRET`); the caller's token order (§7.2); the request address (§8); and the wire itself (`wire-v2.md`). |
+
+Not covered: interface descriptions and the interface version rule (`wire-v2.md` §2 and Step 5), and how a host provisions credentials.
+
+**Status by SDK.** The Python and Rust SDKs follow this contract.
+
+---
+
+## 2. Names
+
+An interface name matches `^[A-Z][A-Za-z0-9]*$`. Per-interface settings use its **setting suffix**: ASCII upper snake case, aware of acronyms.
+
+* Insert `_` before an upper-case letter that follows a lower-case letter or a digit, or that follows an upper-case letter and precedes a lower-case letter; then upper-case every letter.
+
+| Interface | Suffix |
+|---|---|
+| `Embedder` | `EMBEDDER` |
+| `VectorReader` | `VECTOR_READER` |
+| `LLMExtraction` | `LLM_EXTRACTION` |
+| `HTTPClient`, `HttpClient` | `HTTP_CLIENT` (a collision) |
+| `S3BlobStore` | `S3_BLOB_STORE` |
+| `GetHTTPResponseCode` | `GET_HTTP_RESPONSE_CODE` |
+
+Rules:
+
+* **Collisions.** Two known interfaces with one suffix are refused with `setting-collision`, naming both. Two distinct wagons with the same interface name (for example two classes in different modules) are refused the same way, naming that interface.
+* **Empty equals unset**, for every setting in this document.
+* **Reserved names.** Every `CARAVAN_RPC_*` name, and `PORT` as the listen port, mean what this document says. Other names (for example a setting named by `tokenSetting`) belong to the application.
+
+---
+
+## 3. Settings
+
+`<S>` is an interface's setting suffix (§2).
+
+| Setting | Read by | Grammar | Default | Scope |
+|---|---|---|---|---|
+| `CARAVAN_RPC_ROLE` | every process | §5 | none: run `main` only | dispatch |
+| `CARAVAN_RPC_PEER_<S>` | callers of `<I>` | an `http` or `https` base address: scheme, host, optional port, optional trailing `/`; no path, query or fragment; a bracketed host must be a valid IPv6 address | unset | dispatch |
+| `CARAVAN_RPC_PEERS` | callers | a JSON object of interface name → entry (§8) | `{}` | dispatch |
+| `CARAVAN_RPC_TOKEN_<S>` | callers and servers of `<I>` | visible ASCII, bytes `0x21`–`0x7E` (§7.4) | unset | dispatch |
+| `CARAVAN_RPC_SHARED_SECRET` | callers and servers | visible ASCII, bytes `0x21`–`0x7E` (§7.4) | unset | dispatch |
+| `CARAVAN_RPC_AUTH` | servers | `bearer`, `none` or `provider` | `bearer` (process), `provider` (function adapter) | dispatch |
+| `PORT` | standalone servers | decimal `1`–`65535`, no leading zero | unset | dispatch |
+| `CARAVAN_RPC_BIND_ADDR` | standalone servers | `host:port`; an IPv6 host in brackets (`[::]:9000`), and what is between the brackets must be a valid IPv6 address in RFC 4291 text form | unset | dispatch |
+| `CARAVAN_RPC_MAX_BODY_BYTES` | servers | a positive decimal integer | `4194304` (4 MiB) | transport |
+| `CARAVAN_RPC_LAMBDA_INTERFACE`, `CARAVAN_RPC_LAMBDA_IMPL`, `CARAVAN_RPC_LAMBDA_INTERFACE_MODULE` | the Python function adapter only | names an interface, `module:Class`, and a module | unset | adapter bootstrap |
+
+Provider credential chains (for example the AWS credentials a function caller signs with) are outside the snapshot and may refresh.
+
+---
+
+## 4. Resolution
+
+Each SDK has a **pure resolver**. It performs no I/O.
+
+| Input | Meaning |
+|---|---|
+| `settings` | The process settings, read **once** (§4.1). |
+| `runtime` | `process`, or `function` when the process entered through the SDK's function adapter (Python: `caravan_rpc.lambda_handler`). |
+| `phase` | `client`: the caller checks, run at each `client(I)`. `serve`: the serving checks, run when serving begins (`run`, `serve`, mounting, the function adapter); they repeat the caller checks. |
+| `registrations` | Every wagon known in that phase: `{interface, localOnly, provided, version}`. A wagon is known when it is declared (for example `@wagon`), whether or not it is provided. |
+| `explicit` | Arguments in code (§4.2). |
+| `serving` | Phase `client` only: the interfaces the process serves now, or nothing before serving has begun (§8). |
+
+The output is a **snapshot** or a **refusal** `{code, names}`.
+
+### 4.1 Read once
+
+The settings are read at the first of `run`, `serve`, mounting, the function adapter or `client()`, and never again. A later change to the environment is not seen by anything in that process. Registrations are read at each phase, so:
+
+* a `provide` made after the first `client()` is served;
+* a wagon marked local-only after a client was built is refused at serve time.
+
+A function adapter's bootstrap settings (§3) say whether the process is a function at all. Checking for them does not read the settings.
+
+*SDK note (Python):* importing `caravan_rpc.lambda_handler` reads nothing unless `CARAVAN_RPC_LAMBDA_INTERFACE` and `CARAVAN_RPC_LAMBDA_IMPL` are present. When they are, the import is the function's cold start: it reads the settings, runs the serving checks and, on a refusal, writes the refusal line (§9.3) and raises, so the import fails. A process that only imports the adapter's factory reads its settings at its own first `run`, `serve`, mount or `client()`.
+
+### 4.2 Explicit arguments
+
+Arguments in code win over settings **for their own object only**; they never change the snapshot.
+
+| Argument | Wins over |
+|---|---|
+| `client(I, url=…)` | `PEER_<S>`, the table and self-dispatch (§8). |
+| `client(I, token=…)` | the caller's token order (§7.2). A non-empty token follows the credential grammar (§7.4); an empty one sends no `Authorization` header. |
+| `client(I, timeout=…)` | the table's `timeout_ms` and the 30 s default. |
+| `serve(…, port=N)`, the serve command's `--port N` | `PORT` and `CARAVAN_RPC_BIND_ADDR`. Every listen setting that is set is still validated. |
+| the serve command's `--host H` | the listen host only. Without `--port`, the port still follows §6's order (`PORT`, `CARAVAN_RPC_BIND_ADDR`'s port, `8080`). |
+| the serve command's `--max-body-bytes N` | `CARAVAN_RPC_MAX_BODY_BYTES`. |
+
+### 4.3 Check order
+
+The checks run in this order; the first that fails refuses. The refusal names every setting or interface that fails that check, sorted and without repeats.
+
+| # | Code | Phase | Names |
+|---:|---|---|---|
+| 1 | `role-invalid` | both | `CARAVAN_RPC_ROLE` |
+| 2 | `setting-collision` | both | interfaces |
+| 3 | `peers-invalid` | both | settings |
+| 4 | `indirection-unset` | both | the indirected settings |
+| 5 | `local-only` (caller side) | both | interfaces |
+| 6 | `auth-invalid` | serve | `CARAVAN_RPC_AUTH` |
+| 7 | `auth-provider-on-http` | serve | `CARAVAN_RPC_AUTH` |
+| 8 | `bind-invalid` | serve, standalone | `PORT`, `CARAVAN_RPC_BIND_ADDR` |
+| 9 | `bind-missing` | serve, standalone | `CARAVAN_RPC_BIND_ADDR` |
+| 10 | `bind-conflict` | serve, standalone | `CARAVAN_RPC_BIND_ADDR`, `PORT` |
+| 11 | `body-limit-invalid` | serve | `CARAVAN_RPC_MAX_BODY_BYTES` |
+| 12 | `no-provider` | serve | interfaces |
+| 13 | `local-only` (serving side) | serve | interfaces |
+| 14 | `token-missing` | serve | interfaces |
+| 15 | `token-invalid` | both | settings, or `token` for the explicit argument |
+| 16 | `type-unsupported` | serve (boot) | interfaces |
+
+Checks 6–14 run only when something is served; a process with no role that serves nothing reads no serving setting. Check 15 applies the credential grammar (§7.4) to each selected, non-empty bearer credential: at the caller, the one each client being built would send, an explicit `token` argument included; at serve, each served interface's token, and the caller's for any explicit client. Check 16 is the SDK's type binding of every served interface and every split callee, run at boot after the resolver.
+
+### 4.4 Snapshot
+
+The snapshot's JSON form, which the vectors compare:
+
+| Key | Holds |
+|---|---|
+| `role` | `{kind: "none" \| "serve" \| "main+serve", interfaces}` |
+| `served` | the interfaces served, sorted |
+| `bind` | `null`, or `{address: "host:port", from: "PORT" \| "CARAVAN_RPC_BIND_ADDR" \| "default" \| "explicit"}` |
+| `auth` | `null`, or `{mode, from: "CARAVAN_RPC_AUTH" \| "default", served: {I: {from: <token setting>}}}` |
+| `maxBodyBytes` | `null`, or `{value, from}` |
+| `callees` | for every known wagon, how this process's plain `client(I)` reaches it (§8) |
+| `clients` | for each explicit client, how that object reaches its callee |
+
+A callee is `{mode: "local", reason: "self" | "inproc" | "unset"}`, or `{mode: "http", url, urlFrom, token: null | {from}, timeoutMs}`, or `{mode: "function", url, urlFrom, timeoutMs}`.
+
+A callee's `token.from` is `"explicit"` for the explicit `token` argument, and otherwise the name of the setting the token comes from, except that a setting called `explicit` is written `"setting:explicit"`. Setting names never contain `:` (§8), so no two sources share a form.
+
+---
+
+## 5. Roles
+
+| `CARAVAN_RPC_ROLE` | The process |
+|---|---|
+| unset or empty | runs `main` and serves nothing; `run(main)` returns or raises what `main` does |
+| `serve:A[,B…]` | serves the named interfaces and never runs `main` |
+| `main+serve:A[,B…]` | serves the named interfaces beside `main` |
+| `peer-A` | an alias of `serve:A`, kept for hosts that already emit it |
+
+Grammar: the exact lower-case prefixes above; names comma-separated, with no spaces, no empty name and no repeat; each name matches `^[A-Z][A-Za-z0-9]*$`. `peer-` takes exactly one name. Anything else is `role-invalid`.
+
+Serving in code (`serve(A, B)`, the serve command, a mount) serves the interfaces it names, or the role's when it names none. Naming none with no role is `role-invalid`.
+
+Under a function adapter, the adapter serves its own interface (the role's, when the adapter names none). The role is still parsed and validated (`role-invalid`), but interfaces it names that the adapter does not serve are neither served nor local. There is no listener to bind.
+
+**Function adapter ownership.** A function adapter owns its interface while the handler it built is alive: from the moment the handler is built until it is discarded, the interface is in the active serving set (§8). Owners are counted, so two live handlers (or a handler and a listener or mount) keep the interface local until the last of them is gone.
+
+**Providers.** A served route and a local client of the same interface call the same provider: the one registered for that interface when the call is made, not when serving began. Where an SDK lets a provider be replaced, the next call through a listener, a mount, a function adapter or a local client reaches the replacement. The serving checks still require a provider for every served interface when serving begins (`no-provider`).
+
+---
+
+## 6. Binding
+
+Binding applies to a standalone process listener only. A mounted application (§10) and a function adapter bind nothing and read no listen setting.
+
+| Case | Listen address |
+|---|---|
+| explicit port in code or `--port` | `0.0.0.0:<port>` (or the explicit host) |
+| explicit host only (`--host`) | that host, with the port the next row would give |
+| `serve:`, or serving in code | `0.0.0.0:$PORT`, else `CARAVAN_RPC_BIND_ADDR`, else `0.0.0.0:8080` |
+| `main+serve:` | `CARAVAN_RPC_BIND_ADDR`, required (`bind-missing`); its port must differ from `PORT` when `PORT` is set (`bind-conflict`). `main` owns `PORT`. |
+
+**Scope of validation.** An SDK-owned standalone listener validates every listen setting supplied, before binding, including lower-priority ones that a higher input overrides (an explicit port, or `PORT` over `CARAVAN_RPC_BIND_ADDR`): an invalid one is `bind-invalid`, before any socket opens. Nothing invalid is skipped silently. This includes `PORT` under `main+serve:`, where `main` owns `PORT` but the SDK still parses it to compare it with `CARAVAN_RPC_BIND_ADDR`. A mounted application keeps ownership of its listener: its listen settings are the application's and are neither read nor validated by the SDK.
+
+---
+
+## 7. Authentication
+
+### 7.1 Modes and the server's token order
+
+| Mode | Wire 2 Step 2 | Allowed |
+|---|---|---|
+| `bearer` | `Authorization: Bearer <token>` must equal the interface's token | anywhere |
+| `none` | skipped | anywhere, when set explicitly |
+| `provider` | the platform's caller identity must be present on the request | under a function adapter only; elsewhere `auth-provider-on-http` |
+
+Defaults: `bearer` for a process (standalone or mounted), `provider` for a function adapter. An invalid value is `auth-invalid`.
+
+**Fail-closed.** Under `bearer`, each served interface takes its token from `CARAVAN_RPC_TOKEN_<S>`, else `CARAVAN_RPC_SHARED_SECRET`. A server never reads a peer entry's `tokenSetting`. A served interface with neither is `token-missing`, naming it, before any socket opens.
+
+**The shared fallback.** `CARAVAN_RPC_SHARED_SECRET` is the server's shared fallback token (Wire 2 Step 2) only when some served interface selects it. When every served interface's own token shadows it, the server does not read it: a request for an interface it does not serve gets the identical `401 unauthenticated`, whatever credential it carries.
+
+**One `Authorization` field.** A request that carries the `Authorization` field more than once fails bearer authentication with the identical `401 unauthenticated`, whatever the values: joining repeated values with `, ` could otherwise produce a token that itself contains `, `. This holds on the standalone listener and on mounted routes.
+
+### 7.2 The caller's token order
+
+A caller sends, for an `http` callee, the first of:
+
+1. the explicit `token` argument;
+2. `CARAVAN_RPC_TOKEN_<S>`;
+3. the peer entry's `tokenSetting`, read as the name of another setting;
+4. `CARAVAN_RPC_SHARED_SECRET`;
+5. nothing: no `Authorization` header.
+
+A `function` callee sends no bearer token; the request is signed by the platform (AWS SigV4 for a Lambda Function URL).
+
+The two orders are separate on purpose. A token reachable only through `tokenSetting` is sent by the caller, while a bearer server for the same interface refuses `token-missing`.
+
+### 7.3 `provider` under a function adapter
+
+`provider` trusts the platform's own authentication, checked **per request**. A Lambda Function URL event is admitted only when `requestContext.authorizer.iam` is present and non-empty; AWS sets it only when the URL's auth type is `AWS_IAM`. Without it, the adapter answers the identical `401 unauthenticated` on known and unknown interfaces, as Wire 2 Step 2 does for a missing bearer token.
+
+Under a function adapter, explicit `bearer` needs a token as above (for a URL without IAM auth), and explicit `none` is honored.
+
+### 7.4 The credential grammar
+
+A credential is a token setting's value (`CARAVAN_RPC_TOKEN_<S>`, `CARAVAN_RPC_SHARED_SECRET`, or the setting a `tokenSetting` names) or the explicit `token` argument (§4.2).
+
+**Caravan's grammar.** A selected, non-empty bearer credential consists only of the bytes `0x21` through `0x7E`, inclusive (visible ASCII). This is Caravan's own grammar: RFC 6750's `b64token` ([§2.1](https://www.rfc-editor.org/rfc/rfc6750#section-2.1)) is narrower, and Caravan still accepts punctuation such as `!` and `#`. The space, control characters, DEL (`0x7F`) and every non-ASCII character are outside it, and so is a value that is not valid UTF-8 in the process environment.
+
+**Where it applies.** After an order selects the credential: the server's order (§7.1) for each served interface, and the caller's order (§7.2) for each client being built, an explicit `token` argument included. A credential outside the grammar is refused with `token-invalid`, which names the setting, or `token` for the explicit argument, never the value. The orders are unchanged, and these are not checked:
+
+* a credential that is not selected: an earlier source wins, or the callee is local;
+* an empty setting, which is unset (§2);
+* an explicit empty `token` argument: it is selected and sends no `Authorization` header;
+* a `function` callee, whose request the platform signs (§7.2).
+
+The caller checks refuse when the client is built; the serving checks refuse before any socket opens. In a resolve (§12), the clients being built are the explicit clients, with or without arguments. JSON vectors cannot carry undecodable bytes, so each SDK tests that case with real environment bytes in a fresh process.
+
+**Migration.** The grammar is an intentional compatibility break for some existing credentials. One that an SDK used to accept now refuses at start-up: for example a Latin-1 token such as one containing `é`, which the Python SDK sent and accepted as one byte, or a token containing a space, such as `a, Bearer b`.
+
+---
+
+## 8. Caller lookup
+
+For a plain `client(I)`:
+
+| Order | Source | Callee |
+|---:|---|---|
+| 1 | this process serves `I` | local, `reason: "self"`. A process never calls itself over the wire. Before serving begins, a process's role says what it will serve. Once serving has begun (a listener, a mount or a function adapter), the **active serving set** is authoritative, whatever the role says: an interface is local while some active owner serves it, and when the last owner stops (a listener closes, a function adapter's handler is discarded), it is no longer local. A role or `serve(A)` that names other interfaces does not make them local. A client's method picks its target when it is **called**, not when it is looked up, so a method saved before the serving set changed follows the current set. |
+| 2 | `CARAVAN_RPC_PEER_<S>` | `http` at that address. The table entry's `tokenSetting` and `timeout_ms` still apply. |
+| 3 | the `CARAVAN_RPC_PEERS` entry for `I` | per the entry, below |
+| 4 | nothing | local, `reason: "unset"` |
+
+Table entries:
+
+| `mode` | Keys | Callee |
+|---|---|---|
+| `inproc` | `mode` | local, `reason: "inproc"` |
+| `http` | `mode`; exactly one of `url` or `urlSetting`; optional `tokenSetting`, `timeout_ms` | `http` at `url`, or at the value of the setting `urlSetting` names |
+| `function` | `mode`; exactly one of `url` or `function_url`; optional `timeout_ms` | `function` at that address |
+
+* `lambda` is read as `function`, and `function_url` as `url`.
+* `timeout_ms` is a positive integer; the default is 30000.
+* `peers-invalid`: a table that is not a JSON object, a duplicate key, an entry key the mode does not allow, an unknown mode, a `urlSetting` or `tokenSetting` that does not match `[A-Za-z_][A-Za-z0-9_]*`, an address that is not a base address, an invalid `PEER_<S>`, or an invalid address named by `urlSetting`. The whole table is validated, even entries whose interface is not known and entries that `PEER_<S>` overrides.
+* `indirection-unset`: a `urlSetting` or `tokenSetting` naming an unset or empty setting, for a known interface this process does not serve.
+* A `PEER_<S>` for an interface the process does not know is ignored.
+
+**Request address.** A base address names the same callee with or without its optional trailing `/`. A caller removes that `/`, if present, and then appends the absolute wire path (`wire-v2.md` §1): `http://billing:9000` and `http://billing:9000/` both give `http://billing:9000/_caravan/rpc/Billing/charge`.
+
+**Local-only.** A wagon declared local-only (`@wagon(local=True)` in Python) must never be split. Settings or an explicit url that make it remote are `local-only` at the caller; serving it is `local-only` at the server.
+
+**Local-only clients.** The call-time choice in row 1 holds for every wagon that can be split. A local-only wagon is never split, and an SDK whose local-only interfaces may return values no proxy can forward (Rust: borrowed values) may hand out, for a local-only wagon only, the provider itself as its client: the provider registered when the client is built. Building such a client before a provider is registered is an error, and a client built before a provider is replaced keeps the old one; a client built afterwards gets the replacement. Rust's `#[wagon(local)]` clients work this way.
+
+---
+
+## 9. Lifecycle
+
+### 9.1 Standalone serving
+
+| State | `/_caravan/health` | RPC |
+|---|---|---|
+| starting: bound, before the boot hook returns | `503` | `503` after authentication |
+| ready | `200` | served |
+| draining: after the first `SIGTERM` or `SIGINT` | `503` | new calls `503` after authentication; calls in flight complete |
+
+* The SDK owns the listener and the signal handlers.
+* After draining, with no call in flight, the process exits `0`.
+* The **second delivered** stop signal exits at once with status **`128 + n`**, `n` being that second signal's number: `143` for `SIGTERM`, `130` for `SIGINT` (so `SIGTERM` then `SIGINT` exits `130`). The exact status is part of the contract and the process vectors check it.
+* Delivered signals are counted apart from the drain. A drain that something else began (under `main+serve:`, `main` returning) is not a signal: a signal during it is the first, and the drain completes.
+* An SDK may offer a hook that runs after the socket is bound and before ready (Python: `before_ready(handle)`).
+
+### 9.2 `main` and the role
+
+| Role | `main` returns | `main` raises | stop signal |
+|---|---|---|---|
+| none | `run` returns its value | `run` raises it | the application's own handling |
+| `serve:` | never runs | never runs | drain, exit `0` |
+| `main+serve:` | drain, exit `0` | log, drain, exit `1` | start the drain, interrupt `main`, exit `0` once drained |
+
+**Interrupting `main`.** Under `main+serve:`, the first stop signal starts the drain and interrupts `main`. If `main` handles the interruption and carries on, it keeps running while the server drains, until it returns or a second signal arrives, which exits at once (§9.1).
+
+*SDK note (Python):* the interruption is an exception raised in the main thread, the way `KeyboardInterrupt` is; it derives from `BaseException`, so `except Exception` does not catch it.
+
+**Signals and threads.** An SDK can install signal handlers only where the platform lets it: in Python, in the main thread. Standalone serving started in another thread installs none; the host stops it through the serving handle (Python: `ServingHandle.drain()`), and the stop signals keep whatever handling the host gave them.
+
+### 9.3 Refusal
+
+A refusal happens before any socket opens. The process writes **one line** to standard error and exits with status **`2`**:
+
+```
+caravan-rpc: refused: <code>: <name>[,<name>…]
+```
+
+Mounting and the function adapter raise the refusal to the application instead of exiting (Python: `caravan_rpc.StartupRefusal`, whose `line` is the same text).
+
+---
+
+## 10. Mounted routes
+
+Mounting adds the wire routes to an application that owns its own listener.
+
+* `/_caravan/rpc/{Interface}/{method}` and `/_caravan/health` — every `/_caravan/` path — go to the Wire 2 core.
+* Every other path, and the server's lifespan events, pass through to the application.
+* The application owns the port, its routes and its shutdown. The SDK installs no signal handler and reads no listen setting.
+* The SDK gives the application a handle with `ready` and `draining`. The routes are ready once mounted. They drain (health and new authenticated RPCs `503`, as in §9.1) while either of two separate inputs says so, and each is cleared only by what set it:
+  * the **host's drain request**, set and cleared through the handle; a lifespan event never clears it;
+  * the **lifespan drain**, set once no started lifespan is still running (the last running one has received the lifespan shutdown) and cleared when a lifespan startup completes.
+
+  The handle's `draining` reports the combined state.
+* **Ownership.** While a mount has an active owner, its interfaces are local to this process's clients (§8). Owners are counted, so when two mounts (or a mount and a listener) serve one interface it stays local until the last of them stops.
+  * **One owner per lifespan.** A server may run one lifespan per event loop. Each lifespan owns the interfaces from its completed startup until it completes its shutdown, or until it ends by any other path. Stopping one lifespan leaves the others serving.
+  * **The mount's own ownership** lasts from mounting until the first of: a lifespan startup completes (the lifespan owners take over), the application reports an explicit startup failure, or the mount is discarded. A server that runs no lifespan protocol therefore has the interfaces owned for as long as it keeps the mount. An application that fails on the lifespan without a startup reply leaves this ownership as it was, since servers read that as "lifespan unsupported" and keep serving.
+  * After the last lifespan stops, the interfaces are not local again until another lifespan startup completes.
+* Authentication is as in §7: `bearer` by default, fail-closed.
+* Python: `caravan_rpc.asgi.mount(app, *interfaces)` returns one framework-free ASGI 3 middleware with a `.handle`; the mount is discarded when that middleware is garbage-collected. An `async def` wagon method is awaited on the application's own event loop; a plain `def` method runs in a worker thread.
+* Paths are matched below the ASGI `root_path`: with `root_path` `/api`, the wire routes are `/api/_caravan/…`. `root_path` is removed from `path` only when `path` starts with it.
+* A repeated request field is combined with `, ` as HTTP allows, never reduced to one of its values. A repeated `Authorization` fails bearer authentication (§7), and repeated `Content-Length` values must agree (`400 bad-request` otherwise); values that agree are accepted. The standalone listener does the same.
+* **The HTTP layer's boundary.** An SDK's HTTP layer may reject a malformed request before wire dispatch with its own `400`, whose body need not be a wire error envelope: for example, an HTTP server that refuses conflicting `Content-Length` values while it parses the request. A request it passes on is checked by the wire core as above.
+
+---
+
+## 11. Refusal codes
+
+| Code | Meaning |
+|---|---|
+| `role-invalid` | `CARAVAN_RPC_ROLE` does not parse, or serving was requested with nothing to serve. |
+| `setting-collision` | Two known interfaces share a setting suffix. |
+| `peers-invalid` | `CARAVAN_RPC_PEERS`, a `PEER_<S>`, or an address a `urlSetting` names is invalid. |
+| `indirection-unset` | A `urlSetting` or `tokenSetting` names an unset or empty setting. |
+| `local-only` | A local-only wagon would be split, as a caller or as a server. |
+| `auth-invalid` | `CARAVAN_RPC_AUTH` is not `bearer`, `none` or `provider`. |
+| `auth-provider-on-http` | `provider` on a process listener, standalone or mounted. |
+| `bind-invalid` | `PORT` or `CARAVAN_RPC_BIND_ADDR` is set and invalid. |
+| `bind-missing` | `main+serve:` without `CARAVAN_RPC_BIND_ADDR`. |
+| `bind-conflict` | `main+serve:` with `CARAVAN_RPC_BIND_ADDR` on `PORT`'s port. |
+| `body-limit-invalid` | `CARAVAN_RPC_MAX_BODY_BYTES` is not a positive integer. |
+| `no-provider` | A served interface has no implementation. |
+| `token-missing` | A bearer-served interface has no token. |
+| `token-invalid` | The selected, non-empty bearer credential is outside Caravan's grammar, the bytes `0x21`–`0x7E` (§7.4); a value that is not valid UTF-8 in the process environment is outside it. |
+| `type-unsupported` | A served or split interface uses a type the SDK cannot bind to the wire. |
+
+---
+
+## 12. Vectors
+
+[`conformance/vectors/startup.json`](../conformance/vectors/startup.json) holds the shared cases. It is strict: unknown fields, duplicate ids and unknown refusal codes are rejected.
+
+| Key | Holds |
+|---|---|
+| `format` | `"build.caravanserai.rpc.startup-vectors"` |
+| `wireVersion` | `2` |
+| `casing` | `{interface, suffix}` |
+| `resolve` | `{id, description, runtime, phase, serving?, settings, registrations, explicit?, expect}`. `serving`, in phase `client` only, lists the interfaces the process serves now; absent means serving has not begun (§8). `expect` is `{outcome: "snapshot", snapshot}`, where each top-level key given is compared deeply and keys not given are not compared, or `{outcome: "refusal", code, names}`. `explicit` holds `clients: {I: {url?, token?, timeout_ms?}}` (the clients being built, §7.4) and at most one of `serve: {interfaces?, port?, host?, maxBodyBytes?}` and `mount: {interfaces?}`. |
+| `sequence` | `{id, description, runtime, settings, registrations, steps}`: several resolves in one process, in order. The settings are read at the first step, which is always a resolve, and never again. Each later step is one of `{"environment": {name: value}}` (the environment changes; an empty value unsets; every later resolve must ignore it), `{"register": [registration…]}` (adds a registration, or replaces the one with the same interface, as a later `provide` does) and `{"resolve": {phase, explicit?, expect}}`. A sequence includes a serve-phase resolve. An SDK runs it through its runtime layer, against the real environment. |
+| `process` | `{id, description, entry, args?, settings, steps, expect}`, run by the conformance runner against a start-up fixture. In a `cli` case's `args`, `{impl}` stands for the fixture's own implementation reference. |
+| `pair` | `{id, description, provider: {settings}, caller: {settings}, expect: {observed: {authorization, status}, reported}}`, run by the conformance runner with a provider command and a caller command. |
+
+Every SDK reads the `casing`, `resolve` and `sequence` cases directly and must make the same choices. A snapshot's nested shapes (§4.4) are validated strictly by the runner's parser, as the top-level keys are. The `process` and `pair` cases and their protocols are in [`conformance/startup-driver.md`](../conformance/startup-driver.md).

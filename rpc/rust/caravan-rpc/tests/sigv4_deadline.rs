@@ -2,7 +2,14 @@
 //! enforce their deadline across credential lookup, signing, and HTTP I/O, and
 //! never send a POST after deadline expiry.
 
+//!
+//! The function callee comes from the peer table, and the clients from
+//! `client_with` after the caller checks, in a fresh process whose settings
+//! and AWS variables are explicit.
+
 #![cfg(all(feature = "client", feature = "server"))]
+
+mod support;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -13,7 +20,7 @@ use axum::Router;
 use axum::routing::{get, post};
 use serde_json::json;
 
-use caravan_rpc::{PeerEntry, RpcError, RpcTransportError, wagon};
+use caravan_rpc::{ClientOptions, RpcError, RpcTransportError, client_with, wagon};
 
 #[wagon]
 pub trait SyncLambdaPing: Send + Sync {
@@ -26,11 +33,10 @@ pub trait AsyncLambdaPing: Send + Sync {
     async fn ping(&self, msg: &str) -> Result<String, RpcError>;
 }
 
-async fn spawn_slow_creds_server(delay: Duration) -> u16 {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+async fn spawn_slow_creds_server(port: u16, delay: Duration) {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
         .expect("bind slow creds server");
-    let port = listener.local_addr().expect("addr").port();
     let app = Router::new().route(
         "/creds",
         get(move || async move {
@@ -46,15 +52,12 @@ async fn spawn_slow_creds_server(delay: Duration) -> u16 {
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("serve creds");
     });
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    port
 }
 
-async fn spawn_counting_rpc_server(counter: Arc<AtomicUsize>) -> u16 {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+async fn spawn_counting_rpc_server(port: u16, counter: Arc<AtomicUsize>) {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
         .expect("bind rpc server");
-    let port = listener.local_addr().expect("addr").port();
     let app = Router::new().fallback(post(move |headers: axum::http::HeaderMap| {
         let counter = counter.clone();
         async move {
@@ -69,38 +72,48 @@ async fn spawn_counting_rpc_server(counter: Arc<AtomicUsize>) -> u16 {
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("serve rpc");
     });
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    port
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn sync_and_async_lambda_calls_respect_deadline_during_credential_lookup() {
-    let cred_port = spawn_slow_creds_server(Duration::from_millis(500)).await;
-    let post_count = Arc::new(AtomicUsize::new(0));
-    let rpc_port = spawn_counting_rpc_server(post_count.clone()).await;
+fn env_port(name: &str) -> u16 {
+    std::env::var(name).unwrap().parse().unwrap()
+}
 
-    // Configure AWS SDK to use the local delayed container credentials provider.
-    unsafe {
-        std::env::remove_var("AWS_ACCESS_KEY_ID");
-        std::env::remove_var("AWS_SECRET_ACCESS_KEY");
-        std::env::remove_var("AWS_SESSION_TOKEN");
-        std::env::remove_var("AWS_PROFILE");
-        std::env::remove_var("AWS_WEB_IDENTITY_TOKEN_FILE");
-        std::env::set_var("AWS_EC2_METADATA_DISABLED", "true");
-        std::env::set_var("AWS_REGION", "us-east-1");
-        std::env::set_var(
-            "AWS_CONTAINER_CREDENTIALS_FULL_URI",
-            format!("http://127.0.0.1:{cred_port}/creds"),
-        );
+#[test]
+fn sync_and_async_lambda_calls_respect_deadline_during_credential_lookup() {
+    const TEST: &str = "sync_and_async_lambda_calls_respect_deadline_during_credential_lookup";
+    if support::child(TEST) {
+        support::runtime().block_on(deadlines());
+        return;
     }
-
+    let cred_port = support::free_port();
+    let rpc_port = support::free_port();
     let function_url = format!("http://127.0.0.1:{rpc_port}");
+    let peers = format!(
+        r#"{{"SyncLambdaPing":{{"mode":"function","url":"{function_url}"}},"AsyncLambdaPing":{{"mode":"function","url":"{function_url}"}}}}"#
+    );
+    let creds = format!("http://127.0.0.1:{cred_port}/creds");
+    let out = support::spawn(
+        TEST,
+        &[
+            ("CARAVAN_RPC_PEERS", &peers),
+            ("AWS_EC2_METADATA_DISABLED", "true"),
+            ("AWS_REGION", "us-east-1"),
+            ("AWS_CONTAINER_CREDENTIALS_FULL_URI", &creds),
+            ("TEST_CRED_PORT", &cred_port.to_string()),
+            ("TEST_RPC_PORT", &rpc_port.to_string()),
+        ],
+    );
+    support::assert_exit(&out, 0);
+}
+
+async fn deadlines() {
+    spawn_slow_creds_server(env_port("TEST_CRED_PORT"), Duration::from_millis(500)).await;
+    let post_count = Arc::new(AtomicUsize::new(0));
+    spawn_counting_rpc_server(env_port("TEST_RPC_PORT"), post_count.clone()).await;
+    let timeout = |ms: u64| ClientOptions::new().timeout(Duration::from_millis(ms));
 
     // 1. Synchronous Lambda client with 80ms timeout against 500ms credential provider.
-    let sync_client = SyncLambdaPingHttpClient::from_peer(PeerEntry::Lambda {
-        function_url: function_url.clone(),
-    })
-    .with_timeout(Duration::from_millis(80));
+    let sync_client = client_with::<dyn SyncLambdaPing>(timeout(80)).unwrap();
 
     let t0 = Instant::now();
     let sync_err = sync_client.ping("hello").unwrap_err();
@@ -123,8 +136,7 @@ async fn sync_and_async_lambda_calls_respect_deadline_during_credential_lookup()
     );
 
     // 2. Asynchronous Lambda client with 80ms timeout against 500ms credential provider.
-    let async_client = AsyncLambdaPingHttpClient::from_peer(PeerEntry::Lambda { function_url })
-        .with_timeout(Duration::from_millis(80));
+    let async_client = client_with::<dyn AsyncLambdaPing>(timeout(80)).unwrap();
 
     let t1 = Instant::now();
     let async_err = async_client.ping("hello").await.unwrap_err();
@@ -155,7 +167,7 @@ async fn sync_and_async_lambda_calls_respect_deadline_during_credential_lookup()
     );
 
     // A canceled credential lookup must leave subsequent signed requests usable.
-    let client = async_client.with_timeout(Duration::from_secs(5));
+    let client = client_with::<dyn AsyncLambdaPing>(timeout(5_000)).unwrap();
     assert_eq!(client.ping("hello").await.unwrap(), "pong");
     assert_eq!(post_count.load(Ordering::SeqCst), 1);
 }

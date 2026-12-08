@@ -7,7 +7,10 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use caravan_rpc::{Bytes, RpcError, RpcRemoteError, current_trace_context, wagon};
+use caravan_rpc::{
+    Bytes, ClientError, ClientOptions, RpcError, RpcRemoteError, client_with, current_trace_context,
+    wagon,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -113,6 +116,11 @@ pub trait Conformance: Send + Sync {
         #[default = false] forward: bool,
         #[default = String::new()] text: String,
     ) -> Result<TraceReport, RpcError>;
+}
+
+/// A client the caller checks refused, as the error a method returns.
+pub fn client_error(e: ClientError) -> RpcError {
+    RpcError::Remote(RpcRemoteError::new("ClientError", e.to_string()))
 }
 
 pub struct ConformanceImpl {
@@ -228,8 +236,13 @@ impl Conformance for ConformanceImpl {
                     "downstream peer not configured",
                 )));
             };
-            let downstream = ConformanceHttpClient::new(url.clone())
-                .with_optional_token(self.shared_token.clone());
+            // The second hop: a wire client with an explicit address, after
+            // the caller checks; the trace context goes with it.
+            let mut options = ClientOptions::new().url(url.clone());
+            if let Some(token) = &self.shared_token {
+                options = options.token(token.clone());
+            }
+            let downstream = client_with::<ConformanceHttpClient>(options).map_err(client_error)?;
             let sub = downstream
                 .echo_trace_call()
                 .forward(false)

@@ -6,6 +6,8 @@
 
 This specification defines the HTTP/JSON wire convention spoken between a caller and a serving side of a split Caravan wagon, along with the `Conformance` reference interface, declarative vector format, and external client-driver protocol.
 
+How a process starts around the wire (its settings, roles, listen address, authentication mode, caller lookup, lifecycle and start-up refusals) is defined in [`startup-v2.md`](startup-v2.md).
+
 ---
 
 ## 1. Endpoints and Naming
@@ -32,7 +34,7 @@ This specification defines the HTTP/JSON wire convention spoken between a caller
 | `Content-Type` | Yes (for RPC) | Media type must be `application/json` (parameters such as `; charset=utf-8` are permitted). |
 | `X-Caravan-Rpc-Version` | Yes | Must be `"2"`. |
 | `X-Caravan-Rpc-Interface` | Yes | `<Interface>` bare when no committed interface description exists, or `<Interface>@<M.n.p>` when built against a semantic-versioned interface description. |
-| `Authorization` | When bearer auth is active | `Bearer <token>` (exact `"Bearer "` prefix followed by a non-empty token). Omitted when auth mode is `none` or when transport authentication is provided by the cloud function runtime. |
+| `Authorization` | When bearer auth is active | `Bearer <token>` (exact `"Bearer "` prefix followed by a non-empty token). Omitted when auth mode is `none`, or when the callee is a function address whose requests the platform signs (auth mode `provider`, [`startup-v2.md`](startup-v2.md) §7). |
 | `traceparent` | No | Optional W3C Trace Context header. Never rejected by the server; made available to the implementation and forwarded on outbound wire calls. |
 | `tracestate` | No | Optional W3C Trace Context header. Never rejected by the server; made available to the implementation and forwarded on outbound wire calls. |
 
@@ -121,7 +123,7 @@ Every Wire 2 server **must** execute the following 8 checks in exact order. No r
 | Step | Check | Reads body? | Failure HTTP status & `error.code` | Rule |
 |---:|---|---|---|---|
 | 1 | **Wire version** (`X-Caravan-Rpc-Version`) | No | `400` `unsupported-version` | Header missing or not `"2"`. |
-| 2 | **Authentication** (`Authorization`) | No | `401` `unauthenticated` | Active when bearer auth is configured (skipped only when auth mode is `none` or `provider`). Selects `{Interface}`'s per-interface token if registered, else the server's shared fallback token if configured (comparing against a constant-time dummy value when neither is configured). Missing or invalid credentials yield the identical `401` `unauthenticated` on known and unknown interfaces (an unauthenticated caller learns no names); a valid shared fallback token passes Step 2 and, on a ready server (Step 3), reaches Step 4 (`404` `unknown-interface`) for an unknown interface. |
+| 2 | **Authentication** (`Authorization`) | No | `401` `unauthenticated` | Active when bearer auth is configured (skipped when auth mode is `none`). Auth mode `provider` is allowed only under a function adapter: there this step instead requires the platform's per-request caller identity, failing with the same `401`; see [`startup-v2.md`](startup-v2.md) §7. Selects `{Interface}`'s per-interface token if registered, else the server's shared fallback token if configured (comparing against a constant-time dummy value when neither is configured). Missing or invalid credentials yield the identical `401` `unauthenticated` on known and unknown interfaces (an unauthenticated caller learns no names); a valid shared fallback token passes Step 2 and, on a ready server (Step 3), reaches Step 4 (`404` `unknown-interface`) for an unknown interface. |
 | 3 | **Readiness / drain** | No | `503` `unavailable` | Server starting or draining; response body names no interfaces or methods. |
 | 4 | **Interface and method** (`/{Interface}/{method}`) | No | `404` `unknown-interface` / `unknown-method` | Unknown `{Interface}` yields `unknown-interface`; unknown `{method}` on a registered `{Interface}` yields `unknown-method`. |
 | 5 | **Interface version** (`X-Caravan-Rpc-Interface`) | No | `400` `interface-mismatch` | Undescribed provider: must equal `<Interface>` bare (rejects missing header, wrong `<Interface>`, or any `@<version>` suffix). Described provider at `M.n.p`: must equal `<Interface>@<M.k.q>` with same `<Interface>`, same major `M`, and `k <= n` (naming provider version on mismatch). |

@@ -31,8 +31,10 @@ from caravan_rpc import (
     ContractBindingError,
     RpcRemoteError,
     RpcTransportError,
+    StartupRefusal,
     _codec,
     _registry,
+    _startup,
     client,
     current_trace_context,
     lambda_handler as lh_mod,
@@ -99,6 +101,8 @@ def _isolate():
     for k in env_keys:
         os.environ.pop(k, None)
     lh_mod.reload_from_env()
+    # A test sets its environment next; it reads the settings as a new process would.
+    _startup._reset_for_tests()
     yield
     _registry.clear()
     _codec._clear_cache()
@@ -114,7 +118,9 @@ def _make_event(
     headers: dict[str, str] | None = None,
     body: str | bytes = "",
     is_base64: bool = False,
+    iam: bool = True,
 ) -> dict:
+    """A Function URL v2.0 event; ``iam`` adds the caller identity AWS sets under ``AWS_IAM``."""
     if isinstance(body, bytes):
         if is_base64:
             body_str = base64.b64encode(body).decode("ascii")
@@ -122,11 +128,22 @@ def _make_event(
             body_str = body.decode("utf-8")
     else:
         body_str = body
+    request_context: dict = {"http": {"method": method, "path": path}}
+    if iam:
+        request_context["authorizer"] = {
+            "iam": {
+                "accessKey": "AKIAIOSFODNN7EXAMPLE",
+                "accountId": "111122223333",
+                "callerId": "AIDACKCEVSQ6C2EXAMPLE",
+                "userArn": "arn:aws:iam::111122223333:user/caller",
+                "userId": "AIDACKCEVSQ6C2EXAMPLE",
+            }
+        }
     return {
         "version": "2.0",
         "rawPath": path,
         "headers": headers or {},
-        "requestContext": {"http": {"method": method, "path": path}},
+        "requestContext": request_context,
         "body": body_str,
         "isBase64Encoded": is_base64,
     }
@@ -135,9 +152,8 @@ def _make_event(
 @pytest.mark.parametrize(("code", "message"), [("", "failure"), (7, "failure"), ("Example", None)])
 def test_lambda_invalid_logical_error_returns_internal(code, message):
     service = ValidatorImpl()
-    server = WireServer(auth_mode=AUTH_PROVIDER)
-    server.register(ValidateExtraction, impl=service)
-    handler = lh_mod.make_lambda_handler(ValidateExtraction, wire_server=server)
+    provide(ValidateExtraction, service)
+    handler = lh_mod.make_lambda_handler(ValidateExtraction)
     event = _make_event(
         "/_caravan/rpc/ValidateExtraction/fail_custom",
         headers={
@@ -157,11 +173,37 @@ def test_lambda_invalid_logical_error_returns_internal(code, message):
     assert isinstance(payload["error"]["message"], str)
 
 
-def test_lambda_handler_health_draining_and_8_step_precedence():
+def _drive_wire_core(ws: WireServer, event: dict) -> dict:
+    """Send a Function URL event straight to a wire core, as the adapter does."""
+    http_ctx = event["requestContext"]["http"]
+    resp = ws.handle_request(
+        http_ctx["method"],
+        http_ctx["path"],
+        event["headers"],
+        lambda limit: lh_mod._decode_event_body(event, limit),
+        platform_identity=lh_mod.platform_identity(event),
+    )
+    return {"statusCode": resp.status, "headers": resp.headers, "body": resp.body.decode("utf-8")}
+
+
+def test_wire_core_draining_health_is_503_with_no_interface_names():
+    # Draining is the owner's state (a stop signal, a host's drain request); the
+    # wire core answers it, so this drives WireServer directly.
     provide(ValidateExtraction, ValidatorImpl())
-    ws = WireServer(auth_mode=AUTH_PROVIDER, max_body_bytes=128)
+    ws = WireServer(auth_mode=AUTH_PROVIDER)
     ws.register(ValidateExtraction)
-    handler = lh_mod.make_lambda_handler(ValidateExtraction, wire_server=ws)
+    assert _drive_wire_core(ws, _make_event("/_caravan/health", method="GET"))["statusCode"] == 200
+
+    # Step 3: draining returns 503 with zero interface names.
+    ws.set_draining(True)
+    d_resp = _drive_wire_core(ws, _make_event("/_caravan/health", method="GET"))
+    assert d_resp["statusCode"] == 503
+    assert "ValidateExtraction" not in d_resp["body"]
+
+
+def test_lambda_handler_health_and_8_step_precedence():
+    provide(ValidateExtraction, ValidatorImpl())
+    handler = lh_mod.make_lambda_handler(ValidateExtraction, max_body_bytes=128)
 
     # Ready health.
     h_resp = handler(_make_event("/_caravan/health", method="GET"), None)
@@ -225,12 +267,6 @@ def test_lambda_handler_health_draining_and_8_step_precedence():
     assert s6["statusCode"] == 413
     assert json.loads(s6["body"])["error"]["code"] == "payload-too-large"
 
-    # Step 3: draining returns 503 with zero interface names.
-    ws.set_draining(True)
-    d_resp = handler(_make_event("/_caravan/health", method="GET"), None)
-    assert d_resp["statusCode"] == 503
-    assert "ValidateExtraction" not in d_resp["body"]
-
 
 def test_lambda_handler_async_base64_and_compiler_env_vars():
     # Exact env vars emitted by the compiler for Lambda seams (including empty INTERFACE_MODULE).
@@ -284,8 +320,8 @@ def test_local_end_to_end_sigv4_lambda_client_to_lambda_handler():
     """Exercise compiler-emitted mode='lambda' + function_url end-to-end locally."""
     pytest.importorskip("botocore")
     provide(ValidateExtraction, ValidatorImpl())
-    handler = lh_mod.make_lambda_handler(ValidateExtraction)
 
+    # Settings are read once, at first use, so they are in place before the handler.
     os.environ["AWS_ACCESS_KEY_ID"] = "AKIAIOSFODNN7EXAMPLE"
     os.environ["AWS_SECRET_ACCESS_KEY"] = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
     os.environ["CARAVAN_RPC_PEERS"] = json.dumps(
@@ -296,7 +332,10 @@ def test_local_end_to_end_sigv4_lambda_client_to_lambda_handler():
             }
         }
     )
-
+    # The caller side of this test stands for a different process from the
+    # function. A live handler owns ValidateExtraction, which would make the
+    # caller's own client local, so each request builds the handler after the
+    # caller has chosen the function and discards it once it has answered.
     captured_auth: list[str] = []
 
     def _bridge_to_lambda(req, timeout=None):
@@ -314,7 +353,7 @@ def test_local_end_to_end_sigv4_lambda_client_to_lambda_handler():
             body=req.data,
             is_base64=True,
         )
-        out = handler(event, None)
+        out = lh_mod.make_lambda_handler(ValidateExtraction)(event, None)
 
         class _Resp:
             status = out["statusCode"]
@@ -372,15 +411,24 @@ class FloatImpl:
 
 
 def test_lambda_handler_not_ready_before_provider_and_handles_float_overflow():
-    handler = lh_mod.make_lambda_handler(FloatSeam)
+    # The serving checks refuse an interface with no implementation by name.
+    with pytest.raises(StartupRefusal) as refused:
+        lh_mod.make_lambda_handler(FloatSeam)
+    assert (refused.value.code, refused.value.names) == ("no-provider", ("FloatSeam",))
+
+    # The wire core, driven directly without the serving checks, still answers
+    # 503 until a provider is registered.
+    ws = WireServer(auth_mode=AUTH_PROVIDER)
+    ws.register(FloatSeam)
 
     # Before provide(FloatSeam, ...), health and RPC both return 503 unavailable.
-    h_before = handler(_make_event("/_caravan/health", method="GET"), None)
+    h_before = _drive_wire_core(ws, _make_event("/_caravan/health", method="GET"))
     assert h_before["statusCode"] == 503
     assert "FloatSeam" not in h_before["body"]
     assert json.loads(h_before["body"])["error"]["code"] == "unavailable"
 
-    rpc_before = handler(
+    rpc_before = _drive_wire_core(
+        ws,
         _make_event(
             "/_caravan/rpc/FloatSeam/scale",
             headers={
@@ -390,14 +438,16 @@ def test_lambda_handler_not_ready_before_provider_and_handles_float_overflow():
             },
             body='{"args":{"factor":1.0}}',
         ),
-        None,
     )
     assert rpc_before["statusCode"] == 503
     assert "FloatSeam" not in rpc_before["body"]
     assert json.loads(rpc_before["body"])["error"]["code"] == "unavailable"
 
-    # Once provided, health returns 200 and a huge integer overflowing float returns 400 bad-argument.
+    # Once provided, the public factory builds the handler: health returns 200
+    # and a huge integer overflowing float returns 400 bad-argument.
     provide(FloatSeam, FloatImpl())
+    assert _drive_wire_core(ws, _make_event("/_caravan/health", method="GET"))["statusCode"] == 200
+    handler = lh_mod.make_lambda_handler(FloatSeam)
     h_after = handler(_make_event("/_caravan/health", method="GET"), None)
     assert h_after["statusCode"] == 200
     assert json.loads(h_after["body"]) == {"ok": True}
@@ -1544,9 +1594,14 @@ class LambdaFieldMappingImpl:
 
 
 def test_lambda_handler_excluded_fields_aliases_and_stdlib_dataclass_binding():
-    # Required InitVar fails immediately when binding the Lambda handler.
-    with pytest.raises(TypeError, match="required InitVar"):
+    # Required InitVar fails at the boot checks of the Lambda handler (type-unsupported).
+    provide(LambdaBadRequiredInitVarSeam, object())
+    with pytest.raises(StartupRefusal) as refused:
         lh_mod.make_lambda_handler(LambdaBadRequiredInitVarSeam)
+    assert refused.value.code == "type-unsupported"
+    assert refused.value.names == ("LambdaBadRequiredInitVarSeam",)
+    assert isinstance(refused.value.__cause__, TypeError)
+    assert "required InitVar" in str(refused.value.__cause__)
 
     impl = LambdaFieldMappingImpl()
     provide(LambdaFieldMappingSeam, impl)
@@ -1717,11 +1772,13 @@ class LambdaNativeSignoffImpl:
 
 
 def test_lambda_handler_five_native_adapter_signoff_cases():
-    # Case 5: invalid canonical struct key shortLabel raises ContractBindingError on bind.
-    with pytest.raises(ContractBindingError):
-        lh_mod.make_lambda_handler(LambdaBadCamelModelSeam)
-    with pytest.raises(ContractBindingError):
-        lh_mod.make_lambda_handler(LambdaBadCamelDCSeam)
+    # Case 5: invalid canonical struct key shortLabel is a type-unsupported refusal at boot.
+    for seam in (LambdaBadCamelModelSeam, LambdaBadCamelDCSeam):
+        provide(seam, object())
+        with pytest.raises(StartupRefusal) as refused:
+            lh_mod.make_lambda_handler(seam)
+        assert refused.value.code == "type-unsupported"
+        assert isinstance(refused.value.__cause__, ContractBindingError)
 
     impl = LambdaNativeSignoffImpl()
     provide(LambdaNativeSignoffSeam, impl)
@@ -1777,3 +1834,124 @@ def test_lambda_handler_five_native_adapter_signoff_cases():
         "inspect_excl_model", {"m": {"name": "bolt", "derived": 99}}
     )
     assert code_bad_ex == 400 and body_bad_ex["error"]["code"] == "bad-argument"
+
+
+# --------------------------------------------------------------------------- #
+# Function-adapter authentication: provider admits only the platform's identity.
+# --------------------------------------------------------------------------- #
+
+_RPC_HEADERS = {
+    "content-type": "application/json",
+    "x-caravan-rpc-version": "2",
+    "x-caravan-rpc-interface": "ValidateExtraction",
+}
+_RPC_BODY = json.dumps({"args": {"payload": {"name": "doc", "data": "AAE="}}})
+
+
+def test_function_adapter_auth_unset_admits_iam_identity_only():
+    provide(ValidateExtraction, ValidatorImpl())
+    handler = lh_mod.make_lambda_handler(ValidateExtraction)
+
+    served = handler(
+        _make_event("/_caravan/rpc/ValidateExtraction/validate", headers=_RPC_HEADERS, body=_RPC_BODY),
+        None,
+    )
+    assert served["statusCode"] == 200
+
+    # The same event from a Function URL with auth type NONE carries no authorizer.
+    known = handler(
+        _make_event(
+            "/_caravan/rpc/ValidateExtraction/validate",
+            headers=_RPC_HEADERS,
+            body=_RPC_BODY,
+            iam=False,
+        ),
+        None,
+    )
+    unknown = handler(
+        _make_event(
+            "/_caravan/rpc/Unknown/validate",
+            headers={**_RPC_HEADERS, "x-caravan-rpc-interface": "Unknown"},
+            body=_RPC_BODY,
+            iam=False,
+        ),
+        None,
+    )
+    assert known["statusCode"] == unknown["statusCode"] == 401
+    assert known["body"] == unknown["body"]
+    assert json.loads(known["body"])["error"]["code"] == "unauthenticated"
+    assert "ValidateExtraction" not in known["body"]
+
+
+@pytest.mark.parametrize("authorizer", [None, {}, {"iam": None}, {"iam": {}}, {"lambda": {"x": 1}}])
+def test_function_adapter_provider_rejects_events_without_iam(authorizer):
+    provide(ValidateExtraction, ValidatorImpl())
+    handler = lh_mod.make_lambda_handler(ValidateExtraction)
+    event = _make_event(
+        "/_caravan/rpc/ValidateExtraction/validate", headers=_RPC_HEADERS, body=_RPC_BODY, iam=False
+    )
+    if authorizer is not None:
+        event["requestContext"]["authorizer"] = authorizer
+    assert handler(event, None)["statusCode"] == 401
+
+
+def test_function_adapter_explicit_bearer_and_none():
+    provide(ValidateExtraction, ValidatorImpl())
+    os.environ["CARAVAN_RPC_AUTH"] = "bearer"
+    os.environ["CARAVAN_RPC_TOKEN_VALIDATE_EXTRACTION"] = "tok"
+    try:
+        handler = lh_mod.make_lambda_handler(ValidateExtraction)
+        no_token = handler(
+            _make_event("/_caravan/rpc/ValidateExtraction/validate", headers=_RPC_HEADERS, body=_RPC_BODY),
+            None,
+        )
+        assert no_token["statusCode"] == 401  # an IAM identity is not a bearer token
+        with_token = handler(
+            _make_event(
+                "/_caravan/rpc/ValidateExtraction/validate",
+                headers={**_RPC_HEADERS, "authorization": "Bearer tok"},
+                body=_RPC_BODY,
+                iam=False,
+            ),
+            None,
+        )
+        assert with_token["statusCode"] == 200
+    finally:
+        os.environ.pop("CARAVAN_RPC_AUTH", None)
+        os.environ.pop("CARAVAN_RPC_TOKEN_VALIDATE_EXTRACTION", None)
+
+
+def test_function_adapter_explicit_none_and_bearer_without_token(monkeypatch):
+    provide(ValidateExtraction, ValidatorImpl())
+    monkeypatch.setenv("CARAVAN_RPC_AUTH", "none")
+    handler = lh_mod.make_lambda_handler(ValidateExtraction)
+    open_event = _make_event(
+        "/_caravan/rpc/ValidateExtraction/validate", headers=_RPC_HEADERS, body=_RPC_BODY, iam=False
+    )
+    assert handler(open_event, None)["statusCode"] == 200
+
+    _startup._reset_for_tests()
+    monkeypatch.setenv("CARAVAN_RPC_AUTH", "bearer")
+    with pytest.raises(StartupRefusal) as refused:
+        lh_mod.make_lambda_handler(ValidateExtraction)
+    assert (refused.value.code, refused.value.names) == ("token-missing", ("ValidateExtraction",))
+
+
+def test_function_adapter_ignores_listen_settings_and_reads_role(monkeypatch):
+    # The compiler sets peer-<I> on function units; a function never binds.
+    monkeypatch.setenv("CARAVAN_RPC_ROLE", "peer-ValidateExtraction")
+    monkeypatch.setenv("PORT", "not-a-port")
+    monkeypatch.setenv("CARAVAN_RPC_BIND_ADDR", "nowhere")
+    provide(ValidateExtraction, ValidatorImpl())
+    handler = lh_mod.make_lambda_handler(ValidateExtraction)
+    assert handler(_make_event("/_caravan/health", method="GET"), None)["statusCode"] == 200
+
+
+def test_function_adapter_provider_on_http_listener_is_refused(monkeypatch):
+    from caravan_rpc import serve as serve_mod
+
+    monkeypatch.setenv("CARAVAN_RPC_AUTH", "provider")
+    provide(ValidateExtraction, ValidatorImpl())
+    with pytest.raises(SystemExit) as exited:
+        serve_mod(ValidateExtraction, port=0)
+    assert exited.value.code == 2

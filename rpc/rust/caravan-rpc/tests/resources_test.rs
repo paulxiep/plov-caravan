@@ -2,10 +2,14 @@
 //! `MessageQueue` inproc dispatch, `auto_register_resources`, and Wire 2 HTTP
 //! round-trips.
 
+#[cfg(all(feature = "client", feature = "server"))]
+#[macro_use]
+mod support;
+
 use std::sync::{Arc, Mutex};
 
 use caravan_rpc::resources::{BlobError, BlobStore, LocalFsBlobStore, auto_register_resources};
-use caravan_rpc::{__clear_registry_for_tests, client, provide};
+use caravan_rpc::{client, provide};
 
 static ENV_TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -18,7 +22,6 @@ fn env_test_guard() -> std::sync::MutexGuard<'static, ()> {
 #[test]
 fn localfs_roundtrip_via_client_dispatch() {
     let _guard = env_test_guard();
-    __clear_registry_for_tests();
 
     let tmp = tempfile::tempdir().unwrap();
     let store = LocalFsBlobStore::new(tmp.path().to_str().unwrap()).unwrap();
@@ -35,7 +38,6 @@ fn localfs_roundtrip_via_client_dispatch() {
 #[test]
 fn localfs_rejects_path_traversal() {
     let _guard = env_test_guard();
-    __clear_registry_for_tests();
 
     let tmp = tempfile::tempdir().unwrap();
     let store = LocalFsBlobStore::new(tmp.path().to_str().unwrap()).unwrap();
@@ -48,7 +50,6 @@ fn localfs_rejects_path_traversal() {
 #[test]
 fn auto_register_yaml_fallback_local_fs() {
     let _guard = env_test_guard();
-    __clear_registry_for_tests();
     unsafe {
         std::env::remove_var("CARAVAN_BLOB_BACKEND");
         std::env::remove_var("S3_ENDPOINT_URL");
@@ -77,7 +78,6 @@ blob_storage:
 #[test]
 fn auto_register_unsupported_queue_scheme_errors() {
     let _guard = env_test_guard();
-    __clear_registry_for_tests();
     unsafe {
         std::env::set_var("QUEUE_URL", "ftp://nope");
     }
@@ -96,17 +96,17 @@ fn auto_register_unsupported_queue_scheme_errors() {
 #[cfg(all(feature = "client", feature = "server"))]
 mod wire_resources {
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
 
     use serde_json::{Value, json};
 
+    use caravan_rpc::mount::Mount;
     use caravan_rpc::resources::blob_store::{
-        BlobError, BlobStore, BlobStoreHttpClient, LocalFsBlobStore, build_blob_store_router,
+        BlobError, BlobStore, BlobStoreHttpClient, LocalFsBlobStore,
     };
-    use caravan_rpc::resources::queue::{
-        MessageQueue, MessageQueueHttpClient, QueueError, build_message_queue_router,
-    };
-    use caravan_rpc::RpcError;
+    use caravan_rpc::resources::queue::{MessageQueue, MessageQueueHttpClient, QueueError};
+    use caravan_rpc::{ClientOptions, RpcError, client_with, provide};
+
+    use super::support;
 
     struct InMemoryQueue {
         items: Mutex<Vec<(String, Value)>>,
@@ -154,20 +154,23 @@ mod wire_resources {
         }
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn blob_store_http_wire_v2_roundtrip() {
+    #[test]
+    fn blob_store_http_wire_v2_roundtrip() {
+        in_child!("wire_resources::blob_store_http_wire_v2_roundtrip", &[("CARAVAN_RPC_AUTH", "none")], blob_store_http_wire_v2_roundtrip_body())
+    }
+
+    async fn blob_store_http_wire_v2_roundtrip_body() {
         let tmp = tempfile::tempdir().unwrap();
         let store: Arc<dyn BlobStore> =
             Arc::new(LocalFsBlobStore::new(tmp.path().to_str().unwrap()).unwrap());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let router = build_blob_store_router(store);
-        tokio::spawn(async move {
-            axum::serve(listener, router).await.unwrap();
-        });
-        tokio::time::sleep(Duration::from_millis(30)).await;
+        provide::<dyn BlobStore>(store);
+        let mounted = Mount::new().interface::<dyn BlobStore>().build().unwrap();
+        let port = support::serve_routes(mounted.routes()).await;
 
-        let client = BlobStoreHttpClient::new(format!("http://127.0.0.1:{port}"));
+        let client = client_with::<BlobStoreHttpClient>(
+            ClientOptions::new().url(format!("http://127.0.0.1:{port}")),
+        )
+        .unwrap();
         let binary = [0xff_u8, 0x00, 0xfe, 0x80];
         client.put("bin/data.bin", &binary).unwrap();
         assert!(client.exists("bin/data.bin").unwrap());
@@ -181,18 +184,21 @@ mod wire_resources {
         assert!(!client.exists("bin/data.bin").unwrap());
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn message_queue_http_wire_v2_roundtrip() {
-        let queue: Arc<dyn MessageQueue> = Arc::new(InMemoryQueue::new());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let router = build_message_queue_router(queue);
-        tokio::spawn(async move {
-            axum::serve(listener, router).await.unwrap();
-        });
-        tokio::time::sleep(Duration::from_millis(30)).await;
+    #[test]
+    fn message_queue_http_wire_v2_roundtrip() {
+        in_child!("wire_resources::message_queue_http_wire_v2_roundtrip", &[("CARAVAN_RPC_AUTH", "none")], message_queue_http_wire_v2_roundtrip_body())
+    }
 
-        let client = MessageQueueHttpClient::new(format!("http://127.0.0.1:{port}"));
+    async fn message_queue_http_wire_v2_roundtrip_body() {
+        let queue: Arc<dyn MessageQueue> = Arc::new(InMemoryQueue::new());
+        provide::<dyn MessageQueue>(queue);
+        let mounted = Mount::new().interface::<dyn MessageQueue>().build().unwrap();
+        let port = support::serve_routes(mounted.routes()).await;
+
+        let client = client_with::<MessageQueueHttpClient>(
+            ClientOptions::new().url(format!("http://127.0.0.1:{port}")),
+        )
+        .unwrap();
         let msg = json!({"order_id": 42, "ok": true});
         let id = client.publish("orders", &msg).unwrap();
         assert_eq!(id, "msg-1");

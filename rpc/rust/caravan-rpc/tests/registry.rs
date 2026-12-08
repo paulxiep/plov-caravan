@@ -3,39 +3,16 @@
 
 #![allow(dead_code)]
 
-use std::collections::HashMap;
+#[cfg(all(feature = "client", feature = "server"))]
+#[macro_use]
+mod support;
+
 use std::sync::Arc;
 
-use caravan_rpc::peers::{
-    PeerEntry, __clear_table_override_for_tests, __set_table_override_for_tests,
-};
 use caravan_rpc::{
-    RpcError, WagonMetadata, client, is_provided, provide, try_client, wagon, wagon_metadata,
+    ClientError, ClientOptions, RpcError, WagonMetadata, client, client_with, is_provided,
+    provide, try_client, wagon, wagon_metadata,
 };
-
-struct PeerOverride;
-
-impl PeerOverride {
-    fn set(entries: &[(&str, PeerEntry)]) -> Self {
-        let mut map = HashMap::new();
-        for (k, v) in entries {
-            map.insert((*k).to_string(), v.clone());
-        }
-        __set_table_override_for_tests(map);
-        Self
-    }
-
-    fn empty() -> Self {
-        __set_table_override_for_tests(HashMap::new());
-        Self
-    }
-}
-
-impl Drop for PeerOverride {
-    fn drop(&mut self) {
-        __clear_table_override_for_tests();
-    }
-}
 
 #[wagon]
 trait Greeter: Send + Sync {
@@ -51,7 +28,6 @@ impl Greeter for ShoutGreeter {
 
 #[test]
 fn provide_then_client_returns_registered_impl() {
-    let _g = PeerOverride::empty();
     provide::<dyn Greeter>(Arc::new(ShoutGreeter));
 
     let g = client::<dyn Greeter>();
@@ -86,11 +62,14 @@ impl Adder for BiasedAdder {
 
 #[test]
 fn re_provide_replaces_prior_impl() {
-    let _g = PeerOverride::empty();
     provide::<dyn Adder>(Arc::new(PlainAdder));
-    assert_eq!(client::<dyn Adder>().add(2, 3).unwrap(), 5);
+    let saved = client::<dyn Adder>();
+    assert_eq!(saved.add(2, 3).unwrap(), 5);
 
+    // A `#[wagon]` client calls the provider registered when the call is made:
+    // a saved client and a new one both reach the replacement.
     provide::<dyn Adder>(Arc::new(BiasedAdder));
+    assert_eq!(saved.add(2, 3).unwrap(), 105);
     assert_eq!(client::<dyn Adder>().add(2, 3).unwrap(), 105);
 }
 
@@ -99,11 +78,13 @@ trait NeverRegistered: Send + Sync {
     fn unreachable(&self) -> Result<i32, RpcError>;
 }
 
+/// A `#[wagon]` client needs no provider when it is built; a call that stays
+/// in process with none registered reports the missing provider.
 #[test]
-#[should_panic(expected = "no impl registered")]
-fn client_panics_when_no_impl_registered() {
-    let _g = PeerOverride::empty();
-    let _ = client::<dyn NeverRegistered>();
+fn client_reports_a_missing_provider_when_called() {
+    let c = client::<dyn NeverRegistered>();
+    let err = c.unreachable().unwrap_err();
+    assert!(err.to_string().contains("no impl registered"), "{err}");
 }
 
 #[wagon]
@@ -120,7 +101,6 @@ impl OptionalSeam for PingImpl {
 
 #[test]
 fn try_client_returns_none_when_no_impl_registered() {
-    let _g = PeerOverride::empty();
     assert!(try_client::<dyn OptionalSeam>().is_none());
     assert!(!is_provided::<dyn OptionalSeam>());
 
@@ -130,6 +110,10 @@ fn try_client_returns_none_when_no_impl_registered() {
     let s = try_client::<dyn OptionalSeam>().expect("just registered");
     assert_eq!(s.ping().unwrap(), "pong");
 }
+
+// Which callee answers, by the peer table, each in a fresh process with that
+// table as its only peer setting. The local provider answers one value and
+// the remote callee another, so the answer says which one was called.
 
 #[wagon]
 trait InprocSeam: Send + Sync {
@@ -141,13 +125,6 @@ impl InprocSeam for InprocImpl {
     fn value(&self) -> Result<i32, RpcError> {
         Ok(42)
     }
-}
-
-#[test]
-fn inproc_mode_override_behaves_like_no_override() {
-    let _g = PeerOverride::set(&[("InprocSeam", PeerEntry::Inproc)]);
-    provide::<dyn InprocSeam>(Arc::new(InprocImpl));
-    assert_eq!(client::<dyn InprocSeam>().value().unwrap(), 42);
 }
 
 #[wagon]
@@ -162,23 +139,6 @@ impl HttpSeam for HttpSeamLocal {
     }
 }
 
-#[test]
-fn http_mode_override_returns_macro_generated_http_client() {
-    let _g = PeerOverride::set(&[(
-        "HttpSeam",
-        PeerEntry::Http {
-            url: "http://unreachable:9".to_string(),
-        },
-    )]);
-    let local: Arc<dyn HttpSeam> = Arc::new(HttpSeamLocal);
-    provide::<dyn HttpSeam>(Arc::clone(&local));
-
-    let h = client::<dyn HttpSeam>();
-    let h_ptr = Arc::as_ptr(&h) as *const ();
-    let local_ptr = Arc::as_ptr(&local) as *const ();
-    assert_ne!(h_ptr, local_ptr, "expected HttpClient adapter, got local");
-}
-
 #[wagon]
 trait LambdaSeam: Send + Sync {
     fn anything(&self) -> Result<i32, RpcError>;
@@ -191,24 +151,173 @@ impl LambdaSeam for LambdaImpl {
     }
 }
 
-#[test]
-fn lambda_mode_override_returns_macro_generated_client() {
-    let _g = PeerOverride::set(&[(
-        "LambdaSeam",
-        PeerEntry::Lambda {
-            function_url: "https://abc.lambda-url.us-east-1.on.aws/".to_string(),
-        },
-    )]);
-    let local: Arc<dyn LambdaSeam> = Arc::new(LambdaImpl);
-    provide::<dyn LambdaSeam>(Arc::clone(&local));
+/// One request a stub callee received: its path and `Authorization` field.
+#[cfg(all(feature = "client", feature = "server"))]
+type Seen = Arc<std::sync::Mutex<Vec<(String, String)>>>;
 
-    let h = client::<dyn LambdaSeam>();
-    let h_ptr = Arc::as_ptr(&h) as *const ();
-    let local_ptr = Arc::as_ptr(&local) as *const ();
-    assert_ne!(
-        h_ptr, local_ptr,
-        "expected Lambda adapter from inventory factory, got local impl"
+/// A stub callee on a free port that answers every call with `result` and
+/// records what it received; it runs on `rt` until the test ends.
+#[cfg(all(feature = "client", feature = "server"))]
+fn stub_callee(rt: &tokio::runtime::Runtime, result: serde_json::Value) -> (u16, Seen) {
+    let seen: Seen = Arc::default();
+    let record = Arc::clone(&seen);
+    let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
+        let record = Arc::clone(&record);
+        let result = result.clone();
+        async move {
+            let auth = req
+                .headers()
+                .get("authorization")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_string();
+            record.lock().unwrap().push((req.uri().path().to_string(), auth));
+            (
+                [("x-caravan-rpc-version", "2"), ("content-type", "application/json")],
+                serde_json::json!({"ok": true, "result": result}).to_string(),
+            )
+        }
+    });
+    let listener = rt
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    rt.spawn(async move { axum::serve(listener, app).await });
+    (port, seen)
+}
+
+#[cfg(all(feature = "client", feature = "server"))]
+#[test]
+fn an_inproc_table_entry_calls_the_local_provider() {
+    in_child!(
+        "an_inproc_table_entry_calls_the_local_provider",
+        &[("CARAVAN_RPC_PEERS", r#"{"InprocSeam":{"mode":"inproc"}}"#)],
+        async {
+            provide::<dyn InprocSeam>(Arc::new(InprocImpl));
+            let c = client::<dyn InprocSeam>();
+            assert_eq!(c.value().unwrap(), 42);
+            // Its calls stay in process: it has no wire client.
+            assert!(matches!(
+                client_with::<InprocSeamHttpClient>(ClientOptions::new()),
+                Err(ClientError::NotRemote("InprocSeam"))
+            ));
+        }
+    )
+}
+
+#[cfg(all(feature = "client", feature = "server"))]
+#[test]
+fn an_http_table_entry_calls_the_remote_callee() {
+    const TEST: &str = "an_http_table_entry_calls_the_remote_callee";
+    if support::child(TEST) {
+        provide::<dyn HttpSeam>(Arc::new(HttpSeamLocal));
+        assert_eq!(client::<dyn HttpSeam>().label().unwrap(), "remote");
+        return;
+    }
+    let rt = support::runtime();
+    let (port, seen) = stub_callee(&rt, serde_json::json!("remote"));
+    let peers = format!(r#"{{"HttpSeam":{{"mode":"http","url":"http://127.0.0.1:{port}"}}}}"#);
+    let out = support::spawn(
+        TEST,
+        &[("CARAVAN_RPC_PEERS", &peers), ("CARAVAN_RPC_SHARED_SECRET", "s")],
     );
+    support::assert_exit(&out, 0);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [("/_caravan/rpc/HttpSeam/label".to_string(), "Bearer s".to_string())]
+    );
+}
+
+/// An explicit token argument and a setting are told apart by type: a
+/// `tokenSetting` may name a setting called `explicit`, whose value is sent
+/// and checked like any other setting's (`wire/startup-v2.md` §7.2, §7.4).
+/// `TEST_TOKEN` set gives the client that explicit argument.
+#[cfg(all(feature = "client", feature = "server"))]
+#[test]
+fn a_token_setting_named_explicit_is_a_setting() {
+    const TEST: &str = "a_token_setting_named_explicit_is_a_setting";
+    if support::child(TEST) {
+        provide::<dyn HttpSeam>(Arc::new(HttpSeamLocal));
+        let mut options = ClientOptions::new();
+        if let Ok(token) = std::env::var("TEST_TOKEN") {
+            options = options.token(token);
+        }
+        match client_with::<dyn HttpSeam>(options) {
+            Ok(c) => println!("called: {}", c.label().unwrap()),
+            Err(ClientError::Refused(r)) => println!("refused: {}", r.line()),
+            Err(e) => panic!("{e}"),
+        }
+        return;
+    }
+    let run = |value: &str, token: Option<&str>| {
+        let rt = support::runtime();
+        let (port, seen) = stub_callee(&rt, serde_json::json!("remote"));
+        let peers = format!(
+            r#"{{"HttpSeam":{{"mode":"http","url":"http://127.0.0.1:{port}","tokenSetting":"explicit"}}}}"#
+        );
+        let mut settings = vec![("CARAVAN_RPC_PEERS", peers.as_str()), ("explicit", value)];
+        if let Some(token) = token {
+            settings.push(("TEST_TOKEN", token));
+        }
+        let out = support::spawn(TEST, &settings);
+        support::assert_exit(&out, 0);
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        let auth: Vec<String> = seen.lock().unwrap().iter().map(|(_, a)| a.clone()).collect();
+        (stdout, auth)
+    };
+    // The setting's value reaches the callee.
+    let (stdout, auth) = run("from-setting", None);
+    assert!(stdout.contains("called: remote"), "{stdout}");
+    assert_eq!(auth, ["Bearer from-setting"]);
+    // An invalid value in that selected setting refuses, naming the setting.
+    let (stdout, auth) = run("from setting", None);
+    assert!(stdout.contains("refused: caravan-rpc: refused: token-invalid: explicit"), "{stdout}");
+    assert!(auth.is_empty(), "{auth:?}");
+    // A real explicit argument wins over it.
+    let (stdout, auth) = run("from-setting", Some("from-argument"));
+    assert!(stdout.contains("called: remote"), "{stdout}");
+    assert_eq!(auth, ["Bearer from-argument"]);
+    // An explicit empty argument is selected and sends no header; the
+    // malformed setting it shadows is not checked.
+    let (stdout, auth) = run("from setting", Some(""));
+    assert!(stdout.contains("called: remote"), "{stdout}");
+    assert_eq!(auth, [""]);
+    // An explicit argument outside the grammar is named as the argument.
+    let (stdout, auth) = run("from-setting", Some("from argument"));
+    assert!(stdout.contains("refused: caravan-rpc: refused: token-invalid: token"), "{stdout}");
+    assert!(!stdout.contains("from argument"), "{stdout}");
+    assert!(auth.is_empty(), "{auth:?}");
+}
+
+#[cfg(all(feature = "client", feature = "server"))]
+#[test]
+fn a_function_table_entry_calls_the_remote_callee_signed() {
+    const TEST: &str = "a_function_table_entry_calls_the_remote_callee_signed";
+    if support::child(TEST) {
+        provide::<dyn LambdaSeam>(Arc::new(LambdaImpl));
+        assert_eq!(client::<dyn LambdaSeam>().anything().unwrap(), 70);
+        return;
+    }
+    let rt = support::runtime();
+    let (port, seen) = stub_callee(&rt, serde_json::json!(70));
+    let peers = format!(r#"{{"LambdaSeam":{{"mode":"function","url":"http://127.0.0.1:{port}"}}}}"#);
+    let out = support::spawn(
+        TEST,
+        &[
+            ("CARAVAN_RPC_PEERS", &peers),
+            ("CARAVAN_RPC_SHARED_SECRET", "s"),
+            ("AWS_ACCESS_KEY_ID", "AKIDEXAMPLE"),
+            ("AWS_SECRET_ACCESS_KEY", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"),
+            ("AWS_REGION", "us-east-1"),
+            ("AWS_EC2_METADATA_DISABLED", "true"),
+        ],
+    );
+    support::assert_exit(&out, 0);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!(seen[0].0, "/_caravan/rpc/LambdaSeam/anything");
+    // Signed by the platform, never sent the bearer token.
+    assert!(seen[0].1.starts_with("AWS4-HMAC-SHA256 "), "{seen:?}");
 }
 
 #[wagon]
@@ -237,7 +346,6 @@ impl BetaSeam for BetaImpl {
 
 #[test]
 fn distinct_traits_are_keyed_independently() {
-    let _g = PeerOverride::empty();
     provide::<dyn AlphaSeam>(Arc::new(AlphaImpl));
     provide::<dyn BetaSeam>(Arc::new(BetaImpl));
 
@@ -268,7 +376,6 @@ trait LegacyIdentitySeam: Send + Sync {
 
 #[test]
 fn local_and_identity_wagons_register_metadata_and_run_inproc() {
-    let _g = PeerOverride::empty();
     provide::<dyn LocalCounter>(Arc::new(AtomicCounter(0.into())));
 
     let a = client::<dyn LocalCounter>();
@@ -292,4 +399,46 @@ fn local_and_identity_wagons_register_metadata_and_run_inproc() {
             local_only: true,
         })
     );
+}
+
+#[wagon(local)]
+trait LocalVersion: Send + Sync {
+    fn version(&self) -> i64;
+}
+
+struct Version(i64);
+impl LocalVersion for Version {
+    fn version(&self) -> i64 {
+        self.0
+    }
+}
+
+/// The documented exception for a `#[wagon(local)]` trait: its client is the
+/// provider registered when the client was built. Building it before
+/// `provide` panics (and `client_with` says so); after a replacement, a saved
+/// client keeps the provider it was built with and a new client gets the
+/// replacement.
+#[cfg(all(feature = "client", feature = "server"))]
+#[test]
+fn a_local_only_client_is_the_provider_registered_when_built() {
+    in_child!(
+        "a_local_only_client_is_the_provider_registered_when_built",
+        &[],
+        async {
+            let early = std::panic::catch_unwind(|| client::<dyn LocalVersion>());
+            let message = early.map(|_| ()).unwrap_err();
+            let message = message.downcast_ref::<String>().unwrap();
+            assert!(message.contains("no impl registered"), "{message}");
+            assert!(matches!(
+                client_with::<dyn LocalVersion>(ClientOptions::new()),
+                Err(ClientError::NoProvider(_))
+            ));
+
+            provide::<dyn LocalVersion>(Arc::new(Version(1)));
+            let saved = client::<dyn LocalVersion>();
+            provide::<dyn LocalVersion>(Arc::new(Version(2)));
+            assert_eq!(saved.version(), 1);
+            assert_eq!(client::<dyn LocalVersion>().version(), 2);
+        }
+    )
 }

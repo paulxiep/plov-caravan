@@ -1,0 +1,81 @@
+error[E0425]: cannot find function `peer_for` in crate `caravan_rpc`
+  --> tests/trybuild/fail/no_unchecked_client.rs:14:26
+   |
+14 |     let _ = caravan_rpc::peer_for("Ledger");
+   |                          ^^^^^^^^ not found in `caravan_rpc`
+
+error[E0603]: module `dispatch` is private
+  --> tests/trybuild/fail/no_unchecked_client.rs:15:26
+   |
+15 |     let _ = caravan_rpc::dispatch::DispatchOptions::default();
+   |                          ^^^^^^^^  --------------- struct `DispatchOptions` is not publicly re-exported
+   |                          |
+   |                          private module
+   |
+note: the module `dispatch` is defined here
+  --> src/lib.rs
+   |
+   | mod dispatch;
+   | ^^^^^^^^^^^^
+
+error[E0599]: no associated function or constant named `new` found for struct `LedgerHttpClient` in the current scope
+  --> tests/trybuild/fail/no_unchecked_client.rs:12:31
+   |
+ 6 | #[wagon]
+   | -------- associated function or constant `new` not found for this struct
+...
+12 |     let _ = LedgerHttpClient::new("http://127.0.0.1:9");
+   |                               ^^^ associated function or constant not found in `LedgerHttpClient`
+   |
+   = help: items from traits can only be used if the trait is implemented and in scope
+   = note: the following traits define an item `new`, perhaps you need to implement one of them:
+           candidate #1: `aws_lc_rs::aead::BoundKey`
+           candidate #2: `crypto_common::KeyInit`
+           candidate #3: `crypto_common::KeyInit`
+           candidate #4: `crypto_common::KeyIvInit`
+           candidate #5: `crypto_common::KeyIvInit`
+           candidate #6: `crypto_common::TryKeyInit`
+           candidate #7: `digest::VariableOutput`
+           candidate #8: `digest::block_api::VariableOutputCore`
+           candidate #9: `digest::core_api::VariableOutputCore`
+           candidate #10: `digest::digest::Digest`
+           candidate #11: `digest::digest::Digest`
+           candidate #12: `ring::aead::BoundKey`
+           candidate #13: `simdutf8::basic::imp::ChunkedUtf8Validator`
+           candidate #14: `simdutf8::basic::imp::Utf8Validator`
+           candidate #15: `typenum::marker_traits::Bit`
+           candidate #16: `vsimd::isa::InstructionSet`
+
+error[E0599]: no associated function or constant named `from_peer` found for struct `LedgerHttpClient` in the current scope
+  --> tests/trybuild/fail/no_unchecked_client.rs:13:31
+   |
+ 6 | #[wagon]
+   | -------- associated function or constant `from_peer` not found for this struct
+...
+13 |     let _ = LedgerHttpClient::from_peer(PeerEntry::Http { url: "http://127.0.0.1:9".into() });
+   |                               ^^^^^^^^^ associated function or constant not found in `LedgerHttpClient`
+   |
+help: there is an associated function `from_ref` with a similar name
+   |
+13 -     let _ = LedgerHttpClient::from_peer(PeerEntry::Http { url: "http://127.0.0.1:9".into() });
+13 +     let _ = LedgerHttpClient::from_ref(PeerEntry::Http { url: "http://127.0.0.1:9".into() });
+   |
+
+error[E0624]: associated function `over` is private
+  --> tests/trybuild/fail/no_unchecked_client.rs:16:51
+   |
+16 |     let _ = caravan_rpc::__macro_support::Remote::over;
+   |                                                   ^^^^ private associated function
+   |
+  ::: src/startup.rs
+   |
+   |     pub(crate) fn over(route: ClientRoute) -> Self {
+   |     ---------------------------------------------- private associated function defined here
+
+error[E0609]: no field `construct_with` on type `&caravan_rpc::HttpAdapterFactory`
+  --> tests/trybuild/fail/no_unchecked_client.rs:18:26
+   |
+18 |         let _ = (factory.construct_with)(PeerEntry::Inproc, Default::default());
+   |                          ^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `interface_name`, `type_id_fn`, `client_type_id_fn`, `construct`, `construct_client`

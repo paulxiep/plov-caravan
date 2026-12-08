@@ -33,13 +33,16 @@ from caravan_rpc import (
     RpcTransportError,
     _codec,
     _registry,
+    _startup,
     client,
     current_trace_context,
     provide,
     trace_context,
     wagon,
 )
-from caravan_rpc._wire import AUTH_BEARER, WireServer
+from caravan_rpc._resolve import ServeArgs
+from caravan_rpc._wire import WireServer
+from caravan_rpc._startup import serve_standalone
 from caravan_rpc.serve import (
     _make_handler,
     _parse_impl_ref,
@@ -119,44 +122,61 @@ def _pick_free_port() -> int:
 
 
 @contextlib.contextmanager
-def _running_server(
-    interface_cls,
-    *,
-    secret: str | None = None,
-    max_body_bytes: int | None = None,
-    wire_server: WireServer | None = None,
-):
-    port = _pick_free_port()
-    handler_cls = _make_handler(
-        interface_cls,
-        secret,
-        max_body_bytes=max_body_bytes,
-        wire_server=wire_server,
+def _serving(interface_cls, *, settings: dict[str, str], max_body_bytes: int | None = None):
+    """A test server built by the serving path from settings the test states.
+
+    The settings are resolved on their own (not the process snapshot), and the
+    interface is not marked as served, so this process's clients still call it
+    over HTTP.
+    """
+    plan = _startup.prepare(
+        runtime="process",
+        serve_args=ServeArgs(
+            interfaces=(interface_cls.__name__,),
+            port=0,
+            host="127.0.0.1",
+            max_body_bytes=max_body_bytes,
+        ),
+        classes=[interface_cls],
+        ready=True,
+        with_settings=settings,
     )
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler_cls)
+    handler_cls = _make_handler(interface_cls, wire_server=plan.wire_server)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+    port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        for _ in range(50):
-            with contextlib.closing(socket.socket()) as probe:
-                probe.settimeout(0.05)
-                try:
-                    probe.connect(("127.0.0.1", port))
-                    break
-                except OSError:
-                    time.sleep(0.01)
-        yield port
+        yield port, plan.wire_server
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
 
 
+@contextlib.contextmanager
+def _running_server(
+    interface_cls,
+    *,
+    secret: str | None = None,
+    auth: str | None = None,
+    max_body_bytes: int | None = None,
+):
+    """Serve ``interface_cls`` with a shared token, or with ``auth="none"`` asked for explicitly."""
+    settings: dict[str, str] = {}
+    if secret is not None:
+        settings["CARAVAN_RPC_SHARED_SECRET"] = secret
+    if auth is not None:
+        settings["CARAVAN_RPC_AUTH"] = auth
+    with _serving(interface_cls, settings=settings, max_body_bytes=max_body_bytes) as (port, _):
+        yield port
+
+
 def test_e2e_real_http_roundtrip_sync_async_and_trace():
     impl = GeminiExtractor()
     provide(LLMExtraction, impl)
 
-    with _running_server(LLMExtraction) as port:
+    with _running_server(LLMExtraction, auth="none") as port:
         os.environ["CARAVAN_RPC_PEERS"] = json.dumps(
             {"LLMExtraction": {"mode": "http", "url": f"http://127.0.0.1:{port}"}}
         )
@@ -177,7 +197,7 @@ def test_e2e_real_http_roundtrip_sync_async_and_trace():
 def test_e2e_decoder_recursion_returns_step_specific_errors():
     impl = GeminiExtractor()
     provide(LLMExtraction, impl)
-    with _running_server(LLMExtraction) as port:
+    with _running_server(LLMExtraction, auth="none") as port:
         peer = client(LLMExtraction, url=f"http://127.0.0.1:{port}")
         for decoder, code in (
             ("caravan_rpc._wire.parse_json_strict", "bad-request"),
@@ -196,7 +216,7 @@ def test_e2e_remote_exception_returns_200_ok_false():
     impl = BrokenExtractor()
     provide(LLMExtraction, impl)
 
-    with _running_server(LLMExtraction) as port:
+    with _running_server(LLMExtraction, auth="none") as port:
         os.environ["CARAVAN_RPC_PEERS"] = json.dumps(
             {"LLMExtraction": {"mode": "http", "url": f"http://127.0.0.1:{port}"}}
         )
@@ -265,17 +285,16 @@ def test_e2e_bearer_auth_and_unknown_interface_precedence():
         assert err_u.value.code == 404
         assert json.loads(err_u.value.read())["error"]["code"] == "unknown-interface"
 
-        os.environ["CARAVAN_RPC_SHARED_SECRET"] = secret
-        assert client(LLMExtraction).extract().vendor == "gemini:"
+        # Settings were read at the first client(); an explicit token wins for this proxy.
+        assert client(LLMExtraction, token=secret).extract().vendor == "gemini:"
 
 
 def test_e2e_health_draining_and_413_payload_too_large():
     impl = GeminiExtractor()
     provide(LLMExtraction, impl)
-    ws = WireServer(auth_mode=AUTH_BEARER, shared_token="tok", max_body_bytes=64)
-    ws.register(LLMExtraction)
-
-    with _running_server(LLMExtraction, wire_server=ws) as port:
+    with _serving(
+        LLMExtraction, settings={"CARAVAN_RPC_SHARED_SECRET": "tok"}, max_body_bytes=64
+    ) as (port, ws):
         url = f"http://127.0.0.1:{port}"
         with urllib.request.urlopen(f"{url}/_caravan/health", timeout=5) as resp:
             assert resp.status == 200
@@ -385,7 +404,7 @@ def test_e2e_declared_return_interface_defaults_floats_and_annotated():
     impl = ProjectionServerImpl()
     provide(ProjectionServerSeam, impl)
 
-    with _running_server(ProjectionServerSeam) as port:
+    with _running_server(ProjectionServerSeam, auth="none") as port:
         url = f"http://127.0.0.1:{port}"
         proxy = client(ProjectionServerSeam, url=url)
 
@@ -409,9 +428,45 @@ def test_e2e_declared_return_interface_defaults_floats_and_annotated():
         assert proxy.positive_only(n=2) == 2
 
 
-def test_e2e_unprovided_interface_returns_503_for_health_and_rpc():
-    with _running_server(ProjectionServerSeam) as port:
-        url = f"http://127.0.0.1:{port}"
+def test_e2e_unprovided_interface_is_refused_with_no_listener(monkeypatch, capsys):
+    # The serving path refuses an interface with no implementation before any
+    # socket opens, instead of answering 503 until one is provided.
+    monkeypatch.setenv("CARAVAN_RPC_SHARED_SECRET", "tok")
+    port = _pick_free_port()
+    with pytest.raises(SystemExit) as exited:
+        serve_standalone([ProjectionServerSeam], port=port, host="127.0.0.1")
+    assert exited.value.code == 2
+    assert capsys.readouterr().err == "caravan-rpc: refused: no-provider: ProjectionServerSeam\n"
+    with contextlib.closing(socket.socket()) as probe:
+        assert probe.connect_ex(("127.0.0.1", port)) != 0
+
+
+def test_e2e_starting_server_answers_503_until_ready(monkeypatch):
+    # Wire-level 503: a provided interface on a server held in its starting state.
+    monkeypatch.setenv("CARAVAN_RPC_SHARED_SECRET", "tok")
+    provide(ProjectionServerSeam, ProjectionServerImpl())
+    bound = threading.Event()
+    release = threading.Event()
+    handles: list = []
+    status: list = []
+
+    def before_ready(handle) -> None:
+        handles.append(handle)
+        bound.set()
+        assert release.wait(10)
+
+    thread = threading.Thread(
+        target=lambda: status.append(
+            serve_standalone(
+                [ProjectionServerSeam], port=0, host="127.0.0.1", before_ready=before_ready
+            )
+        ),
+        daemon=True,
+    )
+    thread.start()
+    try:
+        assert bound.wait(10)
+        url = f"http://127.0.0.1:{handles[0].port}"
         with pytest.raises(urllib.error.HTTPError) as err_h:
             urllib.request.urlopen(f"{url}/_caravan/health", timeout=5)
         assert err_h.value.code == 503
@@ -420,21 +475,33 @@ def test_e2e_unprovided_interface_returns_503_for_health_and_rpc():
         assert json.loads(body_h)["error"]["code"] == "unavailable"
 
         with pytest.raises(RpcTransportError) as err_rpc:
-            client(ProjectionServerSeam, url=url).default_label()
+            client(ProjectionServerSeam, url=url, token="tok").default_label()
         assert err_rpc.value.status == 503
         assert err_rpc.value.code == "unavailable"
 
-        provide(ProjectionServerSeam, ProjectionServerImpl())
-        with urllib.request.urlopen(f"{url}/_caravan/health", timeout=5) as resp:
-            assert resp.status == 200
-            assert json.loads(resp.read()) == {"ok": True}
-        assert client(ProjectionServerSeam, url=url).default_label() == "declared"
+        release.set()
+        for _ in range(100):
+            try:
+                with urllib.request.urlopen(f"{url}/_caravan/health", timeout=5) as resp:
+                    assert json.loads(resp.read()) == {"ok": True}
+                    break
+            except urllib.error.HTTPError:
+                time.sleep(0.02)
+        else:
+            raise AssertionError("the server did not become ready")
+        assert client(ProjectionServerSeam, url=url, token="tok").default_label() == "declared"
+    finally:
+        release.set()
+        if handles:
+            handles[0].drain()
+        thread.join(10)
+    assert status == [0]
 
 
 def test_e2e_total_deadline_enforced_across_delayed_and_chunked_responses():
     # 1. Delayed response before headers (existing pattern).
     provide(LLMExtraction, GeminiExtractor())
-    with _running_server(LLMExtraction) as port:
+    with _running_server(LLMExtraction, auth="none") as port:
         t0 = time.monotonic()
         with pytest.raises(RpcTransportError) as err_delay:
             asyncio.run(
@@ -703,7 +770,7 @@ class GenericServerImpl:
 
 def test_e2e_generics_typeddict_presence_unions_and_single_validator_pass():
     provide(GenericServerSeam, GenericServerImpl())
-    with _running_server(GenericServerSeam) as port:
+    with _running_server(GenericServerSeam, auth="none") as port:
         url = f"http://127.0.0.1:{port}"
         proxy = client(GenericServerSeam, url=url)
 
@@ -964,7 +1031,7 @@ class ModelProjectionServerImpl:
 
 def test_e2e_any_union_nested_td_union_card_variant_and_single_nested_validators():
     provide(ModelProjectionServerSeam, ModelProjectionServerImpl())
-    with _running_server(ModelProjectionServerSeam) as port:
+    with _running_server(ModelProjectionServerSeam, auth="none") as port:
         url = f"http://127.0.0.1:{port}"
         proxy = client(ModelProjectionServerSeam, url=url)
 
@@ -1124,7 +1191,7 @@ class NestedBytesServerImpl:
 
 def test_e2e_type_alias_union_bytes_and_typeddict_subtype_projection():
     provide(NestedBytesServerSeam, NestedBytesServerImpl())
-    with _running_server(NestedBytesServerSeam) as port:
+    with _running_server(NestedBytesServerSeam, auth="none") as port:
         url = f"http://127.0.0.1:{port}"
         proxy = client(NestedBytesServerSeam, url=url)
 
@@ -1247,7 +1314,7 @@ class LtrUnionServerImpl:
 
 def test_e2e_ltr_bytes_packet_alias_and_keyword_collisions():
     provide(LtrUnionServerSeam, LtrUnionServerImpl())
-    with _running_server(LtrUnionServerSeam) as port:
+    with _running_server(LtrUnionServerSeam, auth="none") as port:
         url = f"http://127.0.0.1:{port}"
         proxy = client(LtrUnionServerSeam, url=url)
 
@@ -1370,7 +1437,7 @@ class BatchAuditServerImpl:
 
 def test_e2e_batch_nested_union_sibling_audit_and_validated_dataclass():
     provide(BatchAuditServerSeam, BatchAuditServerImpl())
-    with _running_server(BatchAuditServerSeam) as port:
+    with _running_server(BatchAuditServerSeam, auth="none") as port:
         url = f"http://127.0.0.1:{port}"
 
         def _post(method: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -1488,7 +1555,7 @@ class CollectionOrderServerImpl:
 
 def test_e2e_union_cache_order_before_validator_and_collection_echo():
     provide(CollectionOrderServerSeam, CollectionOrderServerImpl())
-    with _running_server(CollectionOrderServerSeam) as port:
+    with _running_server(CollectionOrderServerSeam, auth="none") as port:
         url = f"http://127.0.0.1:{port}"
 
         def _post(method: str, args: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -1619,7 +1686,7 @@ class NewTypeEnumServerImpl:
 
 def test_e2e_newtype_before_union_custom_init_intenum_and_closed_dc():
     provide(NewTypeEnumServerSeam, NewTypeEnumServerImpl())
-    with _running_server(NewTypeEnumServerSeam) as port:
+    with _running_server(NewTypeEnumServerSeam, auth="none") as port:
         url = f"http://127.0.0.1:{port}"
 
         def _post(method: str, args: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -1770,7 +1837,7 @@ class InitUnionServerImpl:
 def test_e2e_custom_init_closed_dc_and_nested_union_over_http():
     impl = InitUnionServerImpl()
     provide(InitUnionServerSeam, impl)
-    with _running_server(InitUnionServerSeam) as port:
+    with _running_server(InitUnionServerSeam, auth="none") as port:
         url = f"http://127.0.0.1:{port}"
 
         def _post(method: str, args: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -2069,7 +2136,7 @@ class ClosedStructAliasServerImpl:
 def test_e2e_dataclasses_closed_structs_recursive_init_and_reused_aliases_over_http():
     impl = ClosedStructAliasServerImpl()
     provide(ClosedStructAliasServerSeam, impl)
-    with _running_server(ClosedStructAliasServerSeam) as port:
+    with _running_server(ClosedStructAliasServerSeam, auth="none") as port:
         url = f"http://127.0.0.1:{port}"
         proxy = client(ClosedStructAliasServerSeam, url=url)
 
@@ -2315,7 +2382,7 @@ def test_e2e_excluded_fields_aliases_and_stdlib_dataclass_binding_over_http():
 
     impl = HttpFieldMappingImpl()
     provide(HttpFieldMappingSeam, impl)
-    with _running_server(HttpFieldMappingSeam) as port:
+    with _running_server(HttpFieldMappingSeam, auth="none") as port:
         url = f"http://127.0.0.1:{port}"
         proxy = client(HttpFieldMappingSeam, url=url)
 
@@ -2534,7 +2601,7 @@ def test_e2e_five_native_adapter_signoff_cases_over_http():
 
     impl = HttpNativeSignoffImpl()
     provide(HttpNativeSignoffSeam, impl)
-    with _running_server(HttpNativeSignoffSeam) as port:
+    with _running_server(HttpNativeSignoffSeam, auth="none") as port:
         url = f"http://127.0.0.1:{port}"
         proxy = client(HttpNativeSignoffSeam, url=url)
 
@@ -2612,3 +2679,151 @@ def test_e2e_five_native_adapter_signoff_cases_over_http():
         # Case 5: valid alias short_label round-trips cleanly.
         valid_m = HttpCamelValidAliasModel(short_label="ok")
         assert proxy.echo_valid_alias(valid_m) == valid_m
+
+
+def _oversized_head(port: int, length: int) -> bytes:
+    return (
+        f"POST /_caravan/rpc/LLMExtraction/extract HTTP/1.1\r\n"
+        f"Host: 127.0.0.1:{port}\r\n"
+        "X-Caravan-Rpc-Version: 2\r\nX-Caravan-Rpc-Interface: LLMExtraction\r\n"
+        "Content-Type: application/json\r\nAuthorization: Bearer tok\r\n"
+        f"Content-Length: {length}\r\n\r\n"
+    ).encode("ascii")
+
+
+def test_e2e_oversized_upload_gets_its_413_from_a_real_client():
+    """A client that writes its whole oversized body before reading gets the
+    413 and its wire code, promptly, not a reset connection."""
+    import http.client
+
+    provide(LLMExtraction, GeminiExtractor())
+    with _serving(
+        LLMExtraction, settings={"CARAVAN_RPC_SHARED_SECRET": "tok"}, max_body_bytes=65536
+    ) as (port, _):
+        body = b"x" * (8 * 1024 * 1024)
+        for _ in range(5):
+            started = time.monotonic()
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            try:
+                conn.request(
+                    "POST",
+                    "/_caravan/rpc/LLMExtraction/extract",
+                    body=body,
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-Caravan-Rpc-Version": "2",
+                        "X-Caravan-Rpc-Interface": "LLMExtraction",
+                        "Authorization": "Bearer tok",
+                    },
+                )
+                resp = conn.getresponse()
+                assert resp.status == 413
+                assert json.loads(resp.read())["error"]["code"] == "payload-too-large"
+            finally:
+                conn.close()
+            assert time.monotonic() - started < 5
+
+        # A raw client: the head and 4 MiB of body, then it reads.
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+            raw_body = b"y" * (4 * 1024 * 1024)
+            sock.sendall(_oversized_head(port, len(raw_body)))
+            sock.sendall(raw_body)
+            received = b""
+            while b"payload-too-large" not in received:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                received += chunk
+            assert received.startswith(b"HTTP/1.1 413") or received.startswith(b"HTTP/1.0 413")
+            assert b"payload-too-large" in received
+
+
+def test_e2e_stalled_oversized_upload_does_not_hold_the_handler():
+    """A client that declares a large body, sends a little and stalls gets its
+    413 at once; the server stops waiting for the rest within its bound."""
+    from caravan_rpc.serve import _DISCARD_MAX_TIME
+
+    provide(LLMExtraction, GeminiExtractor())
+    with _serving(
+        LLMExtraction, settings={"CARAVAN_RPC_SHARED_SECRET": "tok"}, max_body_bytes=65536
+    ) as (port, ws):
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+            sock.sendall(_oversized_head(port, 10 * 1024 * 1024) + b"z" * 1024)
+            sock.settimeout(2)
+            received = b""
+            while b"payload-too-large" not in received:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                received += chunk
+            assert b" 413 " in received.split(b"\r\n", 1)[0]
+            # The client keeps the connection open and sends nothing more; the
+            # request stops counting as in flight within the discard bound.
+            started = time.monotonic()
+            assert ws.inflight.wait_idle(timeout=_DISCARD_MAX_TIME + 3)
+            assert time.monotonic() - started < _DISCARD_MAX_TIME + 3
+
+
+def _read_413(sock: socket.socket) -> None:
+    """Read the whole 413 response from ``sock``."""
+    received = b""
+    while b"payload-too-large" not in received:
+        chunk = sock.recv(65536)
+        if not chunk:
+            break
+        received += chunk
+    assert b" 413 " in received.split(b"\r\n", 1)[0], received[:200]
+    assert b"payload-too-large" in received
+
+
+def test_e2e_stalled_oversized_upload_is_closed_within_the_time_bound():
+    """With no drain at all, a client that declares a large body, sends a
+    little and stalls gets its 413 at once, and the server closes the
+    connection when the discard's time bound runs out."""
+    from caravan_rpc.serve import _DISCARD_MAX_TIME
+
+    provide(LLMExtraction, GeminiExtractor())
+    with _serving(
+        LLMExtraction, settings={"CARAVAN_RPC_SHARED_SECRET": "tok"}, max_body_bytes=65536
+    ) as (port, _):
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+            sock.sendall(_oversized_head(port, 10 * 1024 * 1024) + b"z" * 1024)
+            sock.settimeout(_DISCARD_MAX_TIME + 10)
+            _read_413(sock)
+            # The client sends nothing more and waits for the server.
+            started = time.monotonic()
+            try:
+                rest = sock.recv(65536)
+            except ConnectionResetError:
+                rest = b""
+            waited = time.monotonic() - started
+            assert rest == b"", rest[:200]
+            assert waited < _DISCARD_MAX_TIME + 2, f"closed after {waited:.2f}s"
+
+
+def test_e2e_the_discard_stops_at_the_byte_bound():
+    """A client that keeps sending after its 413 sees the connection closed,
+    and the server read no more than the byte bound of it (what the client
+    handed over, less what socket buffers can hold)."""
+    from caravan_rpc.serve import _DISCARD_MAX_BYTES
+
+    buffered = 16 * 1024 * 1024
+    declared = 1 << 30
+    provide(LLMExtraction, GeminiExtractor())
+    with _serving(
+        LLMExtraction, settings={"CARAVAN_RPC_SHARED_SECRET": "tok"}, max_body_bytes=65536
+    ) as (port, _):
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+            sock.sendall(_oversized_head(port, declared) + b"w" * 1024)
+            _read_413(sock)
+            chunk = b"w" * 65536
+            sent = 1024
+            closed = False
+            while sent < declared:
+                try:
+                    sent += sock.send(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    closed = True
+                    break
+            assert closed, f"the connection stayed open after {sent} bytes"
+            assert sent <= _DISCARD_MAX_BYTES + buffered, f"the client handed over {sent} bytes"

@@ -401,8 +401,6 @@ fn expand_wire_trait(item: &ItemTrait) -> syn::Result<TokenStream2> {
 
     let client_struct = format_ident!("{}HttpClient", interface_str);
     let snake_name = to_snake_case(&interface_str);
-    let rpc_router_fn = format_ident!("build_{}_rpc_router", snake_name);
-    let router_fn = format_ident!("build_{}_router", snake_name);
 
     // Unconditional compile-time type-bound checks (active even under --no-default-features).
     let mut bound_checks = Vec::new();
@@ -426,13 +424,19 @@ fn expand_wire_trait(item: &ItemTrait) -> syn::Result<TokenStream2> {
     let mut call_builder_constructors = Vec::new();
     let mut client_methods = Vec::new();
 
+    let mut proxy_methods = Vec::new();
+    let wire_mod = format_ident!("__caravan_{}_wire_client", snake_name);
     for m in &methods {
         let (builder_def, builder_ctor) =
-            emit_call_builder(&client_struct, vis, m, &interface_str, mode);
+            emit_call_builder(&wire_mod, &client_struct, vis, m, &interface_str, mode);
         call_builder_defs.push(builder_def);
         call_builder_constructors.push(builder_ctor);
         client_methods.push(emit_client_trait_method(m, mode)?);
+        proxy_methods.push(emit_proxy_method(trait_ident, m, mode)?);
     }
+    let proxy_struct = format_ident!("__Caravan{}Client", interface_str);
+    let live_router_fn = format_ident!("__caravan_{}_rpc_router", snake_name);
+    let wire_client_mod = emit_wire_client_mod(&wire_mod, &client_struct, &methods, mode);
 
     // Server handlers + router registration.
     let mut handler_bindings = Vec::new();
@@ -469,56 +473,50 @@ fn expand_wire_trait(item: &ItemTrait) -> syn::Result<TokenStream2> {
             }
         };
 
+        // The client `client::<dyn Trait>()` returns: it chooses its target
+        // (the provider registered now, or the remote callee) at each call.
+        const _: () = {
+            #[doc(hidden)]
+            struct #proxy_struct(::caravan_rpc::__macro_support::ClientRoute);
+
+            #async_trait_on_impl
+            impl #trait_ident for #proxy_struct {
+                #(#proxy_methods)*
+            }
+
+            ::caravan_rpc::__macro_support::inventory::submit! {
+                ::caravan_rpc::WagonClientFactory {
+                    interface_name: #interface_str,
+                    type_id_fn: || ::std::any::TypeId::of::<dyn #trait_ident>(),
+                    construct: |__route: ::caravan_rpc::__macro_support::ClientRoute|
+                        -> ::std::boxed::Box<dyn ::std::any::Any + ::std::marker::Send + ::std::marker::Sync> {
+                        let __client: ::std::sync::Arc<dyn #trait_ident> =
+                            ::std::sync::Arc::new(#proxy_struct(__route));
+                        ::std::boxed::Box::new(__client)
+                    },
+                }
+            }
+        };
+
         ::caravan_rpc::__macro_support::if_client! {
-            #[allow(dead_code)]
-            #vis struct #client_struct {
-                peer: ::caravan_rpc::PeerEntry,
-                options: ::caravan_rpc::dispatch::DispatchOptions,
-            }
+            // Only the wire client's storage lives in a module of its own, so
+            // that its transport is private to that module. Everything that
+            // names the trait or a type the user wrote stays here, in the
+            // declaring scope, exactly as written.
+            #wire_client_mod
 
-            #[allow(dead_code)]
-            impl #client_struct {
-                #vis fn new(base_url: impl ::std::convert::Into<::std::string::String>) -> Self {
-                    Self {
-                        peer: ::caravan_rpc::PeerEntry::Http { url: base_url.into() },
-                        options: ::caravan_rpc::dispatch::DispatchOptions::default(),
-                    }
-                }
-
-                #vis fn from_peer(peer: ::caravan_rpc::PeerEntry) -> Self {
-                    Self {
-                        peer,
-                        options: ::caravan_rpc::dispatch::DispatchOptions::default(),
-                    }
-                }
-
-                #vis fn with_token(mut self, token: impl ::std::convert::Into<::std::string::String>) -> Self {
-                    self.options.token = ::std::option::Option::Some(token.into());
-                    self
-                }
-
-                #vis fn with_optional_token(mut self, token: ::std::option::Option<::std::string::String>) -> Self {
-                    self.options.token = token;
-                    self
-                }
-
-                #vis fn with_timeout(mut self, timeout: ::std::time::Duration) -> Self {
-                    self.options.timeout = ::std::option::Option::Some(timeout);
-                    self
-                }
-
-                #vis fn with_interface_header(mut self, header: impl ::std::convert::Into<::std::string::String>) -> Self {
-                    self.options.interface_header = ::std::option::Option::Some(header.into());
-                    self
-                }
-
-                #(#call_builder_constructors)*
-            }
+            #[allow(unused_imports)]
+            #vis use #wire_mod::#client_struct;
 
             #(#call_builder_defs)*
 
+            #[allow(dead_code)]
+            impl #wire_mod::#client_struct {
+                #(#call_builder_constructors)*
+            }
+
             #async_trait_on_impl
-            impl #trait_ident for #client_struct {
+            impl #trait_ident for #wire_mod::#client_struct {
                 #(#client_methods)*
             }
 
@@ -526,50 +524,139 @@ fn expand_wire_trait(item: &ItemTrait) -> syn::Result<TokenStream2> {
                 ::caravan_rpc::HttpAdapterFactory {
                     interface_name: #interface_str,
                     type_id_fn: || ::std::any::TypeId::of::<dyn #trait_ident>(),
-                    construct: |__peer: ::caravan_rpc::PeerEntry|
+                    client_type_id_fn: || ::std::any::TypeId::of::<#wire_mod::#client_struct>(),
+                    construct: |__remote: ::caravan_rpc::__macro_support::Remote|
                         -> ::std::boxed::Box<dyn ::std::any::Any + ::std::marker::Send + ::std::marker::Sync> {
-                        let __adapter: ::std::sync::Arc<dyn #trait_ident> =
-                            ::std::sync::Arc::new(#client_struct::from_peer(__peer));
+                        let __adapter: ::std::sync::Arc<dyn #trait_ident> = ::std::sync::Arc::new(
+                            #wire_mod::over(__remote),
+                        );
                         ::std::boxed::Box::new(__adapter)
                     },
+                    construct_client: #wire_mod::construct_client,
                 }
             }
         }
 
         ::caravan_rpc::__macro_support::if_server! {
-            #[allow(dead_code)]
-            #vis fn #rpc_router_fn(
-                impl_arc: ::std::sync::Arc<dyn #trait_ident>,
-            ) -> ::caravan_rpc::server::RpcRouter {
-                #(#handler_bindings)*
-                ::caravan_rpc::server::RpcRouter::new(#interface_str)
-                    #(#router_chain)*
-            }
-
-            #[allow(dead_code)]
-            #vis fn #router_fn(
-                impl_arc: ::std::sync::Arc<dyn #trait_ident>,
-            ) -> ::caravan_rpc::__macro_support::axum::Router {
-                #rpc_router_fn(impl_arc).into_axum_router(::caravan_rpc::peers::shared_secret())
-            }
-
-            ::caravan_rpc::__macro_support::inventory::submit! {
-                ::caravan_rpc::HttpServerFactory {
-                    interface_name: #interface_str,
-                    build_rpc_router_from_registry: || {
-                        let __impl = ::caravan_rpc::try_client::<dyn #trait_ident>()
-                            .ok_or("no provide() call for this trait before run_or_serve")?;
-                        ::std::result::Result::Ok(#rpc_router_fn(__impl))
-                    },
-                    build_router_from_registry: || {
-                        let __impl = ::caravan_rpc::try_client::<dyn #trait_ident>()
-                            .ok_or("no provide() call for this trait before run_or_serve")?;
-                        ::std::result::Result::Ok(#router_fn(__impl))
-                    },
+            const _: () = {
+                // The routes the one serving path builds after the serving
+                // checks: each call goes to the provider registered then.
+                fn #live_router_fn(
+                    __sealed: ::caravan_rpc::__macro_support::Sealed,
+                ) -> ::caravan_rpc::server::RpcRouter {
+                    #(#handler_bindings)*
+                    ::caravan_rpc::server::RpcRouter::new(__sealed, #interface_str)
+                        #(#router_chain)*
                 }
-            }
+
+                ::caravan_rpc::__macro_support::inventory::submit! {
+                    ::caravan_rpc::HttpServerFactory {
+                        interface_name: #interface_str,
+                        build_router: #live_router_fn,
+                    }
+                }
+            };
         }
     })
+}
+
+/// The wire client's own module. It holds the storage only, and names nothing
+/// the user wrote: every path in it starts with `::caravan_rpc` or `::std`.
+///
+/// * the client struct, whose `remote` field is private to this module;
+/// * `pub(super)` `over`, which builds the client around a `Remote` (only the
+///   SDK makes one) for the factories in the declaring scope;
+/// * a `pub(super)` `Method` enum of the trait's declared wire method names,
+///   and the `pub(super)` dispatch, which takes one of them, never a free
+///   string, and calls the bound `Remote`;
+/// * `construct_client`, the factory of the client itself.
+fn emit_wire_client_mod(
+    wire_mod: &Ident,
+    client_struct: &Ident,
+    methods: &[MethodSpec],
+    mode: TraitMode,
+) -> TokenStream2 {
+    // The variants are the wire names, made here at the call site: never the
+    // user's tokens.
+    let variants: Vec<Ident> = methods
+        .iter()
+        .map(|m| Ident::new_raw(&m.wire_name, Span::call_site()))
+        .collect();
+    let wire_names: Vec<&str> = methods.iter().map(|m| m.wire_name.as_str()).collect();
+    let raw_value = quote! { ::caravan_rpc::__macro_support::serde_json::value::RawValue };
+    let args_map = quote! {
+        ::caravan_rpc::__macro_support::serde_json::Map<
+            ::std::string::String,
+            ::caravan_rpc::__macro_support::serde_json::Value,
+        >
+    };
+    let dispatch = match mode {
+        TraitMode::Sync => quote! {
+            /// Send one call of `method` to the bound interface and wait for
+            /// its result.
+            pub(super) fn __caravan_dispatch_sync(
+                &self,
+                method: Method,
+                args: &#args_map,
+            ) -> ::std::result::Result<::std::boxed::Box<#raw_value>, ::caravan_rpc::RpcError> {
+                self.remote.dispatch_sync(method.wire_name(), args)
+            }
+        },
+        TraitMode::Async => quote! {
+            /// Send one call of `method` to the bound interface.
+            pub(super) async fn __caravan_dispatch_async(
+                &self,
+                method: Method,
+                args: &#args_map,
+            ) -> ::std::result::Result<::std::boxed::Box<#raw_value>, ::caravan_rpc::RpcError> {
+                self.remote.dispatch_async(method.wire_name(), args).await
+            }
+        },
+    };
+    quote! {
+        #[doc(hidden)]
+        mod #wire_mod {
+            /// This trait's wire client: call builders that leave an optional
+            /// argument off the wire when it is not set. Get one, after the
+            /// caller checks, from `caravan_rpc::client_with`.
+            pub struct #client_struct {
+                remote: ::caravan_rpc::__macro_support::Remote,
+            }
+
+            /// The trait's own methods, by their wire names: the only calls
+            /// the dispatch sends.
+            #[allow(non_camel_case_types, dead_code)]
+            #[derive(Clone, Copy)]
+            pub(super) enum Method {
+                #(#variants,)*
+            }
+
+            impl Method {
+                fn wire_name(self) -> &'static str {
+                    match self {
+                        #(Method::#variants => #wire_names,)*
+                    }
+                }
+            }
+
+            impl #client_struct {
+                #dispatch
+            }
+
+            /// The client over a transport only the SDK makes, bound to this
+            /// trait's interface after the caller checks.
+            pub(super) fn over(remote: ::caravan_rpc::__macro_support::Remote) -> #client_struct {
+                #client_struct { remote }
+            }
+
+            /// The wire client as an `Arc<Client>`, for its call builders.
+            pub(super) fn construct_client(
+                remote: ::caravan_rpc::__macro_support::Remote,
+            ) -> ::std::boxed::Box<dyn ::std::any::Any + ::std::marker::Send + ::std::marker::Sync> {
+                ::std::boxed::Box::new(::std::sync::Arc::new(#client_struct { remote }))
+            }
+        }
+    }
 }
 
 fn parse_method(m: &TraitItemFn) -> syn::Result<MethodSpec> {
@@ -1233,16 +1320,26 @@ fn emit_param_decode_expr(
     }
 }
 
+/// The call builder type of method `m`: `<Trait><Method>Call`.
+fn call_builder_ident(interface_str: &str, m: &MethodSpec) -> Ident {
+    format_ident!("{}{}Call", interface_str, to_pascal_case(&m.wire_name))
+}
+
+/// Method `m`'s call builder and its constructor, emitted in the declaring
+/// scope: the builder names the user's types as written, and sends through the
+/// wire client's `pub(super)` dispatch, naming the method by its `Method`
+/// variant.
 fn emit_call_builder(
+    wire_mod: &Ident,
     client_struct: &Ident,
     vis: &syn::Visibility,
     m: &MethodSpec,
     interface_str: &str,
     mode: TraitMode,
 ) -> (TokenStream2, TokenStream2) {
-    let builder_struct = format_ident!("{}{}Call", interface_str, to_pascal_case(&m.wire_name));
+    let builder_struct = call_builder_ident(interface_str, m);
     let call_fn = format_ident!("{}_call", m.wire_name);
-    let method_str = &m.wire_name;
+    let method_variant = Ident::new_raw(&m.wire_name, Span::call_site());
     let ok_ty = &m.ok_ty;
     let err_ty = &m.err_ty;
 
@@ -1303,12 +1400,9 @@ fn emit_call_builder(
                         return ::std::result::Result::Err(<#err_ty as ::std::convert::From<::caravan_rpc::RpcError>>::from(__e));
                     }
                 };
-                let __raw = match ::caravan_rpc::dispatch::dispatch_sync_by_peer(
-                    &self.client.peer,
-                    #interface_str,
-                    #method_str,
+                let __raw = match self.client.__caravan_dispatch_sync(
+                    #wire_mod::Method::#method_variant,
                     &__args,
-                    &self.client.options,
                 ) {
                     ::std::result::Result::Ok(__r) => __r,
                     ::std::result::Result::Err(__e) => {
@@ -1338,12 +1432,9 @@ fn emit_call_builder(
                         return ::std::result::Result::Err(<#err_ty as ::std::convert::From<::caravan_rpc::RpcError>>::from(__e));
                     }
                 };
-                let __raw = match ::caravan_rpc::dispatch::dispatch_async_by_peer(
-                    &self.client.peer,
-                    #interface_str,
-                    #method_str,
+                let __raw = match self.client.__caravan_dispatch_async(
+                    #wire_mod::Method::#method_variant,
                     &__args,
-                    &self.client.options,
                 ).await {
                     ::std::result::Result::Ok(__r) => __r,
                     ::std::result::Result::Err(__e) => {
@@ -1390,7 +1481,7 @@ fn emit_call_builder(
     let builder_def = quote! {
         #[allow(dead_code)]
         #vis struct #builder_struct<'__caravan_a> {
-            client: &'__caravan_a #client_struct,
+            client: &'__caravan_a #wire_mod::#client_struct,
             args: ::std::result::Result<
                 ::caravan_rpc::__macro_support::serde_json::Map<
                     ::std::string::String,
@@ -1434,6 +1525,37 @@ fn emit_client_trait_method(m: &MethodSpec, mode: TraitMode) -> syn::Result<Toke
     };
 
     let block: syn::Block = syn::parse2(quote! { { #send_expr } })?;
+    let mut impl_fn = m.cleaned_fn.clone();
+    impl_fn.default = Some(block);
+    impl_fn.semi_token = None;
+    Ok(quote! { #impl_fn })
+}
+
+fn emit_proxy_method(
+    trait_ident: &Ident,
+    m: &MethodSpec,
+    mode: TraitMode,
+) -> syn::Result<TokenStream2> {
+    let method_ident = &m.ident;
+    let err_ty = &m.err_ty;
+    let args: Vec<&Ident> = m.params.iter().map(|p| &p.ident).collect();
+    let call = match mode {
+        TraitMode::Sync => quote! { <dyn #trait_ident>::#method_ident(&*__target #(, #args)*) },
+        TraitMode::Async => {
+            quote! { <dyn #trait_ident>::#method_ident(&*__target #(, #args)*).await }
+        }
+    };
+    let block: syn::Block = syn::parse2(quote! {{
+        let __target = match self.0.target::<dyn #trait_ident>() {
+            ::std::result::Result::Ok(__t) => __t,
+            ::std::result::Result::Err(__e) => {
+                return ::std::result::Result::Err(
+                    <#err_ty as ::std::convert::From<::caravan_rpc::RpcError>>::from(__e),
+                );
+            }
+        };
+        #call
+    }})?;
     let mut impl_fn = m.cleaned_fn.clone();
     impl_fn.default = Some(block);
     impl_fn.semi_token = None;
@@ -1628,12 +1750,11 @@ fn emit_server_handler(
         },
     };
 
+    let interface_str = unraw_ident_string(trait_ident);
     quote! {
         let #handler_ident: ::caravan_rpc::server::MethodHandler = {
-            let __impl_arc = impl_arc.clone();
             ::std::sync::Arc::new(
                 move |mut __args: ::caravan_rpc::server::ArgsMap, __tc: ::caravan_rpc::TraceContext| {
-                    let __impl_arc = __impl_arc.clone();
                     ::std::boxed::Box::pin(async move {
                         let __known: &[&str] = &[#(#known_names),*];
                         for __k in __args.keys() {
@@ -1644,6 +1765,15 @@ fn emit_server_handler(
                             }
                         }
                         #(#decode_blocks)*
+                        // The provider for this call: the one registered now.
+                        let __impl_arc = match ::caravan_rpc::__macro_support::provider::<dyn #trait_ident>() {
+                            ::std::option::Option::Some(__a) => __a,
+                            ::std::option::Option::None => {
+                                return ::caravan_rpc::server::HandlerOutcome::Internal(
+                                    ::std::format!("no provider is registered for {}", #interface_str),
+                                );
+                            }
+                        };
                         #invoke_block
                     })
                 },
