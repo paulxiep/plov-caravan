@@ -23,10 +23,9 @@ import socket
 import sys
 import threading
 import traceback
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from http.server import ThreadingHTTPServer
-from types import MappingProxyType
 from typing import Any, NoReturn
 
 from . import _codec, _registry, _resolve
@@ -74,12 +73,39 @@ class _StopRequested(BaseException):
 # --------------------------------------------------------------------------- #
 
 
+class SettingsSnapshot(Mapping[str, str]):
+    """The process settings, read once: a read-only mapping of name to value.
+
+    Its representation names the settings and never shows a value: any setting
+    may hold a credential (a ``tokenSetting`` may name any setting), and the
+    snapshot holds the whole environment.
+    """
+
+    __slots__ = ("_values",)
+
+    def __init__(self, values: Mapping[str, str]) -> None:
+        self._values = dict(values)
+
+    def __getitem__(self, name: str) -> str:
+        return self._values[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._values)
+
+    def __len__(self) -> int:
+        return len(self._values)
+
+    def __repr__(self) -> str:
+        names = ", ".join(f"{name!r}: {_resolve.REDACTED}" for name in sorted(self._values))
+        return f"SettingsSnapshot({{{names}}})"
+
+
 def settings() -> Mapping[str, str]:
     """The process settings, read from the environment once, at first use."""
     global _settings
     with _lock:
         if _settings is None:
-            _settings = MappingProxyType(dict(os.environ))
+            _settings = SettingsSnapshot(os.environ)
         return _settings
 
 
@@ -207,7 +233,7 @@ def resolve_client(
     timeout_ms = None if timeout is None else float(timeout) * 1000.0
     snap = settings()
     explicit = _resolve.Explicit(
-        clients={name: _resolve.ClientArgs(url=url, token=token is not None, timeout_ms=timeout_ms)}
+        clients={name: _resolve.ClientArgs(url=url, token=token, timeout_ms=timeout_ms)}
     )
     snapshot = _refusal_or(
         _resolve.resolve(
@@ -219,10 +245,11 @@ def resolve_client(
             serving=serving,
         )
     )
+    # The resolver checked the credential this client would send (check 15).
     callee = snapshot.clients[name]
     if callee.token_from is None:
         token_value = None
-    elif callee.token_from == "explicit":
+    elif isinstance(callee.token_from, _resolve.ExplicitToken):
         token_value = token
     else:
         token_value = snap.get(callee.token_from) or None
@@ -263,7 +290,7 @@ def prepare(
     for cls in classes:
         if not getattr(cls, "__caravan_wagon__", False):
             raise TypeError(f"{cls.__name__} is not @wagon-decorated")
-    snap = settings() if with_settings is None else MappingProxyType(dict(with_settings))
+    snap = settings() if with_settings is None else SettingsSnapshot(with_settings)
     snapshot = _refusal_or(
         _resolve.resolve(
             settings=snap,
@@ -300,11 +327,13 @@ def prepare(
     if snapshot.served:
         auth = snapshot.auth
         assert auth is not None and snapshot.max_body_bytes is not None
+        # The shared secret is the server's fallback (Wire 2 Step 2) only when
+        # some served interface selects it: one that every served interface's
+        # own token shadows is not read, so it is never checked either.
+        shared_selected = auth.mode == AUTH_BEARER and _resolve.SHARED_SECRET in auth.served.values()
         wire_server = WireServer(
             auth_mode=auth.mode,
-            shared_token=(snap.get(_resolve.SHARED_SECRET) or None)
-            if auth.mode == AUTH_BEARER
-            else None,
+            shared_token=(snap.get(_resolve.SHARED_SECRET) or None) if shared_selected else None,
             max_body_bytes=snapshot.max_body_bytes.value,
             ready=ready,
         )

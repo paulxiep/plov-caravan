@@ -71,6 +71,10 @@ services:
           --server-cmd "/workspace/conformance/drivers/rust/target/debug/conformance-rust-server" \
           --client-cmd "/workspace/conformance/drivers/rust/target/debug/conformance-rust-client"
 
+        # 7b. Run the start-up contract's process cases against the Rust start-up fixture.
+        /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json \
+          --startup-cmd "/workspace/conformance/drivers/rust/target/debug/conformance-rust-startup"
+
         # 8. Run each of the four SDK client-to-server pairings individually (including 2-hop trace forwarding).
         /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json \
           --pair "py:/opt/venv/bin/python /workspace/conformance/drivers/python/client_driver.py=py:/opt/venv/bin/python /workspace/conformance/drivers/python/server.py"

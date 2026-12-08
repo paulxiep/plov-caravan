@@ -85,7 +85,7 @@ Application validation order:
 
 ## Start-up: settings, roles and serving
 
-How a process reads its settings, what it serves, where it listens and when it refuses to start is the [start-up contract](../../wire/startup-v2.md), shared by every Caravan SDK and checked by the shared vectors in [`conformance/vectors/startup.json`](../../conformance/vectors/startup.json). The settings are read once, at the first `client()`, `run`, `serve` or mount; a later change to the environment is not seen.
+How a process reads its settings, what it serves, where it listens and when it refuses to start is the [start-up contract](../../wire/startup-v2.md), shared by every Caravan SDK and checked by the shared vectors in [`conformance/vectors/startup.json`](../../conformance/vectors/startup.json). The settings are read once, at the first `client()`, `run`, `serve`, mount or `make_lambda_handler(I)`; a later change to the environment is not seen.
 
 ### Calling: `client(I)`
 
@@ -145,6 +145,10 @@ Serving is **fail-closed**: each served interface needs `CARAVAN_RPC_TOKEN_<I>` 
 caravan-rpc: refused: token-missing: LLMExtraction
 ```
 
+A credential follows Caravan's grammar: the selected, non-empty one must consist only of the bytes `0x21` through `0x7E` (visible ASCII; wider than RFC 6750's `b64token`, so `!` and `#` are kept). That covers a server token, the token a client would send (`CARAVAN_RPC_TOKEN_<I>`, a `tokenSetting` target, `CARAVAN_RPC_SHARED_SECRET`) and an explicit `client(I, token=...)`. One outside it, or not valid UTF-8 in the environment, is refused with `token-invalid`, naming only the setting, or `token` for the argument: a server before it binds, a client when it is built. A credential that is not selected is not checked, an empty setting is unset, and `token=""` still sends no `Authorization` header.
+
+**Migration: an intentional compatibility break.** Some credentials this SDK used to accept now refuse at start-up: a Latin-1 token such as one containing `é`, which the SDK sent and accepted as the one byte `0xE9`, and a token containing a space, such as `a, Bearer b` (which two joined `Authorization` fields could also spell). Replace such a credential with a visible-ASCII one, for example its base64 or hex form, on the callers and the server together. See `wire/startup-v2.md` §7.4.
+
 An ASGI application that owns its own port mounts the wire routes instead:
 
 ```python
@@ -177,7 +181,7 @@ The command is an adapter over the same serving path: it imports the impl, calls
 
 The Lambda entry point serves one interface (`CARAVAN_RPC_LAMBDA_INTERFACE`, `CARAVAN_RPC_LAMBDA_IMPL`). Its default auth mode, `provider`, admits a request only when the Function URL event carries the platform's IAM caller identity (auth type `AWS_IAM`); any other request gets the same `401` as a missing bearer token. `CARAVAN_RPC_AUTH=bearer` and `none` keep their meaning.
 
-Importing `caravan_rpc.lambda_handler` reads nothing unless `CARAVAN_RPC_LAMBDA_INTERFACE` and `CARAVAN_RPC_LAMBDA_IMPL` are both set. When they are, the import is the function's cold start: it reads the settings, runs the serving checks, and a refusal (or a malformed bootstrap setting) fails the import. A process that only imports `make_lambda_handler` keeps its settings unread until its own first `client()`, `run` or `serve`.
+Importing `caravan_rpc.lambda_handler` reads nothing unless `CARAVAN_RPC_LAMBDA_INTERFACE` and `CARAVAN_RPC_LAMBDA_IMPL` are both set. When they are, the import is the function's cold start: it reads the settings, runs the serving checks, and a refusal (or a malformed bootstrap setting) fails the import. A process that only imports `make_lambda_handler` keeps its settings unread until its own first `client()`, `run`, `serve`, mount or `make_lambda_handler(I)` call; `make_lambda_handler(I)` reads them (if nothing has yet) and runs the serving checks, so the environment can change only before then.
 
 A handler from `make_lambda_handler(I)` serves and owns `I` only, while it is alive: this process's `client(I)` calls run in process until the last such handler is garbage-collected, and then follow the settings again. The handler and a local `client(I)` call the same implementation, the one provided when the call is made.
 

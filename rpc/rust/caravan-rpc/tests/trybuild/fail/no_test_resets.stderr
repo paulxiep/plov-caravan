@@ -1,0 +1,25 @@
+error[E0425]: cannot find function `__clear_registry_for_tests` in crate `caravan_rpc`
+ --> tests/trybuild/fail/no_test_resets.rs:4:18
+  |
+4 |     caravan_rpc::__clear_registry_for_tests();
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^ not found in `caravan_rpc`
+
+error[E0425]: cannot find function `__reset_serving_for_tests` in module `caravan_rpc::startup`
+ --> tests/trybuild/fail/no_test_resets.rs:5:27
+  |
+5 |     caravan_rpc::startup::__reset_serving_for_tests();
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^ not found in `caravan_rpc::startup`
+
+error[E0425]: cannot find function `reset_serving_for_tests` in module `caravan_rpc::startup`
+ --> tests/trybuild/fail/no_test_resets.rs:6:27
+  |
+6 |     caravan_rpc::startup::reset_serving_for_tests();
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^ not found in `caravan_rpc::startup`
+  |
+note: found an item that was configured out
+ --> src/startup.rs
+  |
+  | #[cfg(all(test, feature = "server"))]
+  |           ---- the item is gated here
+  | pub(crate) fn reset_serving_for_tests() {
+  |               ^^^^^^^^^^^^^^^^^^^^^^^

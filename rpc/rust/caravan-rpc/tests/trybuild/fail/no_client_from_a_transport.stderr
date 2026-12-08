@@ -1,0 +1,5 @@
+error[E0451]: field `remote` of struct `LedgerHttpClient` is private
+  --> tests/trybuild/fail/no_client_from_a_transport.rs:12:24
+   |
+12 |     LedgerHttpClient { remote }
+   |                        ^^^^^^ private field

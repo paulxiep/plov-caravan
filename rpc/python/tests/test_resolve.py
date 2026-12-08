@@ -37,7 +37,7 @@ def _explicit(case: dict) -> _resolve.Explicit:
     clients = {
         name: _resolve.ClientArgs(
             url=args.get("url"),
-            token="token" in args,
+            token=args.get("token"),
             timeout_ms=args.get("timeout_ms"),
         )
         for name, args in (raw.get("clients") or {}).items()
@@ -152,3 +152,11 @@ def test_resolver_is_pure_and_repeatable():
 def test_refusal_line_format():
     refusal = _resolve.Refusal("bind-conflict", ("CARAVAN_RPC_BIND_ADDR", "PORT"))
     assert refusal.line() == "caravan-rpc: refused: bind-conflict: CARAVAN_RPC_BIND_ADDR,PORT"
+
+
+def test_token_sources_have_distinct_json_forms():
+    # Spec §4.4: no two token sources share a JSON form.
+    assert _resolve.token_from_json(_resolve.EXPLICIT_TOKEN) == "explicit"
+    assert _resolve.token_from_json("explicit") == "setting:explicit"
+    assert _resolve.token_from_json("CARAVAN_RPC_TOKEN_BILLING") == "CARAVAN_RPC_TOKEN_BILLING"
+    assert _resolve.token_from_json("explicit_key") == "explicit_key"

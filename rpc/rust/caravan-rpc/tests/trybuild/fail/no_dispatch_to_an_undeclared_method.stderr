@@ -1,0 +1,23 @@
+error[E0308]: mismatched types
+  --> tests/trybuild/fail/no_dispatch_to_an_undeclared_method.rs:16:44
+   |
+16 |     let _ = client.__caravan_dispatch_sync("refund", &args);
+   |                    ----------------------- ^^^^^^^^ expected `Method`, found `&str`
+   |                    |
+   |                    arguments to this method are incorrect
+   |
+note: method defined here
+  --> tests/trybuild/fail/no_dispatch_to_an_undeclared_method.rs:8:1
+   |
+ 8 | #[wagon]
+   | ^^^^^^^^
+   = note: this error originates in the attribute macro `wagon` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0599]: no variant, associated function, or constant named `refund` found for enum `Method` in the current scope
+  --> tests/trybuild/fail/no_dispatch_to_an_undeclared_method.rs:22:82
+   |
+ 8 | #[wagon]
+   | -------- variant, associated function, or constant `refund` not found for this enum
+...
+22 |     let _ = client.__caravan_dispatch_sync(__caravan_ledger_wire_client::Method::refund, &args);
+   |                                                                                  ^^^^^^ variant, associated function, or constant not found in `Method`

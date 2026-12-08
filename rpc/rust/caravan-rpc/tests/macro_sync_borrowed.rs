@@ -3,14 +3,17 @@
 
 #![cfg(all(feature = "client", feature = "server"))]
 
+#[macro_use]
+mod support;
+
 use std::sync::Arc;
-use std::time::Duration;
 
 use serde_json::{Value, json};
 use thiserror::Error;
 
 use caravan_rpc::codec::{HEADER_INTERFACE, HEADER_WIRE_VERSION, PATH_PREFIX, WIRE_VERSION};
-use caravan_rpc::{RpcError, RpcRemoteError, wagon};
+use caravan_rpc::mount::Mount;
+use caravan_rpc::{ClientOptions, RpcError, RpcRemoteError, client_with, provide, wagon};
 
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum BorrowedEmbError {
@@ -98,24 +101,21 @@ impl BorrowedEmbedder for ByteEmbedder {
 }
 
 async fn spawn_server(impl_arc: Arc<dyn BorrowedEmbedder>) -> u16 {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind");
-    let port = listener.local_addr().expect("addr").port();
-    let router = build_borrowed_embedder_router(impl_arc);
-    tokio::spawn(async move {
-        axum::serve(listener, router).await.expect("serve");
-    });
-    tokio::time::sleep(Duration::from_millis(30)).await;
-    port
+    provide::<dyn BorrowedEmbedder>(impl_arc);
+    let mounted = Mount::new().interface::<dyn BorrowedEmbedder>().build().unwrap();
+    support::serve_routes(mounted.routes()).await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn borrowed_args_and_bytes_roundtrip() {
+#[test]
+fn borrowed_args_and_bytes_roundtrip() {
+    in_child!("borrowed_args_and_bytes_roundtrip", &[("CARAVAN_RPC_AUTH", "none")], borrowed_args_and_bytes_roundtrip_body())
+}
+
+async fn borrowed_args_and_bytes_roundtrip_body() {
     let server_impl: Arc<dyn BorrowedEmbedder> = Arc::new(ByteEmbedder);
     let port = spawn_server(server_impl).await;
     let base_url = format!("http://127.0.0.1:{port}");
-    let client = BorrowedEmbedderHttpClient::new(&base_url);
+    let client = client_with::<BorrowedEmbedderHttpClient>(ClientOptions::new().url(&base_url)).unwrap();
 
     assert_eq!(
         client.embed_one("hi"),

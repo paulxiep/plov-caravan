@@ -4,14 +4,17 @@
 
 #![cfg(all(feature = "client", feature = "server"))]
 
+#[macro_use]
+mod support;
+
 use std::sync::Arc;
-use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::json;
 use thiserror::Error;
 
-use caravan_rpc::{RpcError, RpcRemoteError, WireError, wagon};
+use caravan_rpc::mount::Mount;
+use caravan_rpc::{ClientOptions, RpcError, RpcRemoteError, WireError, client_with, provide, wagon};
 
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum DemoLlmError {
@@ -79,25 +82,22 @@ impl DemoLlmClient for EchoLlm {
 }
 
 async fn spawn_server(impl_arc: Arc<dyn DemoLlmClient>) -> u16 {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind");
-    let port = listener.local_addr().expect("addr").port();
-    let router = build_demo_llm_client_router(impl_arc);
-    tokio::spawn(async move {
-        axum::serve(listener, router).await.expect("serve");
-    });
-    tokio::time::sleep(Duration::from_millis(30)).await;
-    port
+    provide::<dyn DemoLlmClient>(impl_arc);
+    let mounted = Mount::new().interface::<dyn DemoLlmClient>().build().unwrap();
+    support::serve_routes(mounted.routes()).await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn async_trait_generate_roundtrip_and_optional_default() {
+#[test]
+fn async_trait_generate_roundtrip_and_optional_default() {
+    in_child!("async_trait_generate_roundtrip_and_optional_default", &[("CARAVAN_RPC_AUTH", "none")], async_trait_generate_roundtrip_and_optional_default_body())
+}
+
+async fn async_trait_generate_roundtrip_and_optional_default_body() {
     let server_impl: Arc<dyn DemoLlmClient> = Arc::new(EchoLlm);
     let port = spawn_server(server_impl).await;
     let base_url = format!("http://127.0.0.1:{port}");
 
-    let client = DemoLlmClientHttpClient::new(base_url);
+    let client = client_with::<DemoLlmClientHttpClient>(ClientOptions::new().url(base_url)).unwrap();
     assert_eq!(
         client.generate("hi", "fast".into()).await,
         Ok("fast: hi".to_string())
@@ -118,13 +118,17 @@ async fn async_trait_generate_roundtrip_and_optional_default() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn async_trait_structured_wire_error_and_details() {
+#[test]
+fn async_trait_structured_wire_error_and_details() {
+    in_child!("async_trait_structured_wire_error_and_details", &[("CARAVAN_RPC_AUTH", "none")], async_trait_structured_wire_error_and_details_body())
+}
+
+async fn async_trait_structured_wire_error_and_details_body() {
     let server_impl: Arc<dyn DemoLlmClient> = Arc::new(EchoLlm);
     let port = spawn_server(server_impl).await;
     let base_url = format!("http://127.0.0.1:{port}");
 
-    let client = DemoLlmClientHttpClient::new(base_url);
+    let client = client_with::<DemoLlmClientHttpClient>(ClientOptions::new().url(base_url)).unwrap();
 
     let err_empty = client.generate("", "m".into()).await.unwrap_err();
     assert_eq!(

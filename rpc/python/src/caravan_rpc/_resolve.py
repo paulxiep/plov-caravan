@@ -44,6 +44,7 @@ REFUSAL_CODES = (
     "no-provider",
     "local-only",
     "token-missing",
+    "token-invalid",
     "auth-invalid",
     "auth-provider-on-http",
     "peers-invalid",
@@ -69,6 +70,55 @@ DEFAULT_MAX_BODY_BYTES = 4 * 1024 * 1024
 DEFAULT_TIMEOUT_MS = 30000
 
 AUTH_MODES = ("bearer", "none", "provider")
+
+# How a refusal names the explicit ``token`` argument (spec §7.4).
+TOKEN_ARGUMENT = "token"
+
+
+def valid_credential(value: str) -> bool:
+    """Caravan's credential grammar (spec §7.4): only the bytes 0x21 through 0x7E.
+
+    Wider than RFC 6750's ``b64token`` (punctuation such as ``!`` and ``#`` is
+    kept); the space, control characters, DEL and every non-ASCII character
+    fail it. A value that was not valid UTF-8 in the environment reaches the
+    resolver with lone surrogates (``surrogateescape``) and fails it too.
+    """
+    return all("\x21" <= ch <= "\x7e" for ch in value)
+
+
+class ExplicitToken:
+    """The source of a caller's token when it is the explicit ``token`` argument.
+
+    A setting is named by its string; the argument is this type, never a
+    string, so a ``tokenSetting`` may name any valid setting name, ``explicit`` included.
+    """
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "EXPLICIT_TOKEN"
+
+
+EXPLICIT_TOKEN = ExplicitToken()
+
+# What a default representation shows in place of a credential, or of a value
+# that may be one.
+REDACTED = "<redacted>"
+
+
+def token_from_json(source: str | ExplicitToken) -> str:
+    """The JSON form the vectors compare for a caller token's source (spec §4.4).
+
+    The explicit argument is ``"explicit"``; a setting is its name, and a
+    setting called ``explicit`` is ``"setting:explicit"``. A setting name
+    matches ``[A-Za-z_][A-Za-z0-9_]*`` (spec §8), so no name contains ``:``
+    and no two sources share a form.
+    """
+    if isinstance(source, ExplicitToken):
+        return "explicit"
+    if source == "explicit":
+        return "setting:explicit"
+    return source
 
 _INTERFACE_RE = re.compile(r"[A-Z][A-Za-z0-9]*", re.ASCII)
 _SETTING_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*", re.ASCII)
@@ -103,11 +153,20 @@ class Registration:
 
 @dataclass(frozen=True)
 class ClientArgs:
-    """Explicit ``client(I, url=, token=, timeout=)`` arguments."""
+    """Explicit ``client(I, url=, token=, timeout=)`` arguments.
+
+    Its representation shows whether the token is set, never its value.
+    """
 
     url: str | None = None
-    token: bool = False
+    # The explicit token. The resolver only checks it against the credential
+    # grammar (§7.4); an empty one is selected but sends no header.
+    token: str | None = None
     timeout_ms: float | None = None
+
+    def __repr__(self) -> str:
+        token = None if self.token is None else REDACTED
+        return f"ClientArgs(url={self.url!r}, token={token}, timeout_ms={self.timeout_ms!r})"
 
 
 @dataclass(frozen=True)
@@ -152,7 +211,9 @@ class Callee:
     reason: str | None = None  # local only: "self", "inproc", "unset"
     url: str | None = None
     url_from: str | None = None
-    token_from: str | None = None  # http only; None means no Authorization header
+    # http only: a setting's name, or EXPLICIT_TOKEN for the argument; None
+    # means no Authorization header.
+    token_from: str | ExplicitToken | None = None
     timeout_ms: float = DEFAULT_TIMEOUT_MS
 
     @property
@@ -164,7 +225,10 @@ class Callee:
             return {"mode": "local", "reason": self.reason}
         out: dict[str, Any] = {"mode": self.mode, "url": self.url, "urlFrom": self.url_from}
         if self.mode == "http":
-            out["token"] = None if self.token_from is None else {"from": self.token_from}
+            if self.token_from is None:
+                out["token"] = None
+            else:
+                out["token"] = {"from": token_from_json(self.token_from)}
         out["timeoutMs"] = _json_number(self.timeout_ms)
         return out
 
@@ -271,6 +335,42 @@ def setting_suffix(interface: str) -> str:
 def _get(settings: Mapping[str, str], name: str) -> str | None:
     value = settings.get(name)
     return value if value else None
+
+
+def _check_credentials(
+    settings: Mapping[str, str],
+    explicit: Explicit,
+    clients: Mapping[str, Callee],
+    served: Mapping[str, str],
+) -> None:
+    """Check 15, ``token-invalid``: every selected, non-empty bearer credential.
+
+    Selected means what the caller's order picks for each client being built
+    (an explicit argument included) and what the server's order picks for each
+    served interface. A credential an earlier source shadows, a local callee
+    and a function callee are not looked at. An explicit empty token is
+    selected but sends no header, so it is not checked. The refusal names the
+    setting, or ``token`` for the argument, never the value.
+    """
+    bad: list[str] = []
+    for name, callee in clients.items():
+        source = callee.token_from
+        if callee.mode != "http" or source is None:
+            continue
+        if isinstance(source, ExplicitToken):
+            value = explicit.clients[name].token or ""
+            if value and not valid_credential(value):
+                bad.append(TOKEN_ARGUMENT)
+        else:
+            value = _get(settings, source)
+            if value is not None and not valid_credential(value):
+                bad.append(source)
+    for setting in served.values():
+        value = _get(settings, setting)
+        if value is not None and not valid_credential(value):
+            bad.append(setting)
+    if bad:
+        raise _Refused("token-invalid", bad)
 
 
 # --------------------------------------------------------------------------- #
@@ -606,7 +706,7 @@ def _resolve(
                 "http",
                 url=args.url,
                 url_from="explicit",
-                token_from="explicit" if args.token else caller_token(name, http_entry),
+                token_from=EXPLICIT_TOKEN if args.token is not None else caller_token(name, http_entry),
                 timeout_ms=timeout,
             )
         elif base.remote:
@@ -614,7 +714,11 @@ def _resolve(
                 base.mode,
                 url=base.url,
                 url_from=base.url_from,
-                token_from=("explicit" if args.token and base.mode == "http" else base.token_from),
+                token_from=(
+                    EXPLICIT_TOKEN
+                    if args.token is not None and base.mode == "http"
+                    else base.token_from
+                ),
                 timeout_ms=args.timeout_ms if args.timeout_ms is not None else base.timeout_ms,
             )
         else:
@@ -631,6 +735,8 @@ def _resolve(
         raise _Refused("local-only", split_local)
 
     if phase == "client" or not served:
+        # 15. token-invalid (the clients being built)
+        _check_credentials(settings, explicit, clients, {})
         return Snapshot(
             role=role,
             served=(),
@@ -721,6 +827,9 @@ def _resolve(
                 missing.append(name)
         if missing:
             raise _Refused("token-missing", missing)
+
+    # 15. token-invalid (the clients being built, and each served token)
+    _check_credentials(settings, explicit, clients, tokens)
 
     return Snapshot(
         role=role,

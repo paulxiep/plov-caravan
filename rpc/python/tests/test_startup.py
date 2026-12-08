@@ -13,7 +13,6 @@ import os
 import threading
 import urllib.error
 import urllib.request
-from types import MappingProxyType
 
 import pytest
 
@@ -133,7 +132,7 @@ def _health(url: str) -> int:
 def test_settings_are_an_immutable_snapshot(monkeypatch):
     monkeypatch.setenv("CARAVAN_RPC_SHARED_SECRET", "first")
     snapshot = _startup.settings()
-    assert isinstance(snapshot, MappingProxyType)
+    assert isinstance(snapshot, _startup.SettingsSnapshot)
     monkeypatch.setenv("CARAVAN_RPC_SHARED_SECRET", "second")
     assert _startup.settings()["CARAVAN_RPC_SHARED_SECRET"] == "first"
     with pytest.raises(TypeError):
@@ -1062,11 +1061,12 @@ def test_a_saved_method_follows_serving_changes(monkeypatch):
 # --------------------------------------------------------------------------- #
 
 
-def test_repeated_authorization_fails_even_if_the_joined_value_is_the_token(monkeypatch):
+def test_repeated_authorization_fails_even_if_each_field_is_the_token(monkeypatch):
     import http.client
 
-    # The joined value of the two fields below is exactly this token.
-    monkeypatch.setenv("CARAVAN_RPC_SHARED_SECRET", "a, Bearer b")
+    # A token two joined fields could spell (it has a space) is refused at
+    # start-up (spec §7.4); a repeated field still gets the identical 401.
+    monkeypatch.setenv("CARAVAN_RPC_SHARED_SECRET", "b")
     provide(StartupGreeter, Greeter())
     served = _Served(serve_module.serve_standalone, [StartupGreeter], port=0, host="127.0.0.1")
 
@@ -1089,8 +1089,8 @@ def test_repeated_authorization_fails_even_if_the_joined_value_is_the_token(monk
         return result
 
     try:
-        assert post("Bearer a, Bearer b")[0] == 200
-        repeated = post("Bearer a", "Bearer b")
+        assert post("Bearer b")[0] == 200
+        repeated = post("Bearer b", "Bearer b")
         missing = post()
         assert repeated[0] == missing[0] == 401
         assert repeated[1] == missing[1]

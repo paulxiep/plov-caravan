@@ -14,9 +14,13 @@ path = "src/bin/server.rs"
 name = "conformance-rust-client"
 path = "src/bin/client_driver.rs"
 
+[[bin]]
+name = "conformance-rust-startup"
+path = "src/bin/startup_fixture.rs"
+
 [dependencies]
 caravan-rpc = { path = "../../../rpc/rust/caravan-rpc" }
 async-trait = "0.1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order", "raw_value"] }
-tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "time"] }
+tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }

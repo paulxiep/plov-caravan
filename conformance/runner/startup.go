@@ -41,7 +41,7 @@ var (
 // Refusal codes, in the order the resolver checks them (startup-v2.md §11).
 var startupRefusalCodes = map[string]bool{
 	"role-invalid": true, "bind-invalid": true, "bind-missing": true, "bind-conflict": true,
-	"no-provider": true, "local-only": true, "token-missing": true, "auth-invalid": true,
+	"no-provider": true, "local-only": true, "token-missing": true, "token-invalid": true, "auth-invalid": true,
 	"auth-provider-on-http": true, "peers-invalid": true, "indirection-unset": true,
 	"setting-collision": true, "body-limit-invalid": true, "type-unsupported": true,
 }

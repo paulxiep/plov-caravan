@@ -1335,6 +1335,189 @@
         "Alpha": {"mode": "local", "reason": "self"},
         "Beta": {"mode": "http", "url": "http://beta:8080", "urlFrom": "CARAVAN_RPC_PEER_BETA", "token": null, "timeoutMs": 30000}
       }}}
+    },
+    {
+      "id": "token-grammar-visible-ascii-boundaries",
+      "description": "A credential made of bytes 0x21 through 0x7E is valid, its boundaries ('!' and '~') and punctuation outside RFC 6750's b64token ('#') included.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_TOKEN_BILLING": "!#~"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {}}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "CARAVAN_RPC_TOKEN_BILLING"}, "timeoutMs": 30000}}
+      }}
+    },
+    {
+      "id": "token-invalid-space",
+      "description": "A selected credential with a space is token-invalid, naming only the setting: the client being built would send it.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_TOKEN_BILLING": "a b"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {}}},
+      "expect": {"outcome": "refusal", "code": "token-invalid", "names": ["CARAVAN_RPC_TOKEN_BILLING"]}
+    },
+    {
+      "id": "token-invalid-control-character",
+      "description": "A selected shared secret with a control character (a tab) is token-invalid.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_SHARED_SECRET": "a\tb"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {}}},
+      "expect": {"outcome": "refusal", "code": "token-invalid", "names": ["CARAVAN_RPC_SHARED_SECRET"]}
+    },
+    {
+      "id": "token-invalid-del",
+      "description": "A selected credential named by tokenSetting with DEL (0x7F) is token-invalid, naming the setting tokenSetting names.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"BILLING_KEY\"}}", "BILLING_KEY": "a\u007fb"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {}}},
+      "expect": {"outcome": "refusal", "code": "token-invalid", "names": ["BILLING_KEY"]}
+    },
+    {
+      "id": "token-invalid-non-ascii-server",
+      "description": "A served interface's selected token with a non-ASCII character is token-invalid before any socket opens.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_TOKEN_BILLING": "s\u00e9cret"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "token-invalid", "names": ["CARAVAN_RPC_TOKEN_BILLING"]}
+    },
+    {
+      "id": "token-invalid-explicit-argument",
+      "description": "An explicit token argument outside the grammar is token-invalid, named as the argument 'token', never by its value.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {"token": "s\u00e9cret"}}},
+      "expect": {"outcome": "refusal", "code": "token-invalid", "names": ["token"]}
+    },
+    {
+      "id": "token-invalid-setting-named-explicit",
+      "description": "A tokenSetting may name a setting called 'explicit': its value is checked like any other selected credential.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"explicit\"}}", "explicit": "a b"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {}}},
+      "expect": {"outcome": "refusal", "code": "token-invalid", "names": ["explicit"]}
+    },
+    {
+      "id": "token-from-a-setting-named-explicit",
+      "description": "A token taken from a setting called 'explicit' is written 'setting:explicit', apart from the explicit argument.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"explicit\"}}", "explicit": "t"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {}}},
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "setting:explicit"}, "timeoutMs": 30000}}, "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "setting:explicit"}, "timeoutMs": 30000}}}}
+    },
+    {
+      "id": "token-explicit-argument-beside-a-setting-named-explicit",
+      "description": "The explicit token argument is written 'explicit' even when a valid setting called 'explicit' is the table's tokenSetting.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"explicit\"}}", "explicit": "t"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {"token": "u"}}},
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "setting:explicit"}, "timeoutMs": 30000}}, "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "explicit"}, "timeoutMs": 30000}}}}
+    },
+    {
+      "id": "peers-invalid-token-setting-name",
+      "description": "A tokenSetting must name a setting matching [A-Za-z_][A-Za-z0-9_]*; 'setting:x' is not one, so the table is invalid.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"setting:x\"}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
+    },
+    {
+      "id": "token-invalid-shadowed-for-a-caller",
+      "description": "A malformed credential that an earlier source shadows is not selected and does not refuse.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_TOKEN_BILLING": "t", "CARAVAN_RPC_SHARED_SECRET": "a b"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {}}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "CARAVAN_RPC_TOKEN_BILLING"}, "timeoutMs": 30000}}
+      }}
+    },
+    {
+      "id": "token-invalid-shadowed-by-an-explicit-argument",
+      "description": "A valid explicit token argument shadows a malformed setting.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_TOKEN_BILLING": "a b"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {"token": "t"}}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "explicit"}, "timeoutMs": 30000}}
+      }}
+    },
+    {
+      "id": "token-invalid-explicit-empty-argument-sends-nothing",
+      "description": "An explicit empty token argument is selected and sends no Authorization header: it is not checked, and the malformed setting it shadows does not refuse.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_TOKEN_BILLING": "a b"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {"token": ""}}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "explicit"}, "timeoutMs": 30000}}
+      }}
+    },
+    {
+      "id": "token-invalid-shadowed-for-a-server",
+      "description": "A served interface's own token shadows a malformed shared secret, which is not selected and does not refuse.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_TOKEN_BILLING": "t", "CARAVAN_RPC_SHARED_SECRET": "s\u00e9cret"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "auth": {"mode": "bearer", "from": "default", "served": {"Billing": {"from": "CARAVAN_RPC_TOKEN_BILLING"}}}
+      }}
+    },
+    {
+      "id": "token-invalid-not-checked-for-a-local-callee",
+      "description": "A local callee sends no credential, so a malformed one is not checked.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_SHARED_SECRET": "a b"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {}}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "clients": {"Billing": {"mode": "local", "reason": "unset"}}
+      }}
+    },
+    {
+      "id": "token-invalid-not-checked-for-a-function-callee",
+      "description": "A function callee's request is signed by the platform, not sent with a bearer credential, so a malformed one is not checked.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"function\", \"url\": \"https://abc123.lambda-url.us-east-1.on.aws/\"}}", "CARAVAN_RPC_SHARED_SECRET": "a b"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {}}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "clients": {"Billing": {"mode": "function", "url": "https://abc123.lambda-url.us-east-1.on.aws/", "urlFrom": "CARAVAN_RPC_PEERS", "timeoutMs": 30000}}
+      }}
+    },
+    {
+      "id": "token-invalid-empty-setting-is-unset",
+      "description": "An empty credential setting is unset, not malformed: the next source in the caller's order is selected.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_TOKEN_BILLING": "", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {}}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "CARAVAN_RPC_SHARED_SECRET"}, "timeoutMs": 30000}}
+      }}
     }
   ],
   "process": [

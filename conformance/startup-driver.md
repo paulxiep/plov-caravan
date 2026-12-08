@@ -6,7 +6,7 @@ The conformance runner checks the start-up contract ([`wire/startup-v2.md`](../w
 conformance-runner --startup-vectors vectors/startup.json --startup-cmd "<fixture command>" [--startup-wait 10s]
 ```
 
-The Python fixture is [`drivers/python/startup_fixture.py`](drivers/python/startup_fixture.py).
+The Python fixture is [`drivers/python/startup_fixture.py`](drivers/python/startup_fixture.py); the Rust fixture is [`drivers/rust/src/bin/startup_fixture.rs`](drivers/rust/src/bin/startup_fixture.rs) (binary `conformance-rust-startup`).
 
 ## Invocation
 
@@ -26,7 +26,7 @@ The fixture also declares two more wagons so the refusal cases can name them: `L
 
 ### Implementation reference
 
-In a `cli` case's `args`, the placeholder `{impl}` stands for the implementation the serve command should load. The runner passes it through unchanged; the fixture replaces it with its own reference in its SDK's form (the Python fixture uses `startup_fixture:FixtureConformance`). So every SDK's fixture runs the same cases.
+In a `cli` case's `args`, the placeholder `{impl}` stands for the implementation the serve command should load. The runner passes it through unchanged; the fixture replaces it with its own reference in its SDK's form (the Python fixture uses `startup_fixture:FixtureConformance`). The Rust SDK has no separate serve command, so its fixture parses the same arguments, provides the implementation they name and serves it through the in-code serving path, as a Rust host binary would. So every SDK's fixture runs the same cases.
 
 ### Environment
 

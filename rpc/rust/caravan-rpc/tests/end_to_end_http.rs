@@ -1,20 +1,28 @@
 //! End-to-end Wire 2 HTTP tests: 8-step check order, streaming body unread
-//! before Step 6, multi-interface `RpcRouter::merge`, readiness/draining,
-//! timeouts, redirect non-replay, malformed 200 envelopes, panic recovery,
-//! and 2-hop W3C trace propagation.
+//! before Step 6, several interfaces on one mount with per-interface tokens,
+//! readiness/draining, timeouts, redirect non-replay, malformed 200 envelopes,
+//! panic recovery, and 2-hop W3C trace propagation.
+//!
+//! Every server here is built by the one serving path (a mount, after the
+//! serving checks) and every client by `client_with`, after the caller
+//! checks. Each test runs in a fresh process with explicit settings.
 
 #![cfg(all(feature = "client", feature = "server"))]
 
+#[macro_use]
+mod support;
+
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes, HttpBody};
 use axum::http::{Method, Request, StatusCode};
 use http_body::Frame;
-use serde_json::{Map, Value, json};
+use async_trait::async_trait;
+use serde_json::{Value, json};
 use tower::ServiceExt;
 
 use caravan_rpc::codec::{
@@ -22,11 +30,11 @@ use caravan_rpc::codec::{
     CODE_UNAVAILABLE, CODE_UNKNOWN_INTERFACE, CODE_UNKNOWN_METHOD, CODE_UNSUPPORTED_VERSION,
     HEADER_AUTHORIZATION, HEADER_INTERFACE, HEADER_WIRE_VERSION, WIRE_VERSION,
 };
-use caravan_rpc::dispatch::{DispatchOptions, dispatch_async_with_options, dispatch_sync};
-use caravan_rpc::server::{AuthMode, ServerHandle};
+use caravan_rpc::mount::Mount;
 use caravan_rpc::{
-    RpcAuthError, RpcContractError, RpcError, RpcRemoteError, RpcTransportError, TraceContext,
-    current_trace_context, wagon, with_trace_context, with_trace_context_async,
+    ClientOptions, RpcAuthError, RpcContractError, RpcError, RpcRemoteError, RpcTransportError,
+    TraceContext, client_with, current_trace_context, provide, wagon, with_trace_context,
+    with_trace_context_async,
 };
 
 #[wagon]
@@ -122,13 +130,23 @@ async fn read_response_json(resp: axum::response::Response) -> (u16, String, Val
     (status, ver, v)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn steps_1_through_5_never_poll_request_body() {
-    let alpha: Arc<dyn AlphaSvc> = Arc::new(AlphaImpl);
-    let (router, handle) = build_alpha_svc_rpc_router(alpha)
-        .with_auth_mode(AuthMode::Bearer)
-        .with_max_body_bytes(64)
-        .into_axum_router_with_handle(Some("secret-token".to_string()));
+#[test]
+fn steps_1_through_5_never_poll_request_body() {
+    in_child!(
+        "steps_1_through_5_never_poll_request_body",
+        &[
+            ("CARAVAN_RPC_SHARED_SECRET", "secret-token"),
+            ("CARAVAN_RPC_MAX_BODY_BYTES", "64"),
+        ],
+        steps_1_through_5()
+    )
+}
+
+async fn steps_1_through_5() {
+    provide::<dyn AlphaSvc>(Arc::new(AlphaImpl));
+    let mounted = Mount::new().interface::<dyn AlphaSvc>().build().unwrap();
+    let router: axum::Router = mounted.routes();
+    let handle = mounted.handle();
 
     let cases: Vec<(&str, &str, Vec<(&str, &str)>, bool, u16, &str)> = vec![
         // Step 1: missing version
@@ -270,40 +288,61 @@ async fn steps_1_through_5_never_poll_request_body() {
     assert!(polled.load(Ordering::SeqCst));
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn multi_interface_router_merge_and_per_interface_tokens() {
-    let alpha: Arc<dyn AlphaSvc> = Arc::new(AlphaImpl);
-    let beta: Arc<dyn BetaSvc> = Arc::new(BetaImpl);
-
-    let router = build_alpha_svc_rpc_router(alpha)
-        .with_token("alpha-only-token")
-        .merge(build_beta_svc_rpc_router(beta))
-        .with_auth_mode(AuthMode::Bearer)
-        .into_axum_router(Some("shared-token".to_string()));
-
-    let port = spawn_router(router).await;
-    let base_url = format!("http://127.0.0.1:{port}");
-
-    // Alpha requires its per-interface token; shared token is rejected with 401.
-    let alpha_wrong = AlphaSvcHttpClient::new(&base_url).with_token("shared-token");
-    assert!(matches!(
-        alpha_wrong.echo("hi".into()),
-        Err(RpcError::Auth(RpcAuthError { status: 401, .. }))
-    ));
-
-    let alpha_ok = AlphaSvcHttpClient::new(&base_url).with_token("alpha-only-token");
-    assert_eq!(alpha_ok.echo("hello".into()).unwrap(), "hello");
-
-    // Beta uses the shared fallback token.
-    let beta_ok = BetaSvcHttpClient::new(&base_url).with_token("shared-token");
-    assert_eq!(beta_ok.tag().unwrap(), "beta");
+/// A client of `I` at `url` with `token`, after the caller checks.
+fn remote<I: ?Sized + Send + Sync + 'static>(url: &str, token: &str) -> Arc<I> {
+    client_with::<I>(ClientOptions::new().url(url).token(token)).unwrap()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn health_probe_and_draining_leak_zero_names() {
-    let alpha: Arc<dyn AlphaSvc> = Arc::new(AlphaImpl);
-    let (router, handle): (axum::Router, ServerHandle) =
-        build_alpha_svc_rpc_router(alpha).into_axum_router_with_handle(None);
+#[test]
+fn multi_interface_mount_and_per_interface_tokens() {
+    in_child!(
+        "multi_interface_mount_and_per_interface_tokens",
+        &[
+            ("CARAVAN_RPC_SHARED_SECRET", "shared-token"),
+            ("CARAVAN_RPC_TOKEN_ALPHA_SVC", "alpha-only-token"),
+        ],
+        async {
+            provide::<dyn AlphaSvc>(Arc::new(AlphaImpl));
+            provide::<dyn BetaSvc>(Arc::new(BetaImpl));
+            let mounted = Mount::new()
+                .interface::<dyn AlphaSvc>()
+                .interface::<dyn BetaSvc>()
+                .build()
+                .unwrap();
+            let port = support::serve_routes(mounted.routes()).await;
+            let base_url = format!("http://127.0.0.1:{port}");
+
+            // Alpha requires its per-interface token; shared token is rejected with 401.
+            let alpha_wrong = remote::<dyn AlphaSvc>(&base_url, "shared-token");
+            assert!(matches!(
+                alpha_wrong.echo("hi".into()),
+                Err(RpcError::Auth(RpcAuthError { status: 401, .. }))
+            ));
+
+            let alpha_ok = remote::<dyn AlphaSvc>(&base_url, "alpha-only-token");
+            assert_eq!(alpha_ok.echo("hello".into()).unwrap(), "hello");
+
+            // Beta uses the shared fallback token.
+            let beta_ok = remote::<dyn BetaSvc>(&base_url, "shared-token");
+            assert_eq!(beta_ok.tag().unwrap(), "beta");
+        }
+    )
+}
+
+#[test]
+fn health_probe_and_draining_leak_zero_names() {
+    in_child!(
+        "health_probe_and_draining_leak_zero_names",
+        &[("CARAVAN_RPC_AUTH", "none")],
+        health_probe_and_draining()
+    )
+}
+
+async fn health_probe_and_draining() {
+    provide::<dyn AlphaSvc>(Arc::new(AlphaImpl));
+    let mounted = Mount::new().interface::<dyn AlphaSvc>().build().unwrap();
+    let router: axum::Router = mounted.routes();
+    let handle = mounted.handle();
 
     let req = Request::builder()
         .method(Method::GET)
@@ -339,25 +378,50 @@ async fn health_probe_and_draining_leak_zero_names() {
     assert_eq!(payload3["error"]["code"].as_str(), Some(CODE_BAD_REQUEST));
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn server_panic_returns_500_internal_with_wire_headers() {
-    let alpha: Arc<dyn AlphaSvc> = Arc::new(AlphaImpl);
-    let port = spawn_router(build_alpha_svc_router(alpha)).await;
-    let base_url = format!("http://127.0.0.1:{port}");
+#[test]
+fn server_panic_returns_500_internal_with_wire_headers() {
+    in_child!(
+        "server_panic_returns_500_internal_with_wire_headers",
+        &[("CARAVAN_RPC_AUTH", "none")],
+        async {
+            provide::<dyn AlphaSvc>(Arc::new(AlphaImpl));
+            let mounted = Mount::new().interface::<dyn AlphaSvc>().build().unwrap();
+            let port = support::serve_routes(mounted.routes()).await;
+            let base_url = format!("http://127.0.0.1:{port}");
 
-    let client = AlphaSvcHttpClient::new(base_url);
-    let err = client.explode().expect_err("panic maps to transport 500");
-    match err {
-        RpcError::Transport(RpcTransportError { status, code, .. }) => {
-            assert_eq!(status, 500);
-            assert_eq!(code, "internal");
+            let client = client_with::<dyn AlphaSvc>(ClientOptions::new().url(base_url)).unwrap();
+            let err = client.explode().expect_err("panic maps to transport 500");
+            match err {
+                RpcError::Transport(RpcTransportError { status, code, .. }) => {
+                    assert_eq!(status, 500);
+                    assert_eq!(code, "internal");
+                }
+                other => panic!("expected Transport 500, got {other:?}"),
+            }
         }
-        other => panic!("expected Transport 500, got {other:?}"),
-    }
+    )
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn client_rejects_redirect_and_malformed_200_and_enforces_timeout() {
+/// A wagon whose methods name the fault server's paths.
+#[wagon]
+#[async_trait]
+pub trait Fault: Send + Sync {
+    async fn redirect(&self) -> Result<(), RpcError>;
+    async fn bad_ok(&self) -> Result<(), RpcError>;
+    async fn slow(&self) -> Result<(), RpcError>;
+    async fn other(&self) -> Result<(), RpcError>;
+}
+
+#[test]
+fn client_rejects_redirect_and_malformed_200_and_enforces_timeout() {
+    in_child!(
+        "client_rejects_redirect_and_malformed_200_and_enforces_timeout",
+        &[],
+        client_faults()
+    )
+}
+
+async fn client_faults() {
     let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let hits_clone = Arc::clone(&hits);
 
@@ -400,18 +464,10 @@ async fn client_rejects_redirect_and_malformed_200_and_enforces_timeout() {
 
     let port = spawn_router(fault_router).await;
     let base_url = format!("http://127.0.0.1:{port}");
-    let empty = Map::new();
+    let fault = client_with::<dyn Fault>(ClientOptions::new().url(&base_url)).unwrap();
 
     // 307 redirect must NOT be followed (hits == 1) and maps to Transport(307).
-    let err_307 = dispatch_async_with_options(
-        &base_url,
-        "Fault",
-        "redirect",
-        &empty,
-        &DispatchOptions::default(),
-    )
-    .await
-    .unwrap_err();
+    let err_307 = fault.redirect().await.unwrap_err();
     assert!(matches!(
         err_307,
         RpcError::Transport(RpcTransportError { status: 307, .. })
@@ -419,33 +475,20 @@ async fn client_rejects_redirect_and_malformed_200_and_enforces_timeout() {
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 
     // Malformed 200 envelope maps to Transport(200), never Remote.
-    let err_bad = dispatch_async_with_options(
-        &base_url,
-        "Fault",
-        "bad_ok",
-        &empty,
-        &DispatchOptions::default(),
-    )
-    .await
-    .unwrap_err();
+    let err_bad = fault.bad_ok().await.unwrap_err();
     assert!(matches!(
         err_bad,
         RpcError::Transport(RpcTransportError { status: 200, .. })
     ));
 
     // Timeout maps to Transport with is_timeout == true and status == 0.
-    let err_to = dispatch_async_with_options(
-        &base_url,
-        "Fault",
-        "slow",
-        &empty,
-        &DispatchOptions {
-            timeout: Some(Duration::from_millis(80)),
-            ..Default::default()
-        },
+    let quick = client_with::<dyn Fault>(
+        ClientOptions::new()
+            .url(&base_url)
+            .timeout(Duration::from_millis(80)),
     )
-    .await
-    .unwrap_err();
+    .unwrap();
+    let err_to = quick.slow().await.unwrap_err();
     match err_to {
         RpcError::Transport(t) => {
             assert_eq!(t.status, 0);
@@ -455,7 +498,7 @@ async fn client_rejects_redirect_and_malformed_200_and_enforces_timeout() {
     }
 
     // 404 unknown-method maps to Contract(404).
-    let err_404 = dispatch_sync(&base_url, "Fault", "other", &empty).unwrap_err();
+    let err_404 = fault.other().await.unwrap_err();
     assert!(matches!(
         err_404,
         RpcError::Contract(RpcContractError {
@@ -471,18 +514,20 @@ pub trait SyncTracer: Send + Sync {
     fn trace_hop(&self, forward: bool) -> Result<(String, String), RpcError>;
 }
 
-struct SyncTracerImpl {
-    downstream: Option<String>,
-}
+/// Where the forwarding hop goes: this process's own mount, over the wire.
+static DOWNSTREAM: OnceLock<String> = OnceLock::new();
+
+struct SyncTracerImpl;
 
 impl SyncTracer for SyncTracerImpl {
     fn trace_hop(&self, forward: bool) -> Result<(String, String), RpcError> {
         if forward {
-            let url = self
-                .downstream
-                .clone()
+            let url = DOWNSTREAM
+                .get()
+                .cloned()
                 .ok_or_else(|| RpcError::Remote(RpcRemoteError::new("NoDownstream", "missing")))?;
-            let client = SyncTracerHttpClient::new(url);
+            let client = client_with::<dyn SyncTracer>(ClientOptions::new().url(url))
+                .map_err(|e| RpcError::Remote(RpcRemoteError::new("Client", e.to_string())))?;
             return client.trace_hop(false);
         }
         let tc = current_trace_context();
@@ -490,23 +535,38 @@ impl SyncTracer for SyncTracerImpl {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn sync_two_hop_trace_propagation_works() {
-    let downstream_port = spawn_router(build_sync_tracer_router(Arc::new(SyncTracerImpl {
-        downstream: None,
-    })))
-    .await;
-    let upstream_port = spawn_router(build_sync_tracer_router(Arc::new(SyncTracerImpl {
-        downstream: Some(format!("http://127.0.0.1:{downstream_port}")),
-    })))
-    .await;
+/// Two wire hops: the caller to the mount, and the mount's provider to the
+/// mount again through a client with an explicit address; the trace context
+/// crosses both.
+#[test]
+fn sync_two_hop_trace_propagation_works() {
+    in_child!(
+        "sync_two_hop_trace_propagation_works",
+        &[("CARAVAN_RPC_AUTH", "none")],
+        two_hop_trace()
+    )
+}
+
+async fn two_hop_trace() {
+    provide::<dyn SyncTracer>(Arc::new(SyncTracerImpl));
+    let mounted = Mount::new().interface::<dyn SyncTracer>().build().unwrap();
+    let port = support::serve_routes(mounted.routes()).await;
+    let base = format!("http://127.0.0.1:{port}");
+    DOWNSTREAM.set(base.clone()).unwrap();
 
     let tc = TraceContext::new(
         "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
         "rojo=00f067aa0ba902b7",
     );
-    let client = SyncTracerHttpClient::new(format!("http://127.0.0.1:{upstream_port}"));
-    let (tp, ts) = with_trace_context(tc.clone(), || client.trace_hop(true)).unwrap();
+    let client = client_with::<dyn SyncTracer>(ClientOptions::new().url(base)).unwrap();
+    let (tp, ts) = {
+        let client = Arc::clone(&client);
+        let tc = tc.clone();
+        tokio::task::spawn_blocking(move || with_trace_context(tc, || client.trace_hop(true)))
+            .await
+            .unwrap()
+            .unwrap()
+    };
     assert_eq!(tp, tc.traceparent);
     assert_eq!(ts, tc.tracestate);
 

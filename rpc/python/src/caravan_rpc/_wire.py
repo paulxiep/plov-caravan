@@ -156,12 +156,22 @@ class WireResponse:
 
 @dataclass
 class InterfaceEntry:
-    """Registered ``@wagon`` interface hosted by a :class:`WireServer`."""
+    """Registered ``@wagon`` interface hosted by a :class:`WireServer`.
+
+    Its representation shows whether the token is set, never its value.
+    """
 
     interface_cls: type
     version: str | None = None
     token: str | None = None
     impl: Any = None
+
+    def __repr__(self) -> str:
+        token = None if self.token is None else "<redacted>"
+        return (
+            f"InterfaceEntry(interface_cls={self.interface_cls!r}, version={self.version!r}, "
+            f"token={token}, impl={self.impl!r})"
+        )
 
 
 class InFlight:

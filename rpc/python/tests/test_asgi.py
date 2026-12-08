@@ -22,7 +22,7 @@ import pytest
 
 uvicorn = pytest.importorskip("uvicorn")
 
-from caravan_rpc import _registry, _startup, client, provide, wagon  # noqa: E402
+from caravan_rpc import StartupRefusal, _registry, _startup, client, provide, wagon  # noqa: E402
 from caravan_rpc.asgi import mount  # noqa: E402
 
 SECRET = "mounted-secret"
@@ -332,17 +332,27 @@ def test_wire_routes_sit_below_root_path(raw_mount):
 # --------------------------------------------------------------------------- #
 
 
-def test_repeated_authorization_fails_even_if_the_joined_value_is_the_token(monkeypatch):
+def test_a_token_that_two_joined_fields_could_spell_is_refused(monkeypatch):
+    # A credential is visible ASCII (spec §7.4): one with a space, such as the
+    # value two joined Authorization fields would make, refuses before serving.
     monkeypatch.setenv("CARAVAN_RPC_SHARED_SECRET", "a, Bearer b")
+    provide(MountedProbe, Probe())
+    with pytest.raises(StartupRefusal) as refused:
+        mount(HostApp(), MountedProbe)
+    assert refused.value.line == "caravan-rpc: refused: token-invalid: CARAVAN_RPC_SHARED_SECRET"
+
+
+def test_repeated_authorization_fails_even_if_each_field_is_the_token(monkeypatch):
+    monkeypatch.setenv("CARAVAN_RPC_SHARED_SECRET", "b")
     provide(MountedProbe, Probe())
     app = mount(HostApp(), MountedProbe)
     body = b'{"args":{}}'
     length = ("content-length", str(len(body)))
-    joined = _asgi(app, "/_caravan/rpc/MountedProbe/where_sync",
-                   _rpc_headers(("authorization", "Bearer a, Bearer b"), length), body)
-    assert joined[0] == 200
+    single = _asgi(app, "/_caravan/rpc/MountedProbe/where_sync",
+                   _rpc_headers(("authorization", "Bearer b"), length), body)
+    assert single[0] == 200
     repeated = _asgi(app, "/_caravan/rpc/MountedProbe/where_sync",
-                     _rpc_headers(("authorization", "Bearer a"), ("authorization", "Bearer b"), length), body)
+                     _rpc_headers(("authorization", "Bearer b"), ("authorization", "Bearer b"), length), body)
     missing = _asgi(app, "/_caravan/rpc/MountedProbe/where_sync", _rpc_headers(length), body)
     assert repeated[0] == missing[0] == 401
     assert repeated[1] == missing[1]

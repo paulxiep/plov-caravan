@@ -2679,3 +2679,151 @@ def test_e2e_five_native_adapter_signoff_cases_over_http():
         # Case 5: valid alias short_label round-trips cleanly.
         valid_m = HttpCamelValidAliasModel(short_label="ok")
         assert proxy.echo_valid_alias(valid_m) == valid_m
+
+
+def _oversized_head(port: int, length: int) -> bytes:
+    return (
+        f"POST /_caravan/rpc/LLMExtraction/extract HTTP/1.1\r\n"
+        f"Host: 127.0.0.1:{port}\r\n"
+        "X-Caravan-Rpc-Version: 2\r\nX-Caravan-Rpc-Interface: LLMExtraction\r\n"
+        "Content-Type: application/json\r\nAuthorization: Bearer tok\r\n"
+        f"Content-Length: {length}\r\n\r\n"
+    ).encode("ascii")
+
+
+def test_e2e_oversized_upload_gets_its_413_from_a_real_client():
+    """A client that writes its whole oversized body before reading gets the
+    413 and its wire code, promptly, not a reset connection."""
+    import http.client
+
+    provide(LLMExtraction, GeminiExtractor())
+    with _serving(
+        LLMExtraction, settings={"CARAVAN_RPC_SHARED_SECRET": "tok"}, max_body_bytes=65536
+    ) as (port, _):
+        body = b"x" * (8 * 1024 * 1024)
+        for _ in range(5):
+            started = time.monotonic()
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            try:
+                conn.request(
+                    "POST",
+                    "/_caravan/rpc/LLMExtraction/extract",
+                    body=body,
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-Caravan-Rpc-Version": "2",
+                        "X-Caravan-Rpc-Interface": "LLMExtraction",
+                        "Authorization": "Bearer tok",
+                    },
+                )
+                resp = conn.getresponse()
+                assert resp.status == 413
+                assert json.loads(resp.read())["error"]["code"] == "payload-too-large"
+            finally:
+                conn.close()
+            assert time.monotonic() - started < 5
+
+        # A raw client: the head and 4 MiB of body, then it reads.
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+            raw_body = b"y" * (4 * 1024 * 1024)
+            sock.sendall(_oversized_head(port, len(raw_body)))
+            sock.sendall(raw_body)
+            received = b""
+            while b"payload-too-large" not in received:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                received += chunk
+            assert received.startswith(b"HTTP/1.1 413") or received.startswith(b"HTTP/1.0 413")
+            assert b"payload-too-large" in received
+
+
+def test_e2e_stalled_oversized_upload_does_not_hold_the_handler():
+    """A client that declares a large body, sends a little and stalls gets its
+    413 at once; the server stops waiting for the rest within its bound."""
+    from caravan_rpc.serve import _DISCARD_MAX_TIME
+
+    provide(LLMExtraction, GeminiExtractor())
+    with _serving(
+        LLMExtraction, settings={"CARAVAN_RPC_SHARED_SECRET": "tok"}, max_body_bytes=65536
+    ) as (port, ws):
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+            sock.sendall(_oversized_head(port, 10 * 1024 * 1024) + b"z" * 1024)
+            sock.settimeout(2)
+            received = b""
+            while b"payload-too-large" not in received:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                received += chunk
+            assert b" 413 " in received.split(b"\r\n", 1)[0]
+            # The client keeps the connection open and sends nothing more; the
+            # request stops counting as in flight within the discard bound.
+            started = time.monotonic()
+            assert ws.inflight.wait_idle(timeout=_DISCARD_MAX_TIME + 3)
+            assert time.monotonic() - started < _DISCARD_MAX_TIME + 3
+
+
+def _read_413(sock: socket.socket) -> None:
+    """Read the whole 413 response from ``sock``."""
+    received = b""
+    while b"payload-too-large" not in received:
+        chunk = sock.recv(65536)
+        if not chunk:
+            break
+        received += chunk
+    assert b" 413 " in received.split(b"\r\n", 1)[0], received[:200]
+    assert b"payload-too-large" in received
+
+
+def test_e2e_stalled_oversized_upload_is_closed_within_the_time_bound():
+    """With no drain at all, a client that declares a large body, sends a
+    little and stalls gets its 413 at once, and the server closes the
+    connection when the discard's time bound runs out."""
+    from caravan_rpc.serve import _DISCARD_MAX_TIME
+
+    provide(LLMExtraction, GeminiExtractor())
+    with _serving(
+        LLMExtraction, settings={"CARAVAN_RPC_SHARED_SECRET": "tok"}, max_body_bytes=65536
+    ) as (port, _):
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+            sock.sendall(_oversized_head(port, 10 * 1024 * 1024) + b"z" * 1024)
+            sock.settimeout(_DISCARD_MAX_TIME + 10)
+            _read_413(sock)
+            # The client sends nothing more and waits for the server.
+            started = time.monotonic()
+            try:
+                rest = sock.recv(65536)
+            except ConnectionResetError:
+                rest = b""
+            waited = time.monotonic() - started
+            assert rest == b"", rest[:200]
+            assert waited < _DISCARD_MAX_TIME + 2, f"closed after {waited:.2f}s"
+
+
+def test_e2e_the_discard_stops_at_the_byte_bound():
+    """A client that keeps sending after its 413 sees the connection closed,
+    and the server read no more than the byte bound of it (what the client
+    handed over, less what socket buffers can hold)."""
+    from caravan_rpc.serve import _DISCARD_MAX_BYTES
+
+    buffered = 16 * 1024 * 1024
+    declared = 1 << 30
+    provide(LLMExtraction, GeminiExtractor())
+    with _serving(
+        LLMExtraction, settings={"CARAVAN_RPC_SHARED_SECRET": "tok"}, max_body_bytes=65536
+    ) as (port, _):
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+            sock.sendall(_oversized_head(port, declared) + b"w" * 1024)
+            _read_413(sock)
+            chunk = b"w" * 65536
+            sent = 1024
+            closed = False
+            while sent < declared:
+                try:
+                    sent += sock.send(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    closed = True
+                    break
+            assert closed, f"the connection stayed open after {sent} bytes"
+            assert sent <= _DISCARD_MAX_BYTES + buffered, f"the client handed over {sent} bytes"

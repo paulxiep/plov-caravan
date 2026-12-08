@@ -23,6 +23,7 @@ import argparse
 import importlib
 import re
 import sys
+import time
 import types
 from collections.abc import Callable, Iterable
 from http.client import HTTPMessage
@@ -47,6 +48,14 @@ _CHUNK_HEADER = re.compile((
 ).encode("ascii"))
 _TRAILER_FIELD = re.compile(rf"{_HTTP_TOKEN}:[\t -~\x80-\xff]*\r\n".encode("ascii"))
 _MAX_LINE = 65536
+
+# After an error response that left the request body unread (an oversized
+# upload, a refused request), the handler reads and drops what the client still
+# sends, up to these bounds, before it closes the connection. Closing with
+# unread data would reset the connection, and a client that writes its whole
+# body before it reads would see the reset instead of the response.
+_DISCARD_MAX_BYTES = 16 * 1024 * 1024
+_DISCARD_MAX_TIME = 2.0
 
 
 def _parse_impl_ref(ref: str) -> tuple[str, str]:
@@ -164,6 +173,49 @@ def _read_http_body(rfile: Any, headers: HTTPMessage, limit: int) -> tuple[bytes
     return _read_exact(rfile, int(size)), False
 
 
+def _declared_length(headers: HTTPMessage) -> int | None:
+    """The request's one ``Content-Length`` value, or ``None`` if it has none,
+    is chunked, or its framing is invalid."""
+    if headers.get_all("Transfer-Encoding", []):
+        return None
+    values = {
+        part.strip(" \t")
+        for field in headers.get_all("Content-Length", [])
+        for part in field.split(",")
+    }
+    if len(values) != 1:
+        return None
+    (value,) = values
+    return int(value) if value.isascii() and value.isdecimal() else None
+
+
+def _discard_unread(handler: Any) -> None:
+    """Read and drop the rest of an unread request body, bounded by bytes and time.
+
+    Called after the response is written, on a connection that will close. It
+    stops at the declared length, at end of stream, after
+    ``_DISCARD_MAX_BYTES`` or after ``_DISCARD_MAX_TIME`` seconds, whichever
+    comes first, so a stalled upload cannot hold the handler open.
+    """
+    declared = _declared_length(handler.headers)
+    if declared is None and not handler.headers.get_all("Transfer-Encoding", []):
+        return  # no body, or framing too unclear to read past
+    remaining = _DISCARD_MAX_BYTES if declared is None else min(declared, _DISCARD_MAX_BYTES)
+    deadline = time.monotonic() + _DISCARD_MAX_TIME
+    try:
+        while remaining > 0:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return
+            handler.connection.settimeout(left)
+            chunk = handler.rfile.read1(min(65536, remaining))
+            if not chunk:
+                return
+            remaining -= len(chunk)
+    except (OSError, ValueError):
+        return
+
+
 def _make_handler(interface_cls: type | Iterable[type], *, wire_server: WireServer) -> type:
     """Build a ``BaseHTTPRequestHandler`` subclass over an already-built :class:`WireServer`.
 
@@ -175,11 +227,17 @@ def _make_handler(interface_cls: type | Iterable[type], *, wire_server: WireServ
 
     def _respond(handler: Any, method: str) -> None:
         body_drained = False
+        # Whether the body is unread and the stream still sound: the body was
+        # never read, or was refused by its declared size. A read that failed
+        # (bad framing, early end, timeout) leaves nothing safe to discard.
+        body_unread = True
 
         def read_body(limit: int) -> tuple[bytes, bool]:
-            nonlocal body_drained
+            nonlocal body_drained, body_unread
+            body_unread = False
             raw, too_large = _read_http_body(handler.rfile, handler.headers, limit)
             body_drained = not too_large
+            body_unread = too_large
             return raw, too_large
 
         path = urlsplit(handler.path).path
@@ -197,6 +255,8 @@ def _make_handler(interface_cls: type | Iterable[type], *, wire_server: WireServ
         if method != "HEAD":
             handler.wfile.write(resp.body)
         handler.wfile.flush()
+        if body_unread:
+            _discard_unread(handler)
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 30.0
