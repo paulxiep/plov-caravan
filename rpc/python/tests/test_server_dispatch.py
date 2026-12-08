@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from caravan_rpc import client, wagon
+from caravan_rpc import _registry, client, provide, wagon
 from caravan_rpc._wire import AUTH_NONE, WireServer
 from caravan_rpc.lambda_handler import make_lambda_handler
 from caravan_rpc.serve import _make_handler, _read_http_body
@@ -163,10 +163,20 @@ def test_positional_only_methods_over_http(labels):
     assert service.calls == 2
 
 
+@pytest.fixture
+def provided_labels(monkeypatch):
+    """``Labels`` provided in the process, with the function adapter's auth off."""
+    service = LabelService()
+    monkeypatch.setenv("CARAVAN_RPC_AUTH", "none")
+    provide(Labels, service)
+    yield service
+    _registry.clear()
+
+
 @pytest.mark.parametrize("method", ["join", "join_async"])
-def test_positional_only_methods_over_lambda(labels, method):
-    server, service = labels
-    handler = make_lambda_handler(Labels, wire_server=server)
+def test_positional_only_methods_over_lambda(provided_labels, method):
+    service = provided_labels
+    handler = make_lambda_handler(Labels)
     event = {
         "version": "2.0",
         "rawPath": f"/_caravan/rpc/Labels/{method}",

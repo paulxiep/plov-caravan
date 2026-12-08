@@ -75,14 +75,38 @@ func main() {
 	serverURL := flag.String("server-url", "", "Run server vectors against an already-running Wire 2 server URL.")
 	serverCmd := flag.String("server-cmd", "", "Spawn a server command, wait for /_caravan/health, and run server vectors against it.")
 	clientCmd := flag.String("client-cmd", "", "Run an external client driver command against the fault-injecting Go reference peer.")
-	startupTimeout := flag.Duration("startup-timeout", 15*time.Second, "Maximum time to wait for a spawned server to become ready.")
+	startupTimeout := flag.Duration("startup-timeout", 15*time.Second, "Wire 2 modes: maximum time to wait for a spawned server's /_caravan/health to answer 200. Not related to --startup-cmd.")
+	startupVectors := flag.String("startup-vectors", "vectors/startup.json", "Path to the start-up contract vectors JSON (used with --startup-cmd).")
+	startupCmd := flag.String("startup-cmd", "", "Start-up process mode: run every process case of --startup-vectors against this fixture command, which speaks the process-driver protocol (startup-driver.md). Each case gets a fresh child with only its own settings plus PATH and HOME.")
+	startupWait := flag.Duration("startup-wait", 10*time.Second, "Start-up process mode: deadline for each wait (an event, a held call, the child's exit).")
 	var pairs multiFlag
 	flag.Var(&pairs, "pair", "Repeatable live pairing in the form client-name:client-cmd=server-name:server-cmd.")
 	flag.Parse()
 
-	if !*selfTest && *serverURL == "" && *serverCmd == "" && *clientCmd == "" && len(pairs) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: runner --vectors <path> (--self-test | --server-url <url> | --server-cmd <cmd> | --client-cmd <cmd> | --pair <c:cmd=s:cmd>)")
+	if !*selfTest && *serverURL == "" && *serverCmd == "" && *clientCmd == "" && len(pairs) == 0 && *startupCmd == "" {
+		fmt.Fprintln(os.Stderr, "usage: runner --vectors <path> (--self-test | --server-url <url> | --server-cmd <cmd> | --client-cmd <cmd> | --pair <c:cmd=s:cmd>)\n       runner --startup-vectors <path> --startup-cmd <cmd>")
 		os.Exit(2)
+	}
+
+	var failed bool
+	if *startupCmd != "" {
+		startupSuite, err := LoadStartupSuite(*startupVectors)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "FAIL: load start-up vectors %s: %v\n", *startupVectors, err)
+			os.Exit(1)
+		}
+		if err := runStartupProcessCases(startupSuite, *startupCmd, *startupWait); err != nil {
+			fmt.Fprintf(os.Stderr, "FAIL [startup-cmd]: %v\n", err)
+			failed = true
+		} else {
+			fmt.Println("PASS [startup-cmd]")
+		}
+		if !*selfTest && *serverURL == "" && *serverCmd == "" && *clientCmd == "" && len(pairs) == 0 {
+			if failed {
+				os.Exit(1)
+			}
+			return
+		}
 	}
 
 	suite, err := peer.LoadVectorSuite(*vectorsPath)
@@ -91,7 +115,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	var failed bool
 	if *selfTest {
 		if err := runSelfTest(suite, *vectorsPath); err != nil {
 			fmt.Fprintf(os.Stderr, "FAIL [self-test]: %v\n", err)

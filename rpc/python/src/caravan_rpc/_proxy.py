@@ -1,16 +1,18 @@
 """Wire 2 ``client(I)`` dispatch proxy.
 
-When ``CARAVAN_RPC_PEERS`` is unset (and no explicit ``url=`` is passed), or
-the interface is not in the table, or ``mode == "inproc"``, or
-``CARAVAN_RPC_ROLE == f"peer-{I}"``, ``client(I).method`` returns the
-registered impl's bound method directly with zero wrapping.
+``client(I)`` runs the start-up contract's caller checks and takes the callee
+for ``I`` from the settings snapshot (``wire/startup-v2.md``): the address from
+``CARAVAN_RPC_PEER_<I>``, then the ``CARAVAN_RPC_PEERS`` entry, else local.
+When the callee is local (no configuration, ``inproc``, or an interface this
+process serves), ``client(I).method`` returns the registered impl's bound
+method directly with zero wrapping.
 
 Peer table shape:
 
     {
       "LLMExtraction": {"mode": "inproc"},
-      "Embedder":      {"mode": "http",   "url": "http://embedder:8080"},
-      "Fraud":         {"mode": "lambda", "function_url": "https://..."}
+      "Embedder":      {"mode": "http",     "url": "http://embedder:8080"},
+      "Fraud":         {"mode": "function", "url": "https://..."}
     }
 """
 
@@ -23,7 +25,6 @@ import inspect
 import io
 import json
 import math
-import os
 import socket
 import threading
 import time
@@ -33,7 +34,7 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlparse
 
-from . import _codec, _registry
+from . import _codec, _registry, _startup
 from ._errors import (
     BadArgumentError,
     RpcAuthError,
@@ -536,22 +537,6 @@ def _open_request(req: urllib.request.Request, timeout: float) -> Any:
     return _NO_REDIRECT_OPENER.open(req, timeout=timeout)
 
 
-def _load_peers() -> dict[str, dict[str, Any]]:
-    """Parse ``CARAVAN_RPC_PEERS`` from the environment. Empty/unset -> ``{}``."""
-    raw = os.environ.get("CARAVAN_RPC_PEERS")
-    if not raw:
-        return {}
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError(
-            f"CARAVAN_RPC_PEERS must be valid JSON; got: {raw!r}"
-        ) from exc
-    if not isinstance(parsed, dict):
-        raise RuntimeError("CARAVAN_RPC_PEERS must be a JSON object")
-    return parsed
-
-
 def _parse_error_fields(raw_body: bytes) -> tuple[str, str]:
     """Best-effort extract ``(code, message)`` from a non-200 HTTP error body."""
     try:
@@ -876,9 +861,8 @@ def _make_http_dispatcher(
             )
 
         headers = _build_base_headers(interface_cls)
-        eff_token = token if token is not None else os.environ.get("CARAVAN_RPC_SHARED_SECRET")
-        if eff_token:
-            headers[HEADER_AUTHORIZATION] = f"Bearer {eff_token}"
+        if token:
+            headers[HEADER_AUTHORIZATION] = f"Bearer {token}"
 
         req = urllib.request.Request(full_url, data=body, headers=headers, method="POST")
         return _execute_request(
@@ -1032,9 +1016,16 @@ def _make_lambda_dispatcher(
 
 
 class _ClientProxy:
-    """Dispatch proxy returned by ``client(I)``."""
+    """Dispatch proxy returned by ``client(I)``.
 
-    __slots__ = ("_interface", "_peer", "_token", "_timeout")
+    ``client(I).method`` is a callable that picks its target when it is
+    called: what the process serves can change (a listener starts or stops, an
+    application mounts or shuts down), and a saved method follows the change.
+    The proxy keeps its current decision, keyed by the registry and serving
+    generations, and nothing process-wide grows with the number of clients.
+    """
+
+    __slots__ = ("_interface", "_url", "_token", "_timeout", "_decision", "__weakref__")
 
     def __init__(
         self,
@@ -1050,27 +1041,73 @@ class _ClientProxy:
                 "client() requires a @wagon interface."
             )
         self._interface = interface_cls
+        self._url = url
         self._token = token
-        if url is not None:
-            peer: dict[str, Any] | None = {"mode": "http", "url": url}
-        else:
-            peers = _load_peers()
-            peer = peers.get(interface_cls.__name__)
-            role = os.environ.get("CARAVAN_RPC_ROLE", "")
-            if peer is not None and role == f"peer-{interface_cls.__name__}":
-                peer = None
-        self._peer = peer
-        if peer is not None and peer.get("mode") in ("http", "lambda"):
+        self._timeout = timeout
+        self._decision: tuple[Any, ...] | None = None
+        # Caller checks against the wagons known now; refusals raise StartupRefusal.
+        callee, _ = self._route()
+        if callee.remote:
             _codec.bind_interface(interface_cls)
-        if timeout is not None:
-            self._timeout = float(timeout)
-        elif peer is not None and "timeout_ms" in peer:
-            self._timeout = float(peer["timeout_ms"]) / 1000.0
+
+    def _decide(self) -> tuple[Any, ...]:
+        """The current decision ``(key, callee, token, targets)``, made again when
+        the registry or serving generation changes. Callers use the one tuple
+        returned, never ``self._decision`` again: another thread may replace it."""
+        key = (_registry.generation(), _startup.serving_generation())
+        decision = self._decision
+        if decision is None or decision[0] != key:
+            callee, token_value = _startup.resolve_client(
+                self._interface, url=self._url, token=self._token, timeout=self._timeout
+            )
+            decision = (key, callee, token_value, {})
+            self._decision = decision
+        return decision
+
+    def _route(self) -> tuple[Any, str | None]:
+        """The current callee and token."""
+        decision = self._decide()
+        return decision[1], decision[2]
+
+    def _target(self, method_name: str) -> Callable[..., Any]:
+        """What a call to ``method_name`` goes to now.
+
+        A target is built from one decision and cached in that same decision,
+        so a refresh by another thread meanwhile can never adopt a stale one.
+        """
+        _, callee, token_value, targets = self._decide()
+        target = targets.get(method_name)
+        if target is not None:
+            return target
+        # Self-dispatch is the resolver's: an interface this process serves now
+        # is local, unless code gave an explicit address.
+        if not callee.remote:
+            target = getattr(_registry.lookup(self._interface), method_name)
         else:
-            self._timeout = _DEFAULT_TIMEOUT_SECONDS
+            timeout = float(callee.timeout_ms) / 1000.0
+            if callee.mode == "http":
+                target = _make_http_dispatcher(
+                    self._interface,
+                    method_name,
+                    callee.url or "",
+                    token=token_value,
+                    timeout=timeout,
+                )
+            else:
+                target = _make_lambda_dispatcher(
+                    self._interface,
+                    method_name,
+                    callee.url or "",
+                    timeout=timeout,
+                )
+        targets[method_name] = target
+        return target
 
     def __repr__(self) -> str:
-        mode = self._peer.get("mode") if self._peer else "inproc(no-env)"
+        callee, _ = self._route()
+        mode = callee.mode
+        if mode == "local":
+            mode = f"local({callee.reason})"
         return f"<caravan_rpc.client {self._interface.__name__} mode={mode}>"
 
     def __getattr__(self, method_name: str) -> Callable[..., Any]:
@@ -1082,32 +1119,25 @@ class _ClientProxy:
                 f"{self._interface.__name__} has no @wagon method {method_name!r}; "
                 f"declared methods: {sorted(methods)}"
             )
+        declared = getattr(self._interface, method_name)
+        target_of = self._target
 
-        peer = self._peer
-        if peer is None or peer.get("mode") == "inproc":
-            impl = _registry.lookup(self._interface)
-            return getattr(impl, method_name)
+        if inspect.iscoroutinefunction(declared):
 
-        mode = peer.get("mode")
-        if mode == "http":
-            return _make_http_dispatcher(
-                self._interface,
-                method_name,
-                peer["url"],
-                token=self._token,
-                timeout=self._timeout,
-            )
-        if mode == "lambda":
-            return _make_lambda_dispatcher(
-                self._interface,
-                method_name,
-                peer["function_url"],
-                timeout=self._timeout,
-            )
-        raise ValueError(
-            f"unknown dispatch mode {mode!r} for {self._interface.__name__} "
-            f"in CARAVAN_RPC_PEERS"
-        )
+            async def call_async(*args: Any, **kwargs: Any) -> Any:
+                return await target_of(method_name)(*args, **kwargs)
+
+            call: Callable[..., Any] = call_async
+        else:
+
+            def call_sync(*args: Any, **kwargs: Any) -> Any:
+                return target_of(method_name)(*args, **kwargs)
+
+            call = call_sync
+        call.__name__ = method_name
+        call.__qualname__ = f"{self._interface.__name__}.{method_name}"
+        call.__doc__ = declared.__doc__
+        return call
 
 
 def client(
@@ -1117,5 +1147,9 @@ def client(
     token: str | None = None,
     timeout: float | None = None,
 ) -> _ClientProxy:
-    """Return a dispatch proxy for ``interface_cls``."""
+    """Return a dispatch proxy for ``interface_cls``.
+
+    ``url``, ``token`` and ``timeout`` (seconds) given in code win over the
+    settings, for this proxy only.
+    """
     return _ClientProxy(interface_cls, url=url, token=token, timeout=timeout)

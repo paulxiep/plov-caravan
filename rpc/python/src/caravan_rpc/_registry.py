@@ -1,22 +1,84 @@
-"""Inproc registry mapping seam interfaces to concrete impl instances.
+"""Process registries: wagon metadata and the implementations provided for them.
 
-A user calls ``provide(I, impl)`` once per process at startup (worker/CLI
-entry) to register the impl for the seam interface ``I``. The proxy returned
-by ``client(I)`` looks up the impl here on every call when dispatch mode is
-``inproc`` (or when ``CARAVAN_RPC_PEERS`` is unset, which is the no-config
-inertness path).
+``@wagon`` records each interface's metadata here when the class is decorated
+(its name and whether it is marked ``local=True``); ``provide(I, impl)``
+registers the implementation. The start-up resolver reads both as its
+``registrations`` input: every known wagon with ``{interface, localOnly,
+provided, version}``. The proxy returned by ``client(I)`` looks up the
+implementation here when dispatch for ``I`` is local.
 
-Thread-safe via a module-level lock. The registry is process-global by
-design — every process that runs ``provide()`` builds its own.
+Thread-safe via a module-level lock. The registries are process-global by
+design — every process builds its own.
 """
 
 from __future__ import annotations
 
 import threading
+from dataclasses import dataclass
 from typing import Any
 
 _lock = threading.Lock()
 _impls: dict[type, Any] = {}
+_wagons: dict[type, WagonMeta] = {}
+_generation = 0
+
+
+@dataclass(frozen=True)
+class WagonMeta:
+    """Metadata ``@wagon`` records for one interface class."""
+
+    name: str
+    local_only: bool
+    version: str | None = None
+
+
+def _bump() -> None:
+    global _generation
+    _generation += 1
+
+
+def record_wagon(interface_cls: type, *, local_only: bool) -> None:
+    """Record ``interface_cls`` as a known wagon (called by ``@wagon``)."""
+    with _lock:
+        _wagons[interface_cls] = WagonMeta(interface_cls.__name__, local_only)
+        _bump()
+
+
+def is_local_only(interface_cls: type) -> bool:
+    with _lock:
+        meta = _wagons.get(interface_cls)
+    return bool(meta and meta.local_only)
+
+
+def known() -> list[tuple[str, bool, bool, str | None]]:
+    """Every known wagon as ``(interface, local_only, provided, version)``."""
+    with _lock:
+        provided = {cls.__name__ for cls in _impls}
+        return [
+            (meta.name, meta.local_only, meta.name in provided, meta.version)
+            for meta in _wagons.values()
+        ]
+
+
+def wagon_classes() -> list[type]:
+    """Every class ``@wagon`` has recorded."""
+    with _lock:
+        return list(_wagons)
+
+
+def generation() -> int:
+    """A counter that changes whenever a wagon is recorded or an implementation provided."""
+    with _lock:
+        return _generation
+
+
+def provided_class(name: str) -> type | None:
+    """The interface class named ``name`` that has an implementation, if any."""
+    with _lock:
+        for cls in _impls:
+            if cls.__name__ == name:
+                return cls
+    return None
 
 
 def register(interface_cls: type, impl: Any) -> None:
@@ -33,6 +95,11 @@ def register(interface_cls: type, impl: Any) -> None:
         )
     with _lock:
         _impls[interface_cls] = impl
+        if interface_cls not in _wagons:
+            _wagons[interface_cls] = WagonMeta(
+                interface_cls.__name__, bool(getattr(interface_cls, "__caravan_local__", False))
+            )
+        _bump()
 
 
 def lookup(interface_cls: type) -> Any:
@@ -52,6 +119,7 @@ def lookup(interface_cls: type) -> Any:
 
 
 def clear() -> None:
-    """Reset the registry. For tests only."""
+    """Reset the implementation registry. For tests only; wagon metadata is kept."""
     with _lock:
         _impls.clear()
+        _bump()

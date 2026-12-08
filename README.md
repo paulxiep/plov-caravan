@@ -124,7 +124,9 @@ fn setup() {
 }
 ```
 
-For Rust peer containers reusing the same binary image, wrap your entrypoint in `caravan_rpc::run_or_serve(...)` so setting `CARAVAN_RPC_ROLE=peer-<Interface>` automatically serves the registered interface over HTTP (or AWS Lambda when `AWS_LAMBDA_RUNTIME_API` is set). See [`rpc/python/README.md`](rpc/python/README.md) and [`rpc/rust/caravan-rpc/README.md`](rpc/rust/caravan-rpc/README.md) for full SDK guides.
+For Rust peer containers reusing the same binary image, wrap your entrypoint in `caravan_rpc::run_or_serve(...)` so setting `CARAVAN_RPC_ROLE=peer-<Interface>` automatically serves the registered interface over HTTP (or AWS Lambda when `AWS_LAMBDA_RUNTIME_API` is set). The Rust SDK does not yet follow the [start-up contract](wire/startup-v2.md) described below for Python; it will in a following change. See [`rpc/python/README.md`](rpc/python/README.md) and [`rpc/rust/caravan-rpc/README.md`](rpc/rust/caravan-rpc/README.md) for full SDK guides.
+
+In Python, `run(main)` does what `CARAVAN_RPC_ROLE` says: unset runs `main` in process, `serve:<Interface>` serves it, and `main+serve:<Interface>` serves it beside `main`; `peer-<Interface>` is kept as an alias of `serve:<Interface>`. `serve(...)` serves in code, `caravan_rpc.asgi.mount(app, ...)` adds the wire routes to an ASGI application, and `python -m caravan_rpc.serve` is a thin adapter over the same serving path. Serving is fail-closed: a process without a token for each served interface prints one `caravan-rpc: refused: ...` line and exits `2` before opening a socket. The settings, roles, binding, authentication and refusals are specified in the [start-up contract](wire/startup-v2.md).
 
 ### 3. Declare targets in `caravan.yaml` and run
 
@@ -179,12 +181,14 @@ Split seams in this repository speak **Caravan RPC Wire 2** (`build.caravanserai
 - **Endpoints & Envelopes:** `POST /_caravan/rpc/{Interface}/{method}` with named `{"args": {...}}` requests and `{"ok": true, "result": ...}` or `{"ok": false, "error": {"code", "message", "details"?}}` responses, plus unauthenticated `GET /_caravan/health`.
 - **Canonical 8-Step Server Precedence:** Wire version (`400 unsupported-version`) → constant-time Bearer auth (`401 unauthenticated`, leaking zero interface names) → readiness/drain (`503 unavailable`) → interface/method lookup (`404`) → interface version header (`400 interface-mismatch`) → bounded `4 MiB` streaming body read (`413`) and envelope syntax (`400 bad-request`) → strict argument decoding (`400 bad-argument`) → panic-safe invocation (`200` or `500 internal`).
 - **4-Category Error Model:** Typed `Remote` (HTTP `200`, `ok: false`), `Contract` (`400`/`404`/`413`), `Auth` (`401`), and `Transport` (`5xx`, timeout, network/malformed envelope) errors, with 30-second default client deadlines and zero automatic retries or redirects.
+- **Start-up Contract:** [`wire/startup-v2.md`](wire/startup-v2.md) specifies the settings a process reads (once), its role, listen address, fail-closed per-interface tokens, caller lookup, drain on `SIGTERM`/`SIGINT`, and the start-up refusal codes (one stderr line, exit status `2`).
 - **Cross-Language Value Fidelity & Tracing:** Safe integers within `±(2^53 - 1)`, finite IEEE-754 floats, strict RFC 4648 padded base64 for binary payloads at any nesting depth, closed structs with canonical `^[a-z][a-z0-9_]*$` field names, declared string enums, and automatic W3C `traceparent` / `tracestate` propagation across hops.
 
 The [`conformance/`](conformance/) kit validates every SDK and external implementation without sharing runtime code:
 
 - **`conformance/wire`**: Standalone, zero-dependency Go stdlib Wire 2 package.
 - **`conformance/vectors/wire-v2.json`**: Declarative test suite covering health, 8-step precedence, value bounds, base64, optional defaults, structured errors, timeouts, fault injection, and 2-hop trace forwarding.
+- **`conformance/vectors/startup.json`**: Shared start-up cases: setting-name casing, the language-neutral resolve matrix every SDK reads directly, and process cases the runner's `--startup-cmd` mode runs against an SDK's start-up fixture ([driver protocol](conformance/startup-driver.md)).
 - **`conformance/runner` & `conformance/peer`**: Go reference peer, fault injector, and CLI runner supporting `--self-test`, `--server-cmd`, `--client-cmd`, and live `--pair` runs.
 - **4-Way Cross-SDK Matrix:** Verified in CI across `Python → Python`, `Python → Rust`, `Rust → Python`, and `Rust → Rust`, alongside an independent stdlib-only external driver proof (`conformance/testdata/independent_driver`).
 
@@ -196,6 +200,7 @@ The [`conformance/`](conformance/) kit validates every SDK and external implemen
 | [`internal/compiler`](internal/compiler) | YAML lex, parse, normalize, and per-target resolution pipeline |
 | [`internal/compiler/emit`](internal/compiler/emit) | Docker Compose override, Terraform/OpenTofu HCL, IAM, and manifest-patch emitters |
 | [`wire/wire-v2.md`](wire/wire-v2.md) | Authoritative Caravan RPC Wire 2 specification and driver protocol |
+| [`wire/startup-v2.md`](wire/startup-v2.md) | Start-up contract: settings, roles, binding, authentication modes, lifecycle and refusal codes |
 | [`conformance/wire`](conformance/wire) | Standalone zero-dependency Go Wire 2 codec, server, and client package |
 | [`conformance/`](conformance) | Reference peer, declarative `vectors/wire-v2.json`, runner, independent driver, and Python/Rust drivers |
 | [`rpc/python`](rpc/python) | Python `caravan-rpc` SDK (`@wagon`, `provide`, `client`, HTTP & AWS Lambda handlers, resource adapters) |
@@ -257,6 +262,7 @@ Caravan's seam contract and multi-target emit/apply pipeline have been validated
 
 - **Authoritative Wire & SDK Docs:**
   - [Caravan RPC Wire 2 Specification](wire/wire-v2.md)
+  - [Caravan RPC Start-up Contract](wire/startup-v2.md)
   - [Python SDK Guide](rpc/python/README.md)
   - [Rust SDK Guide](rpc/rust/caravan-rpc/README.md)
 - **Design & Scoping References:**

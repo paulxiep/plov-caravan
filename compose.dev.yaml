@@ -54,6 +54,10 @@ services:
           --server-cmd "/opt/venv/bin/python /workspace/conformance/drivers/python/server.py" \
           --client-cmd "/opt/venv/bin/python /workspace/conformance/drivers/python/client_driver.py"
 
+        # 5b. Run the start-up contract's process cases against the Python start-up fixture.
+        /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json \
+          --startup-cmd "/opt/venv/bin/python /workspace/conformance/drivers/python/startup_fixture.py"
+
         # 6. Verify Rust SDK across feature combinations and run workspace tests (including trybuild).
         cargo check --manifest-path rpc/rust/Cargo.toml -p caravan-rpc --no-default-features
         cargo check --manifest-path rpc/rust/Cargo.toml -p caravan-rpc --no-default-features --features client

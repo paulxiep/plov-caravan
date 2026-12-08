@@ -18,6 +18,7 @@ from caravan_rpc import (
     RpcContractError,
     RpcRemoteError,
     RpcTransportError,
+    StartupRefusal,
     _codec,
     _registry,
     client,
@@ -125,13 +126,14 @@ def _fake_open(
     return _opener
 
 
-def test_inertness_unset_env_returns_bound_method():
+def test_inertness_unset_env_calls_the_impl_in_process():
     impl = GeminiExtractor()
     provide(LLMExtraction, impl)
 
-    proxy_bound = client(LLMExtraction).extract
-    assert proxy_bound == impl.extract
-    assert proxy_bound.__self__ is impl
+    proxy_method = client(LLMExtraction).extract
+    assert proxy_method.__name__ == "extract"
+    assert client(LLMExtraction)._target("extract") == impl.extract
+    assert proxy_method().vendor == impl.extract().vendor
 
 
 def test_inertness_mode_inproc_and_peer_role_guard():
@@ -142,7 +144,7 @@ def test_inertness_mode_inproc_and_peer_role_guard():
     )
     os.environ["CARAVAN_RPC_ROLE"] = "peer-LLMExtraction"
 
-    assert client(LLMExtraction).extract == impl.extract
+    assert client(LLMExtraction)._target("extract") == impl.extract
 
 
 def test_proxy_rejects_non_seam_method_and_non_wagon():
@@ -158,8 +160,10 @@ def test_proxy_rejects_non_seam_method_and_non_wagon():
 
 
 def test_proxy_inproc_without_provide_raises_lookup_error():
+    # The target is chosen when the method is called.
+    method = client(LLMExtraction).extract
     with pytest.raises(LookupError, match="LLMExtraction"):
-        _ = client(LLMExtraction).extract
+        method()
 
 
 def test_http_mode_sends_wire2_headers_trace_and_named_args():
@@ -378,12 +382,17 @@ def test_lambda_mode_returns_sigv4_dispatcher():
             }
         }
     )
-    dispatcher = client(LLMExtraction).extract
-    assert callable(dispatcher)
+    proxy = client(LLMExtraction)
+    assert callable(proxy.extract)
+    # A call goes to the SigV4 dispatcher chosen for the function address.
+    dispatcher = proxy._target("extract")
     assert dispatcher.__name__ == "LLMExtraction.extract"
 
 
 def test_malformed_peers_env_var_raises_at_proxy_construction():
     os.environ["CARAVAN_RPC_PEERS"] = "this is not json"
-    with pytest.raises(RuntimeError, match="CARAVAN_RPC_PEERS must be valid JSON"):
+    with pytest.raises(StartupRefusal) as refused:
         client(LLMExtraction)
+    assert refused.value.code == "peers-invalid"
+    assert refused.value.names == ("CARAVAN_RPC_PEERS",)
+    assert str(refused.value) == "caravan-rpc: refused: peers-invalid: CARAVAN_RPC_PEERS"

@@ -1,0 +1,1715 @@
+{
+  "format": "build.caravanserai.rpc.startup-vectors",
+  "wireVersion": 2,
+  "casing": [
+    {"interface": "Embedder", "suffix": "EMBEDDER"},
+    {"interface": "VectorReader", "suffix": "VECTOR_READER"},
+    {"interface": "LLMExtraction", "suffix": "LLM_EXTRACTION"},
+    {"interface": "HTTPClient", "suffix": "HTTP_CLIENT"},
+    {"interface": "HttpClient", "suffix": "HTTP_CLIENT"},
+    {"interface": "S3BlobStore", "suffix": "S3_BLOB_STORE"},
+    {"interface": "OCRText", "suffix": "OCR_TEXT"},
+    {"interface": "IOStream", "suffix": "IO_STREAM"},
+    {"interface": "Http2Client", "suffix": "HTTP2_CLIENT"},
+    {"interface": "GetHTTPResponseCode", "suffix": "GET_HTTP_RESPONSE_CODE"},
+    {"interface": "AB2C", "suffix": "AB2_C"},
+    {"interface": "Ab2C", "suffix": "AB2_C"},
+    {"interface": "ABC", "suffix": "ABC"},
+    {"interface": "V2", "suffix": "V2"},
+    {"interface": "A", "suffix": "A"},
+    {"interface": "Conformance", "suffix": "CONFORMANCE"}
+  ],
+  "resolve": [
+    {
+      "id": "client-no-settings-is-local",
+      "description": "With no settings every known wagon is called in process; nothing is served or bound.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "role": {"kind": "none", "interfaces": []},
+        "served": [],
+        "bind": null,
+        "auth": null,
+        "maxBodyBytes": null,
+        "callees": {"Billing": {"mode": "local", "reason": "unset"}},
+        "clients": {}
+      }}
+    },
+    {
+      "id": "client-empty-settings-are-absent",
+      "description": "An empty value is the same as an absent setting, for every setting.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_ROLE": "", "CARAVAN_RPC_PEERS": "", "CARAVAN_RPC_PEER_BILLING": "", "CARAVAN_RPC_SHARED_SECRET": ""},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "role": {"kind": "none", "interfaces": []},
+        "callees": {"Billing": {"mode": "local", "reason": "unset"}}
+      }}
+    },
+    {
+      "id": "client-table-inproc",
+      "description": "A table entry with mode inproc is the implementation in this process.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"inproc\"}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "local", "reason": "inproc"}}}}
+    },
+    {
+      "id": "client-table-http-url",
+      "description": "A table entry with mode http and url is a wire call; with no token setting no header is sent.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\"}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": null, "timeoutMs": 30000}}}}
+    },
+    {
+      "id": "client-per-callee-address-only",
+      "description": "CARAVAN_RPC_PEER_<I> alone selects http to that address.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:9000"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:9000", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": null, "timeoutMs": 30000}}}}
+    },
+    {
+      "id": "client-per-callee-address-beats-table",
+      "description": "CARAVAN_RPC_PEER_<I> wins over the table's entry, with distinct addresses.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {
+        "CARAVAN_RPC_PEER_BILLING": "http://direct:9000",
+        "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://table:8080\"}}"
+      },
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://direct:9000", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": null, "timeoutMs": 30000}}}}
+    },
+    {
+      "id": "client-per-callee-address-beats-inproc-entry",
+      "description": "CARAVAN_RPC_PEER_<I> wins over an inproc entry.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {
+        "CARAVAN_RPC_PEER_BILLING": "https://billing.example:8443/",
+        "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"inproc\"}}"
+      },
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "https://billing.example:8443/", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": null, "timeoutMs": 30000}}}}
+    },
+    {
+      "id": "client-per-callee-keeps-entry-token-and-timeout",
+      "description": "When CARAVAN_RPC_PEER_<I> wins, the entry's tokenSetting and timeout_ms still apply.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {
+        "CARAVAN_RPC_PEER_BILLING": "http://direct:9000",
+        "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://table:8080\", \"tokenSetting\": \"BILLING_KEY\", \"timeout_ms\": 2500}}",
+        "BILLING_KEY": "k"
+      },
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://direct:9000", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "BILLING_KEY"}, "timeoutMs": 2500}}}}
+    },
+    {
+      "id": "client-url-setting",
+      "description": "urlSetting names the setting that holds the address.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {
+        "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"urlSetting\": \"BILLING_URL\"}}",
+        "BILLING_URL": "http://billing:7000"
+      },
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:7000", "urlFrom": "BILLING_URL", "token": null, "timeoutMs": 30000}}}}
+    },
+    {
+      "id": "client-url-setting-unset",
+      "description": "A urlSetting naming an absent setting is a refusal.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"urlSetting\": \"BILLING_URL\"}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "indirection-unset", "names": ["BILLING_URL"]}
+    },
+    {
+      "id": "client-url-setting-empty",
+      "description": "A urlSetting naming an empty setting is a refusal: empty is absent.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"urlSetting\": \"BILLING_URL\"}}", "BILLING_URL": ""},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "indirection-unset", "names": ["BILLING_URL"]}
+    },
+    {
+      "id": "client-url-setting-target-invalid",
+      "description": "The setting a urlSetting names must hold a valid base address.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"urlSetting\": \"BILLING_URL\"}}", "BILLING_URL": "billing:7000"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["BILLING_URL"]}
+    },
+    {
+      "id": "client-token-per-interface-first",
+      "description": "Caller token order: CARAVAN_RPC_TOKEN_<I> wins over tokenSetting and the shared secret.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {
+        "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"BILLING_KEY\"}}",
+        "CARAVAN_RPC_TOKEN_BILLING": "a",
+        "BILLING_KEY": "b",
+        "CARAVAN_RPC_SHARED_SECRET": "c"
+      },
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "CARAVAN_RPC_TOKEN_BILLING"}, "timeoutMs": 30000}}}}
+    },
+    {
+      "id": "client-token-setting-beats-shared",
+      "description": "Caller token order: with no per-interface token, tokenSetting wins over the shared secret.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {
+        "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"BILLING_KEY\"}}",
+        "BILLING_KEY": "b",
+        "CARAVAN_RPC_SHARED_SECRET": "c"
+      },
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "BILLING_KEY"}, "timeoutMs": 30000}}}}
+    },
+    {
+      "id": "client-token-shared-last",
+      "description": "Caller token order: the shared secret is the last fallback.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {
+        "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\"}}",
+        "CARAVAN_RPC_SHARED_SECRET": "c"
+      },
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "CARAVAN_RPC_SHARED_SECRET"}, "timeoutMs": 30000}}}}
+    },
+    {
+      "id": "client-token-empty-per-interface-falls-through",
+      "description": "An empty CARAVAN_RPC_TOKEN_<I> is absent, so the next source applies.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {
+        "CARAVAN_RPC_PEER_BILLING": "http://billing:8080",
+        "CARAVAN_RPC_TOKEN_BILLING": "",
+        "CARAVAN_RPC_SHARED_SECRET": "c"
+      },
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "CARAVAN_RPC_SHARED_SECRET"}, "timeoutMs": 30000}}}}
+    },
+    {
+      "id": "token-setting-only-caller",
+      "description": "Only the entry's tokenSetting resolves: the caller sends that token.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {
+        "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"BILLING_KEY\"}}",
+        "BILLING_KEY": "k"
+      },
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "BILLING_KEY"}, "timeoutMs": 30000}}}}
+    },
+    {
+      "id": "client-token-setting-unset-even-when-shadowed",
+      "description": "A tokenSetting naming an absent setting is a refusal even when CARAVAN_RPC_TOKEN_<I> would win.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {
+        "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"BILLING_KEY\"}}",
+        "CARAVAN_RPC_TOKEN_BILLING": "a"
+      },
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "indirection-unset", "names": ["BILLING_KEY"]}
+    },
+    {
+      "id": "client-function-entry",
+      "description": "A function entry is a wire call signed by the cloud provider: no bearer token.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {
+        "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"function\", \"url\": \"https://abc123.lambda-url.us-east-1.on.aws/\"}}",
+        "CARAVAN_RPC_SHARED_SECRET": "c"
+      },
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "function", "url": "https://abc123.lambda-url.us-east-1.on.aws/", "urlFrom": "CARAVAN_RPC_PEERS", "timeoutMs": 30000}}}}
+    },
+    {
+      "id": "client-function-legacy-aliases",
+      "description": "mode lambda is read as function and function_url as url.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"lambda\", \"function_url\": \"https://abc123.lambda-url.us-east-1.on.aws/\", \"timeout_ms\": 9000}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "function", "url": "https://abc123.lambda-url.us-east-1.on.aws/", "urlFrom": "CARAVAN_RPC_PEERS", "timeoutMs": 9000}}}}
+    },
+    {
+      "id": "client-function-mixed-aliases",
+      "description": "mode lambda with url, and mode function with function_url, are the same function entry.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"lambda\", \"url\": \"https://b.lambda-url.us-east-1.on.aws/\"}, \"Search\": {\"mode\": \"function\", \"function_url\": \"https://s.lambda-url.us-east-1.on.aws/\"}}"},
+      "registrations": [
+        {"interface": "Billing", "localOnly": false, "provided": false, "version": null},
+        {"interface": "Search", "localOnly": false, "provided": false, "version": null}
+      ],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {
+        "Billing": {"mode": "function", "url": "https://b.lambda-url.us-east-1.on.aws/", "urlFrom": "CARAVAN_RPC_PEERS", "timeoutMs": 30000},
+        "Search": {"mode": "function", "url": "https://s.lambda-url.us-east-1.on.aws/", "urlFrom": "CARAVAN_RPC_PEERS", "timeoutMs": 30000}
+      }}}
+    },
+    {
+      "id": "client-http-timeout",
+      "description": "timeout_ms on an http entry sets the caller's deadline.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"timeout_ms\": 1500}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": null, "timeoutMs": 1500}}}}
+    },
+    {
+      "id": "peers-invalid-not-json",
+      "description": "A table that is not JSON is a refusal.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "this is not json"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
+    },
+    {
+      "id": "peers-invalid-not-object",
+      "description": "A table that is not a JSON object is a refusal.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "[]"},
+      "registrations": [],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
+    },
+    {
+      "id": "peers-invalid-duplicate-key",
+      "description": "A table naming one interface twice is a refusal.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"inproc\"}, \"Billing\": {\"mode\": \"inproc\"}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
+    },
+    {
+      "id": "peers-invalid-unknown-mode",
+      "description": "An unknown mode is a refusal.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"grpc\", \"url\": \"http://billing:8080\"}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
+    },
+    {
+      "id": "peers-invalid-unknown-key",
+      "description": "An entry key outside its mode's keys is a refusal.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"retries\": 3}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
+    },
+    {
+      "id": "peers-invalid-url-and-url-setting",
+      "description": "An http entry gives exactly one of url and urlSetting.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"urlSetting\": \"BILLING_URL\"}}", "BILLING_URL": "http://billing:7000"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
+    },
+    {
+      "id": "peers-invalid-http-without-address",
+      "description": "An http entry with neither url nor urlSetting is a refusal.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\"}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
+    },
+    {
+      "id": "peers-invalid-url-and-function-url",
+      "description": "A function entry gives exactly one of url and function_url.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"function\", \"url\": \"https://a.lambda-url.us-east-1.on.aws/\", \"function_url\": \"https://a.lambda-url.us-east-1.on.aws/\"}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
+    },
+    {
+      "id": "peers-invalid-token-setting-on-function",
+      "description": "tokenSetting belongs to http entries only.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"function\", \"url\": \"https://a.lambda-url.us-east-1.on.aws/\", \"tokenSetting\": \"K\"}}", "K": "k"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
+    },
+    {
+      "id": "peers-invalid-timeout-not-positive-integer",
+      "description": "timeout_ms is a positive integer.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"timeout_ms\": 0}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
+    },
+    {
+      "id": "peers-invalid-timeout-fraction",
+      "description": "timeout_ms with a fraction is not an integer.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"timeout_ms\": 1.5}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
+    },
+    {
+      "id": "peers-invalid-url-with-path",
+      "description": "An address is a base address: scheme, host and port, no path.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080/api\"}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
+    },
+    {
+      "id": "peers-invalid-per-callee-address",
+      "description": "A per-callee address without a scheme is a refusal naming that setting.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_BILLING": "billing:8080"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEER_BILLING"]}
+    },
+    {
+      "id": "peers-invalid-per-callee-address-query",
+      "description": "A per-callee address with a query is a refusal.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080?x=1"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEER_BILLING"]}
+    },
+    {
+      "id": "peers-table-checked-when-per-callee-wins",
+      "description": "The whole table is checked even when the per-callee setting wins.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {
+        "CARAVAN_RPC_PEER_BILLING": "http://direct:9000",
+        "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"carrier-pigeon\"}}"
+      },
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
+    },
+    {
+      "id": "peers-table-entry-for-unknown-interface-checked",
+      "description": "Entries for interfaces this process does not know are still parsed.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Other\": {\"mode\": \"http\"}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
+    },
+    {
+      "id": "peers-indirection-of-unknown-interface-not-required",
+      "description": "Indirections are resolved only for known wagons, so another unit's urlSetting need not be delivered.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Other\": {\"mode\": \"http\", \"urlSetting\": \"OTHER_URL\"}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "local", "reason": "unset"}}}}
+    },
+    {
+      "id": "peers-per-callee-of-unknown-interface-ignored",
+      "description": "A per-callee setting for an interface no known wagon derives is not read.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_OTHER": "not an address"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "local", "reason": "unset"}}}}
+    },
+    {
+      "id": "client-acronym-suffix-llm-extraction",
+      "description": "Per-callee settings use the acronym-aware suffix (LLMExtraction -> LLM_EXTRACTION).",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_LLM_EXTRACTION": "http://llm:8080", "CARAVAN_RPC_TOKEN_LLM_EXTRACTION": "t"},
+      "registrations": [{"interface": "LLMExtraction", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"LLMExtraction": {"mode": "http", "url": "http://llm:8080", "urlFrom": "CARAVAN_RPC_PEER_LLM_EXTRACTION", "token": {"from": "CARAVAN_RPC_TOKEN_LLM_EXTRACTION"}, "timeoutMs": 30000}}}}
+    },
+    {
+      "id": "client-acronym-suffix-s3-blob-store",
+      "description": "S3BlobStore derives S3_BLOB_STORE.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_S3_BLOB_STORE": "http://blobs:8080", "CARAVAN_RPC_TOKEN_S3_BLOB_STORE": "t"},
+      "registrations": [{"interface": "S3BlobStore", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"S3BlobStore": {"mode": "http", "url": "http://blobs:8080", "urlFrom": "CARAVAN_RPC_PEER_S3_BLOB_STORE", "token": {"from": "CARAVAN_RPC_TOKEN_S3_BLOB_STORE"}, "timeoutMs": 30000}}}}
+    },
+    {
+      "id": "setting-collision-http-client",
+      "description": "Two known interfaces with one suffix are a refusal naming both.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {},
+      "registrations": [
+        {"interface": "HTTPClient", "localOnly": false, "provided": false, "version": null},
+        {"interface": "HttpClient", "localOnly": false, "provided": false, "version": null}
+      ],
+      "expect": {"outcome": "refusal", "code": "setting-collision", "names": ["HTTPClient", "HttpClient"]}
+    },
+    {
+      "id": "setting-collision-digits",
+      "description": "AB2C and Ab2C both derive AB2_C.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {},
+      "registrations": [
+        {"interface": "AB2C", "localOnly": false, "provided": false, "version": null},
+        {"interface": "Ab2C", "localOnly": false, "provided": false, "version": null},
+        {"interface": "Billing", "localOnly": false, "provided": false, "version": null}
+      ],
+      "expect": {"outcome": "refusal", "code": "setting-collision", "names": ["AB2C", "Ab2C"]}
+    },
+    {
+      "id": "local-only-split-on-pure-caller",
+      "description": "Settings that split a local-only wagon refuse on a caller with no implementation of it.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_LEDGER": "http://ledger:8080"},
+      "registrations": [{"interface": "Ledger", "localOnly": true, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "local-only", "names": ["Ledger"]}
+    },
+    {
+      "id": "local-only-split-by-table",
+      "description": "A non-inproc table entry splits a local-only wagon too.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Ledger\": {\"mode\": \"function\", \"url\": \"https://l.lambda-url.us-east-1.on.aws/\"}}"},
+      "registrations": [{"interface": "Ledger", "localOnly": true, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "local-only", "names": ["Ledger"]}
+    },
+    {
+      "id": "local-only-marker-on-pure-caller-unsplit",
+      "description": "A local-only marker on a pure caller is fine when nothing splits it.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Ledger\": {\"mode\": \"inproc\"}}"},
+      "registrations": [{"interface": "Ledger", "localOnly": true, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Ledger": {"mode": "local", "reason": "inproc"}}}}
+    },
+    {
+      "id": "self-dispatch-role-on-caller",
+      "description": "An interface the role names is local for this process's own clients, whatever the settings say.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_PEER_BILLING": "http://billing:8080"},
+      "registrations": [
+        {"interface": "Billing", "localOnly": false, "provided": false, "version": null},
+        {"interface": "Search", "localOnly": false, "provided": false, "version": null}
+      ],
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "role": {"kind": "serve", "interfaces": ["Billing"]},
+        "served": [],
+        "callees": {"Billing": {"mode": "local", "reason": "self"}, "Search": {"mode": "local", "reason": "unset"}}
+      }}
+    },
+    {
+      "id": "self-dispatch-peer-alias",
+      "description": "peer-<I> is read as serve:<I>, so I is local for this process.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_ROLE": "peer-Billing", "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"urlSetting\": \"BILLING_URL\"}}"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "role": {"kind": "serve", "interfaces": ["Billing"]},
+        "callees": {"Billing": {"mode": "local", "reason": "self"}}
+      }}
+    },
+    {
+      "id": "explicit-client-url-token-timeout",
+      "description": "Explicit client arguments win for that client only; the settings' callee is unchanged.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://table:8080\"}}", "CARAVAN_RPC_SHARED_SECRET": "c"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {"url": "http://explicit:9999", "token": "t", "timeout_ms": 500}}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "callees": {"Billing": {"mode": "http", "url": "http://table:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "CARAVAN_RPC_SHARED_SECRET"}, "timeoutMs": 30000}},
+        "clients": {"Billing": {"mode": "http", "url": "http://explicit:9999", "urlFrom": "explicit", "token": {"from": "explicit"}, "timeoutMs": 500}}
+      }}
+    },
+    {
+      "id": "explicit-client-url-token-from-settings",
+      "description": "An explicit address with no explicit token takes the token from the caller's token order.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_TOKEN_BILLING": "a", "CARAVAN_RPC_SHARED_SECRET": "c"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {"url": "http://explicit:9999"}}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "callees": {"Billing": {"mode": "local", "reason": "unset"}},
+        "clients": {"Billing": {"mode": "http", "url": "http://explicit:9999", "urlFrom": "explicit", "token": {"from": "CARAVAN_RPC_TOKEN_BILLING"}, "timeoutMs": 30000}}
+      }}
+    },
+    {
+      "id": "explicit-client-url-beats-self-dispatch",
+      "description": "An explicit address in code wins even for an interface this process serves.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "explicit": {"clients": {"Billing": {"url": "http://downstream:9999"}}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "callees": {"Billing": {"mode": "local", "reason": "self"}},
+        "clients": {"Billing": {"mode": "http", "url": "http://downstream:9999", "urlFrom": "explicit", "token": null, "timeoutMs": 30000}}
+      }}
+    },
+    {
+      "id": "explicit-client-token-only",
+      "description": "An explicit token alone overrides the token of the settings' http callee.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_SHARED_SECRET": "c"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "explicit": {"clients": {"Billing": {"token": "t"}}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "explicit"}, "timeoutMs": 30000}}
+      }}
+    },
+    {
+      "id": "explicit-client-timeout-on-local",
+      "description": "Explicit arguments without an address do not split a local callee.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "explicit": {"clients": {"Billing": {"timeout_ms": 100}}},
+      "expect": {"outcome": "snapshot", "snapshot": {"clients": {"Billing": {"mode": "local", "reason": "unset"}}}}
+    },
+    {
+      "id": "explicit-client-url-on-local-only",
+      "description": "A local-only wagon cannot be split by an explicit address either.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {},
+      "registrations": [{"interface": "Ledger", "localOnly": true, "provided": false, "version": null}],
+      "explicit": {"clients": {"Ledger": {"url": "http://ledger:8080"}}},
+      "expect": {"outcome": "refusal", "code": "local-only", "names": ["Ledger"]}
+    },
+    {
+      "id": "role-invalid-empty-list",
+      "description": "serve: with no interface is invalid.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:"},
+      "registrations": [],
+      "expect": {"outcome": "refusal", "code": "role-invalid", "names": ["CARAVAN_RPC_ROLE"]}
+    },
+    {
+      "id": "role-invalid-repeat",
+      "description": "A role naming one interface twice is invalid.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing,Billing"},
+      "registrations": [],
+      "expect": {"outcome": "refusal", "code": "role-invalid", "names": ["CARAVAN_RPC_ROLE"]}
+    },
+    {
+      "id": "role-invalid-space",
+      "description": "Role lists have no spaces.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing, Search"},
+      "registrations": [],
+      "expect": {"outcome": "refusal", "code": "role-invalid", "names": ["CARAVAN_RPC_ROLE"]}
+    },
+    {
+      "id": "role-invalid-empty-name",
+      "description": "Role lists have no empty names.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_ROLE": "main+serve:Billing,,Search"},
+      "registrations": [],
+      "expect": {"outcome": "refusal", "code": "role-invalid", "names": ["CARAVAN_RPC_ROLE"]}
+    },
+    {
+      "id": "role-invalid-lowercase-name",
+      "description": "Interface names start with an ASCII capital letter.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:billing"},
+      "registrations": [],
+      "expect": {"outcome": "refusal", "code": "role-invalid", "names": ["CARAVAN_RPC_ROLE"]}
+    },
+    {
+      "id": "role-invalid-prefix-case",
+      "description": "Role prefixes are exact and lowercase.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_ROLE": "SERVE:Billing"},
+      "registrations": [],
+      "expect": {"outcome": "refusal", "code": "role-invalid", "names": ["CARAVAN_RPC_ROLE"]}
+    },
+    {
+      "id": "role-invalid-unknown-word",
+      "description": "Anything other than the three forms is invalid.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_ROLE": "worker"},
+      "registrations": [],
+      "expect": {"outcome": "refusal", "code": "role-invalid", "names": ["CARAVAN_RPC_ROLE"]}
+    },
+    {
+      "id": "role-invalid-peer-alias-list",
+      "description": "peer-<I> names exactly one interface.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_ROLE": "peer-Billing,Search"},
+      "registrations": [],
+      "expect": {"outcome": "refusal", "code": "role-invalid", "names": ["CARAVAN_RPC_ROLE"]}
+    },
+    {
+      "id": "serve-port-beats-bind-addr",
+      "description": "serve: listens on PORT ahead of CARAVAN_RPC_BIND_ADDR, with distinct values.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "PORT": "9001", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:9002", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "role": {"kind": "serve", "interfaces": ["Billing"]},
+        "served": ["Billing"],
+        "bind": {"address": "0.0.0.0:9001", "from": "PORT"},
+        "auth": {"mode": "bearer", "from": "default", "served": {"Billing": {"from": "CARAVAN_RPC_SHARED_SECRET"}}},
+        "maxBodyBytes": {"value": 4194304, "from": "default"},
+        "callees": {"Billing": {"mode": "local", "reason": "self"}},
+        "clients": {}
+      }}
+    },
+    {
+      "id": "serve-bind-addr-without-port",
+      "description": "With PORT absent, serve: listens on CARAVAN_RPC_BIND_ADDR.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:9002", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"bind": {"address": "127.0.0.1:9002", "from": "CARAVAN_RPC_BIND_ADDR"}}}
+    },
+    {
+      "id": "serve-default-bind",
+      "description": "With PORT and CARAVAN_RPC_BIND_ADDR absent, serve: listens on 0.0.0.0:8080.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"bind": {"address": "0.0.0.0:8080", "from": "default"}}}
+    },
+    {
+      "id": "serve-ipv6-bind-addr",
+      "description": "An IPv6 host is written in brackets.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_BIND_ADDR": "[::1]:9003", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"bind": {"address": "[::1]:9003", "from": "CARAVAN_RPC_BIND_ADDR"}}}
+    },
+    {
+      "id": "bind-invalid-port-zero",
+      "description": "PORT is a decimal from 1 to 65535.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "PORT": "0", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "bind-invalid", "names": ["PORT"]}
+    },
+    {
+      "id": "bind-invalid-port-range",
+      "description": "PORT above 65535 is invalid.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "PORT": "65536", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "bind-invalid", "names": ["PORT"]}
+    },
+    {
+      "id": "bind-invalid-port-leading-zero",
+      "description": "PORT has no sign, space or leading zero.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "PORT": "08080", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "bind-invalid", "names": ["PORT"]}
+    },
+    {
+      "id": "bind-invalid-bind-addr-checked-when-port-wins",
+      "description": "Every listen setting that is set must parse, even the one PORT shadows.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "PORT": "9001", "CARAVAN_RPC_BIND_ADDR": "9002", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "bind-invalid", "names": ["CARAVAN_RPC_BIND_ADDR"]}
+    },
+    {
+      "id": "bind-invalid-malformed-ipv6-wins",
+      "description": "A bracketed host must be a valid IPv6 address: a malformed one is invalid when it would be bound.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_BIND_ADDR": "[:::]:8124", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "bind-invalid", "names": ["CARAVAN_RPC_BIND_ADDR"]}
+    },
+    {
+      "id": "bind-invalid-malformed-ipv6-port-wins",
+      "description": "A malformed bracketed IPv6 host is invalid even when PORT wins.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "PORT": "8123", "CARAVAN_RPC_BIND_ADDR": "[:::]:8124", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "bind-invalid", "names": ["CARAVAN_RPC_BIND_ADDR"]}
+    },
+    {
+      "id": "peers-invalid-malformed-ipv6-address",
+      "description": "A bracketed host in a callee address must be a valid IPv6 address.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_PEER_BILLING": "http://[1::2::3]:8080"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEER_BILLING"]}
+    },
+    {
+      "id": "bind-invalid-unbracketed-ipv6",
+      "description": "An IPv6 host without brackets is invalid; both invalid settings are named.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "PORT": "x", "CARAVAN_RPC_BIND_ADDR": "::1:9003", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "bind-invalid", "names": ["CARAVAN_RPC_BIND_ADDR", "PORT"]}
+    },
+    {
+      "id": "main-serve-binds-bind-addr",
+      "description": "main+serve: listens on CARAVAN_RPC_BIND_ADDR; main keeps PORT.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "main+serve:Billing", "CARAVAN_RPC_BIND_ADDR": "0.0.0.0:9100", "PORT": "3000", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "role": {"kind": "main+serve", "interfaces": ["Billing"]},
+        "served": ["Billing"],
+        "bind": {"address": "0.0.0.0:9100", "from": "CARAVAN_RPC_BIND_ADDR"}
+      }}
+    },
+    {
+      "id": "main-serve-without-port",
+      "description": "main+serve: with CARAVAN_RPC_BIND_ADDR and no PORT.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "main+serve:Billing", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:9100", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"bind": {"address": "127.0.0.1:9100", "from": "CARAVAN_RPC_BIND_ADDR"}}}
+    },
+    {
+      "id": "bind-missing-main-serve",
+      "description": "main+serve: requires CARAVAN_RPC_BIND_ADDR; PORT belongs to main.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "main+serve:Billing", "PORT": "3000", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "bind-missing", "names": ["CARAVAN_RPC_BIND_ADDR"]}
+    },
+    {
+      "id": "bind-conflict-main-serve",
+      "description": "main+serve: on the port PORT names is a conflict.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "main+serve:Billing", "PORT": "3000", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:3000", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "bind-conflict", "names": ["CARAVAN_RPC_BIND_ADDR", "PORT"]}
+    },
+    {
+      "id": "serve-in-code-explicit-port-beats-port",
+      "description": "serve(port=) in code, or the serve command's --port, wins over PORT.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"PORT": "9001", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "explicit": {"serve": {"interfaces": ["Billing"], "port": 9500}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "role": {"kind": "none", "interfaces": []},
+        "served": ["Billing"],
+        "bind": {"address": "0.0.0.0:9500", "from": "explicit"}
+      }}
+    },
+    {
+      "id": "serve-in-code-explicit-host",
+      "description": "An explicit host with an explicit port binds both.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "explicit": {"serve": {"interfaces": ["Billing"], "port": 9500, "host": "127.0.0.1"}},
+      "expect": {"outcome": "snapshot", "snapshot": {"bind": {"address": "127.0.0.1:9500", "from": "explicit"}}}
+    },
+    {
+      "id": "serve-in-code-explicit-host-default-port",
+      "description": "An explicit host alone keeps the host; the port follows the order and falls back to 8080.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "explicit": {"serve": {"interfaces": ["Billing"], "host": "127.0.0.1"}},
+      "expect": {"outcome": "snapshot", "snapshot": {"bind": {"address": "127.0.0.1:8080", "from": "default"}}}
+    },
+    {
+      "id": "serve-in-code-explicit-host-port-setting",
+      "description": "An explicit host alone keeps the host and takes the port from PORT.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_SHARED_SECRET": "s", "PORT": "9600", "CARAVAN_RPC_BIND_ADDR": "0.0.0.0:9601"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "explicit": {"serve": {"interfaces": ["Billing"], "host": "127.0.0.1"}},
+      "expect": {"outcome": "snapshot", "snapshot": {"bind": {"address": "127.0.0.1:9600", "from": "PORT"}}}
+    },
+    {
+      "id": "serve-in-code-settings-bind-order",
+      "description": "serve() in code without a port uses the serve: bind order, with no role set.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_BIND_ADDR": "127.0.0.1:9002", "CARAVAN_RPC_TOKEN_BILLING": "t"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "explicit": {"serve": {"interfaces": ["Billing"]}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "role": {"kind": "none", "interfaces": []},
+        "served": ["Billing"],
+        "bind": {"address": "127.0.0.1:9002", "from": "CARAVAN_RPC_BIND_ADDR"},
+        "auth": {"mode": "bearer", "from": "default", "served": {"Billing": {"from": "CARAVAN_RPC_TOKEN_BILLING"}}}
+      }}
+    },
+    {
+      "id": "serve-in-code-takes-role-interfaces",
+      "description": "serve() in code with no interfaces serves the role's.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "explicit": {"serve": {}},
+      "expect": {"outcome": "snapshot", "snapshot": {"served": ["Billing"]}}
+    },
+    {
+      "id": "serve-in-code-nothing-to-serve",
+      "description": "Serving requested in code with no interfaces and no role is a role refusal.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "explicit": {"serve": {}},
+      "expect": {"outcome": "refusal", "code": "role-invalid", "names": ["CARAVAN_RPC_ROLE"]}
+    },
+    {
+      "id": "run-no-role-serves-nothing",
+      "description": "With no role, run reads no serving settings: an invalid listen or auth setting is not read.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"PORT": "not-a-port", "CARAVAN_RPC_AUTH": "sometimes", "CARAVAN_RPC_MAX_BODY_BYTES": "0"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "role": {"kind": "none", "interfaces": []},
+        "served": [],
+        "bind": null,
+        "auth": null,
+        "maxBodyBytes": null,
+        "callees": {"Billing": {"mode": "local", "reason": "unset"}}
+      }}
+    },
+    {
+      "id": "mounted-no-bind",
+      "description": "A mounted server uses the application's port: no bind, and PORT is not read.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"PORT": "not-a-port", "CARAVAN_RPC_TOKEN_BILLING": "t"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "explicit": {"mount": {"interfaces": ["Billing"]}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "served": ["Billing"],
+        "bind": null,
+        "auth": {"mode": "bearer", "from": "default", "served": {"Billing": {"from": "CARAVAN_RPC_TOKEN_BILLING"}}}
+      }}
+    },
+    {
+      "id": "mounted-provider-refused",
+      "description": "A mounted server is an ordinary listener: provider is refused.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_AUTH": "provider"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "explicit": {"mount": {"interfaces": ["Billing"]}},
+      "expect": {"outcome": "refusal", "code": "auth-provider-on-http", "names": ["CARAVAN_RPC_AUTH"]}
+    },
+    {
+      "id": "auth-none-needs-no-token",
+      "description": "CARAVAN_RPC_AUTH=none serves with no token.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "none"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"auth": {"mode": "none", "from": "CARAVAN_RPC_AUTH", "served": {}}}}
+    },
+    {
+      "id": "auth-bearer-explicit",
+      "description": "CARAVAN_RPC_AUTH=bearer is the default made explicit.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "bearer", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"auth": {"mode": "bearer", "from": "CARAVAN_RPC_AUTH", "served": {"Billing": {"from": "CARAVAN_RPC_SHARED_SECRET"}}}}}
+    },
+    {
+      "id": "auth-invalid",
+      "description": "CARAVAN_RPC_AUTH outside bearer, none and provider is a refusal; values are case-sensitive.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "Bearer", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "auth-invalid", "names": ["CARAVAN_RPC_AUTH"]}
+    },
+    {
+      "id": "auth-provider-on-http",
+      "description": "provider on an ordinary listener is a refusal.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "provider"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "auth-provider-on-http", "names": ["CARAVAN_RPC_AUTH"]}
+    },
+    {
+      "id": "token-missing",
+      "description": "Under bearer a served interface needs a token; missing configuration fails closed.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "token-missing", "names": ["Billing"]}
+    },
+    {
+      "id": "token-setting-only-server",
+      "description": "Only the entry's tokenSetting resolves: a bearer server for the same interface refuses, since a server never reads tokenSetting.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {
+        "CARAVAN_RPC_ROLE": "serve:Billing",
+        "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"BILLING_KEY\"}}",
+        "BILLING_KEY": "k"
+      },
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "token-missing", "names": ["Billing"]}
+    },
+    {
+      "id": "server-token-per-interface-and-shared",
+      "description": "Server token order: CARAVAN_RPC_TOKEN_<I>, then CARAVAN_RPC_SHARED_SECRET, per served interface.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Search,Billing", "CARAVAN_RPC_TOKEN_BILLING": "a", "CARAVAN_RPC_SHARED_SECRET": "c"},
+      "registrations": [
+        {"interface": "Billing", "localOnly": false, "provided": true, "version": null},
+        {"interface": "Search", "localOnly": false, "provided": true, "version": null}
+      ],
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "role": {"kind": "serve", "interfaces": ["Search", "Billing"]},
+        "served": ["Billing", "Search"],
+        "auth": {"mode": "bearer", "from": "default", "served": {
+          "Billing": {"from": "CARAVAN_RPC_TOKEN_BILLING"},
+          "Search": {"from": "CARAVAN_RPC_SHARED_SECRET"}
+        }},
+        "callees": {"Billing": {"mode": "local", "reason": "self"}, "Search": {"mode": "local", "reason": "self"}}
+      }}
+    },
+    {
+      "id": "server-token-missing-names-each",
+      "description": "Every served interface without a token is named.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing,Search,Ledger", "CARAVAN_RPC_TOKEN_BILLING": "a"},
+      "registrations": [
+        {"interface": "Billing", "localOnly": false, "provided": true, "version": null},
+        {"interface": "Search", "localOnly": false, "provided": true, "version": null},
+        {"interface": "Ledger", "localOnly": false, "provided": true, "version": null}
+      ],
+      "expect": {"outcome": "refusal", "code": "token-missing", "names": ["Ledger", "Search"]}
+    },
+    {
+      "id": "no-provider",
+      "description": "A served interface with no implementation is refused by name before binding.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing,Ghost", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "refusal", "code": "no-provider", "names": ["Billing", "Ghost"]}
+    },
+    {
+      "id": "local-only-served",
+      "description": "Serving a local-only wagon is a refusal on the serving side.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Ledger", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "Ledger", "localOnly": true, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "local-only", "names": ["Ledger"]}
+    },
+    {
+      "id": "phase-client-before-local-wagon-known",
+      "description": "Phase client: a local-only wagon not yet decorated is not known, so its split is not checked yet.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_PEER_LEDGER": "http://ledger:8080"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "local", "reason": "self"}}}}
+    },
+    {
+      "id": "phase-serve-rechecks-later-local-wagon",
+      "description": "Phase serve repeats the caller checks for every known wagon: a local-only wagon decorated after the first client() is refused.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_PEER_LEDGER": "http://ledger:8080"},
+      "registrations": [
+        {"interface": "Billing", "localOnly": false, "provided": true, "version": null},
+        {"interface": "Ledger", "localOnly": true, "provided": false, "version": null}
+      ],
+      "expect": {"outcome": "refusal", "code": "local-only", "names": ["Ledger"]}
+    },
+    {
+      "id": "phase-client-no-provider-yet",
+      "description": "Phase client: the serving checks do not run, so a role naming an interface not yet provided is fine.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"served": [], "bind": null, "auth": null}}
+    },
+    {
+      "id": "phase-serve-provide-after-client",
+      "description": "Phase serve: a provide made after the first client() is served under the same settings.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_TOKEN_BILLING": "t"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"served": ["Billing"], "bind": {"address": "0.0.0.0:8080", "from": "default"}}}
+    },
+    {
+      "id": "serve-self-dispatch-skips-own-entry",
+      "description": "A served interface's own table entry is not dispatched to and its indirections are not required.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {
+        "CARAVAN_RPC_ROLE": "serve:Billing",
+        "CARAVAN_RPC_SHARED_SECRET": "s",
+        "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"urlSetting\": \"BILLING_URL\"}}",
+        "CARAVAN_RPC_PEER_BILLING": "http://billing:8080"
+      },
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "local", "reason": "self"}}}}
+    },
+    {
+      "id": "body-limit-setting",
+      "description": "CARAVAN_RPC_MAX_BODY_BYTES sets the serving body limit.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_MAX_BODY_BYTES": "65536"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"maxBodyBytes": {"value": 65536, "from": "CARAVAN_RPC_MAX_BODY_BYTES"}}}
+    },
+    {
+      "id": "body-limit-explicit",
+      "description": "An explicit limit in code (the serve command's --max-body-bytes) wins over the setting.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_MAX_BODY_BYTES": "65536"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "explicit": {"serve": {"interfaces": ["Billing"], "maxBodyBytes": 1024}},
+      "expect": {"outcome": "snapshot", "snapshot": {"maxBodyBytes": {"value": 1024, "from": "explicit"}}}
+    },
+    {
+      "id": "body-limit-invalid-zero",
+      "description": "The body limit is a positive integer.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_MAX_BODY_BYTES": "0"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "body-limit-invalid", "names": ["CARAVAN_RPC_MAX_BODY_BYTES"]}
+    },
+    {
+      "id": "body-limit-invalid-text",
+      "description": "A body limit that is not a decimal integer is a refusal.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_MAX_BODY_BYTES": "4MiB"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "body-limit-invalid", "names": ["CARAVAN_RPC_MAX_BODY_BYTES"]}
+    },
+    {
+      "id": "function-auth-unset-is-provider",
+      "description": "Under a function adapter, CARAVAN_RPC_AUTH unset means provider; the per-request identity check is an adapter-event test.",
+      "runtime": "function",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "served": ["Billing"],
+        "bind": null,
+        "auth": {"mode": "provider", "from": "default", "served": {}}
+      }}
+    },
+    {
+      "id": "function-auth-provider-explicit",
+      "description": "Explicit provider under a function adapter.",
+      "runtime": "function",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "peer-Billing", "CARAVAN_RPC_AUTH": "provider"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "role": {"kind": "serve", "interfaces": ["Billing"]},
+        "auth": {"mode": "provider", "from": "CARAVAN_RPC_AUTH", "served": {}}
+      }}
+    },
+    {
+      "id": "function-auth-bearer-needs-token",
+      "description": "Explicit bearer under a function adapter needs a token.",
+      "runtime": "function",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "bearer"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "token-missing", "names": ["Billing"]}
+    },
+    {
+      "id": "function-auth-bearer-with-token",
+      "description": "Explicit bearer under a function adapter, with a per-interface token.",
+      "runtime": "function",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "bearer", "CARAVAN_RPC_TOKEN_BILLING": "t"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"auth": {"mode": "bearer", "from": "CARAVAN_RPC_AUTH", "served": {"Billing": {"from": "CARAVAN_RPC_TOKEN_BILLING"}}}}}
+    },
+    {
+      "id": "function-auth-none",
+      "description": "Explicit none under a function adapter is honored.",
+      "runtime": "function",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "none"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"auth": {"mode": "none", "from": "CARAVAN_RPC_AUTH", "served": {}}}}
+    },
+    {
+      "id": "function-auth-invalid",
+      "description": "An invalid CARAVAN_RPC_AUTH is a refusal under a function adapter too.",
+      "runtime": "function",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "iam"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "refusal", "code": "auth-invalid", "names": ["CARAVAN_RPC_AUTH"]}
+    },
+    {
+      "id": "function-ignores-listen-settings",
+      "description": "Under a function adapter listen settings are ignored and not read; the adapter names the served interface.",
+      "runtime": "function",
+      "phase": "serve",
+      "settings": {"PORT": "not-a-port", "CARAVAN_RPC_BIND_ADDR": "nowhere"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "explicit": {"serve": {"interfaces": ["Billing"]}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "role": {"kind": "none", "interfaces": []},
+        "served": ["Billing"],
+        "bind": null,
+        "auth": {"mode": "provider", "from": "default", "served": {}}
+      }}
+    },
+    {
+      "id": "setting-collision-same-name",
+      "description": "Two distinct wagons with one name (two registrations of one interface) are a collision naming it.",
+      "runtime": "process",
+      "phase": "client",
+      "settings": {},
+      "registrations": [
+        {"interface": "Billing", "localOnly": false, "provided": false, "version": null},
+        {"interface": "Billing", "localOnly": false, "provided": true, "version": null}
+      ],
+      "expect": {"outcome": "refusal", "code": "setting-collision", "names": ["Billing"]}
+    },
+    {
+      "id": "serve-in-code-other-than-role-not-self",
+      "description": "serve(A) in code with a role naming B serves A only: B is neither served nor local.",
+      "runtime": "process",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Search", "CARAVAN_RPC_PEER_SEARCH": "http://search:8080", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [
+        {"interface": "Billing", "localOnly": false, "provided": true, "version": null},
+        {"interface": "Search", "localOnly": false, "provided": false, "version": null}
+      ],
+      "explicit": {"serve": {"interfaces": ["Billing"]}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "served": ["Billing"],
+        "callees": {
+          "Billing": {"mode": "local", "reason": "self"},
+          "Search": {"mode": "http", "url": "http://search:8080", "urlFrom": "CARAVAN_RPC_PEER_SEARCH", "token": {"from": "CARAVAN_RPC_SHARED_SECRET"}, "timeoutMs": 30000}
+        }
+      }}
+    },
+    {
+      "id": "function-role-names-other-interface-not-self",
+      "description": "A function adapter serves its own interface; a role naming another is parsed and validated but makes it neither served nor local.",
+      "runtime": "function",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "peer-Search", "CARAVAN_RPC_PEERS": "{\"Search\": {\"mode\": \"function\", \"url\": \"https://search.example\"}}"},
+      "registrations": [
+        {"interface": "Billing", "localOnly": false, "provided": true, "version": null},
+        {"interface": "Search", "localOnly": false, "provided": false, "version": null}
+      ],
+      "explicit": {"serve": {"interfaces": ["Billing"]}},
+      "expect": {"outcome": "snapshot", "snapshot": {
+        "role": {"kind": "serve", "interfaces": ["Search"]},
+        "served": ["Billing"],
+        "bind": null,
+        "auth": {"mode": "provider", "from": "default", "served": {}},
+        "callees": {
+          "Billing": {"mode": "local", "reason": "self"},
+          "Search": {"mode": "function", "url": "https://search.example", "urlFrom": "CARAVAN_RPC_PEERS", "timeoutMs": 30000}
+        }
+      }}
+    },
+    {
+      "id": "function-role-invalid-refused",
+      "description": "Under a function adapter the role is still parsed and validated.",
+      "runtime": "function",
+      "phase": "serve",
+      "settings": {"CARAVAN_RPC_ROLE": "peer-search"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "explicit": {"serve": {"interfaces": ["Billing"]}},
+      "expect": {"outcome": "refusal", "code": "role-invalid", "names": ["CARAVAN_RPC_ROLE"]}
+    },
+    {
+      "id": "serving-set-beats-role",
+      "description": "Once serving has begun, the interfaces served now are local, not the role's: Alpha is mounted, the role names Beta, Beta reaches its peer.",
+      "runtime": "process",
+      "phase": "client",
+      "serving": ["Alpha"],
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Beta", "CARAVAN_RPC_PEER_ALPHA": "http://alpha:8080", "CARAVAN_RPC_PEER_BETA": "http://beta:8080"},
+      "registrations": [
+        {"interface": "Alpha", "localOnly": false, "provided": true, "version": null},
+        {"interface": "Beta", "localOnly": false, "provided": true, "version": null}
+      ],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {
+        "Alpha": {"mode": "local", "reason": "self"},
+        "Beta": {"mode": "http", "url": "http://beta:8080", "urlFrom": "CARAVAN_RPC_PEER_BETA", "token": null, "timeoutMs": 30000}
+      }}}
+    },
+    {
+      "id": "serving-set-empty-after-last-listener",
+      "description": "After the last listener closes, nothing is served now: the interface reaches its peer again.",
+      "runtime": "process",
+      "phase": "client",
+      "serving": [],
+      "settings": {"CARAVAN_RPC_PEER_ALPHA": "http://alpha:8080"},
+      "registrations": [{"interface": "Alpha", "localOnly": false, "provided": true, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {
+        "Alpha": {"mode": "http", "url": "http://alpha:8080", "urlFrom": "CARAVAN_RPC_PEER_ALPHA", "token": null, "timeoutMs": 30000}
+      }}}
+    },
+    {
+      "id": "serving-set-function-adapter",
+      "description": "Under a function adapter the adapter's interface is served now; a role naming another does not make it local.",
+      "runtime": "function",
+      "phase": "client",
+      "serving": ["Alpha"],
+      "settings": {"CARAVAN_RPC_ROLE": "peer-Beta", "CARAVAN_RPC_PEER_BETA": "http://beta:8080"},
+      "registrations": [
+        {"interface": "Alpha", "localOnly": false, "provided": true, "version": null},
+        {"interface": "Beta", "localOnly": false, "provided": true, "version": null}
+      ],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {
+        "Alpha": {"mode": "local", "reason": "self"},
+        "Beta": {"mode": "http", "url": "http://beta:8080", "urlFrom": "CARAVAN_RPC_PEER_BETA", "token": null, "timeoutMs": 30000}
+      }}}
+    }
+  ],
+  "process": [
+    {
+      "id": "process-no-role-runs-main-in-process",
+      "description": "With no settings, run(main) runs main once and calls the wagon in process; no socket opens.",
+      "entry": "run",
+      "settings": {},
+      "steps": [
+        {"wait": "main-entered"},
+        {"wait": "main-called", "fields": {"mode": "local", "result": "pong"}},
+        {"control": "main-return"}
+      ],
+      "expect": {"exit": 0, "mainEntered": true, "bound": null, "refusal": null}
+    },
+    {
+      "id": "process-no-role-main-raises",
+      "description": "With no role, run raises what main raises, so the process exits 1.",
+      "entry": "run",
+      "settings": {},
+      "steps": [
+        {"wait": "main-entered"},
+        {"control": "main-raise"}
+      ],
+      "expect": {"exit": 1, "mainEntered": true, "bound": null, "refusal": null}
+    },
+    {
+      "id": "process-serve-role-sigterm-drains",
+      "description": "The same fixture served by role: starting 503, ready 200, SIGTERM drains with the held call completing, exit 0.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Conformance", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t", "PORT": "{port}"},
+      "steps": [
+        {"observe": "health", "status": 503},
+        {"observe": "rpc", "token": "t", "status": 503},
+        {"observe": "rpc", "token": "wrong", "status": 401},
+        {"control": "release-ready"},
+        {"observe": "health", "status": 200},
+        {"observe": "rpc", "token": "t", "status": 200},
+        {"call": "held", "token": "t"},
+        {"signal": "SIGTERM"},
+        {"observe": "health", "status": 503},
+        {"observe": "rpc", "token": "t", "status": 503},
+        {"observe": "rpc", "token": "wrong", "status": 401},
+        {"observe": "rpc", "token": null, "status": 401},
+        {"control": "release-held"},
+        {"observe": "held-call", "status": 200}
+      ],
+      "expect": {"exit": 0, "mainEntered": false, "bound": "{port}", "refusal": null}
+    },
+    {
+      "id": "process-serve-role-sigint-drains",
+      "description": "SIGINT drains like SIGTERM.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Conformance", "CARAVAN_RPC_SHARED_SECRET": "s", "PORT": "{port}"},
+      "steps": [
+        {"control": "release-ready"},
+        {"observe": "health", "status": 200},
+        {"call": "held", "token": "s"},
+        {"signal": "SIGINT"},
+        {"observe": "health", "status": 503},
+        {"observe": "rpc", "token": "s", "status": 503},
+        {"control": "release-held"},
+        {"observe": "held-call", "status": 200}
+      ],
+      "expect": {"exit": 0, "mainEntered": false, "bound": "{port}", "refusal": null}
+    },
+    {
+      "id": "process-second-signal-exits-at-once",
+      "description": "A second stop signal during the drain exits at once with 128 plus the signal number.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "peer-Conformance", "CARAVAN_RPC_SHARED_SECRET": "s", "PORT": "{port}"},
+      "steps": [
+        {"control": "release-ready"},
+        {"observe": "health", "status": 200},
+        {"call": "held", "token": "s"},
+        {"signal": "SIGTERM"},
+        {"observe": "health", "status": 503},
+        {"signal": "SIGTERM"}
+      ],
+      "expect": {"exit": 143, "mainEntered": false, "bound": "{port}", "refusal": null}
+    },
+    {
+      "id": "process-mixed-signals-second-decides",
+      "description": "The second delivered stop signal decides the status: SIGTERM, then SIGINT, exits 130.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Conformance", "CARAVAN_RPC_SHARED_SECRET": "s", "PORT": "{port}"},
+      "steps": [
+        {"control": "release-ready"},
+        {"observe": "health", "status": 200},
+        {"call": "held", "token": "s"},
+        {"signal": "SIGTERM"},
+        {"observe": "health", "status": 503},
+        {"signal": "SIGINT"}
+      ],
+      "expect": {"exit": 130, "mainEntered": false, "bound": "{port}", "refusal": null}
+    },
+    {
+      "id": "process-signal-during-main-drain-is-the-first",
+      "description": "main returning begins the drain; a signal then is the first delivered signal: the held call finishes and the exit is 0.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "main+serve:Conformance", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}"},
+      "steps": [
+        {"control": "release-ready"},
+        {"wait": "main-entered"},
+        {"observe": "health", "status": 200},
+        {"call": "held", "token": "s"},
+        {"control": "main-return"},
+        {"observe": "health", "status": 503},
+        {"signal": "SIGTERM"},
+        {"observe": "health", "status": 503},
+        {"control": "release-held"},
+        {"observe": "held-call", "status": 200}
+      ],
+      "expect": {"exit": 0, "mainEntered": true, "bound": "{port}", "refusal": null}
+    },
+    {
+      "id": "process-bearer-per-interface-only",
+      "description": "With only a per-interface token, an unknown interface answers 401 even to that token; the 401s are identical.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Conformance", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}"},
+      "steps": [
+        {"control": "release-ready"},
+        {"observe": "rpc", "token": "t", "status": 200},
+        {"observe": "rpc", "interface": "Unknown", "token": "t", "status": 401},
+        {"observe": "rpc", "interface": "Unknown", "token": "wrong", "status": 401},
+        {"observe": "rpc", "token": "wrong", "status": 401},
+        {"signal": "SIGTERM"}
+      ],
+      "expect": {"exit": 0, "mainEntered": false, "bound": "{port}", "refusal": null}
+    },
+    {
+      "id": "process-bearer-shared-unknown-interface-404",
+      "description": "A valid shared token reaches 404 unknown-interface for an unknown interface; invalid tokens get identical 401s.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Conformance", "CARAVAN_RPC_SHARED_SECRET": "s", "PORT": "{port}", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port2}"},
+      "steps": [
+        {"control": "release-ready"},
+        {"observe": "rpc", "interface": "Unknown", "token": "s", "status": 404, "code": "unknown-interface"},
+        {"observe": "rpc", "interface": "Unknown", "token": "wrong", "status": 401},
+        {"observe": "rpc", "token": "wrong", "status": 401},
+        {"signal": "SIGTERM"}
+      ],
+      "expect": {"exit": 0, "mainEntered": false, "bound": "{port}", "refusal": null}
+    },
+    {
+      "id": "process-default-bind-8080",
+      "description": "With no listen settings, serve: binds 0.0.0.0:8080.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Conformance", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "steps": [
+        {"control": "release-ready"},
+        {"observe": "health", "status": 200},
+        {"signal": "SIGTERM"}
+      ],
+      "expect": {"exit": 0, "mainEntered": false, "bound": "8080", "refusal": null}
+    },
+    {
+      "id": "process-auth-none",
+      "description": "CARAVAN_RPC_AUTH=none serves without a token.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Conformance", "CARAVAN_RPC_AUTH": "none", "PORT": "{port}"},
+      "steps": [
+        {"control": "release-ready"},
+        {"observe": "rpc", "token": null, "status": 200},
+        {"signal": "SIGTERM"}
+      ],
+      "expect": {"exit": 0, "mainEntered": false, "bound": "{port}", "refusal": null}
+    },
+    {
+      "id": "process-main-serve-main-returns",
+      "description": "main+serve: serves beside main on CARAVAN_RPC_BIND_ADDR; main returning drains and exits 0.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "main+serve:Conformance", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}", "PORT": "{port2}"},
+      "steps": [
+        {"control": "release-ready"},
+        {"wait": "main-entered"},
+        {"wait": "main-called", "fields": {"mode": "local", "result": "pong"}},
+        {"observe": "health", "status": 200},
+        {"observe": "rpc", "token": "s", "status": 200},
+        {"control": "main-return"}
+      ],
+      "expect": {"exit": 0, "mainEntered": true, "bound": "{port}", "refusal": null}
+    },
+    {
+      "id": "process-main-serve-main-raises",
+      "description": "main+serve: main raising drains and exits 1.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "main+serve:Conformance", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}"},
+      "steps": [
+        {"control": "release-ready"},
+        {"wait": "main-entered"},
+        {"observe": "health", "status": 200},
+        {"control": "main-raise"}
+      ],
+      "expect": {"exit": 1, "mainEntered": true, "bound": "{port}", "refusal": null}
+    },
+    {
+      "id": "process-main-serve-sigterm-stops-main",
+      "description": "main+serve: a stop signal drains, ends main and exits 0.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "main+serve:Conformance", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}"},
+      "steps": [
+        {"control": "release-ready"},
+        {"observe": "health", "status": 200},
+        {"wait": "main-entered"},
+        {"call": "held", "token": "s"},
+        {"signal": "SIGTERM"},
+        {"observe": "health", "status": 503},
+        {"control": "release-held"},
+        {"observe": "held-call", "status": 200}
+      ],
+      "expect": {"exit": 0, "mainEntered": true, "bound": "{port}", "refusal": null}
+    },
+    {
+      "id": "process-serve-in-code-no-role",
+      "description": "A provider that always serves says so in code and needs no role.",
+      "entry": "serve",
+      "settings": {"CARAVAN_RPC_TOKEN_CONFORMANCE": "t", "PORT": "{port}"},
+      "steps": [
+        {"control": "release-ready"},
+        {"observe": "rpc", "token": "t", "status": 200},
+        {"signal": "SIGTERM"}
+      ],
+      "expect": {"exit": 0, "mainEntered": false, "bound": "{port}", "refusal": null}
+    },
+    {
+      "id": "process-serve-command-explicit-port",
+      "description": "The emitted serve command's argument shape; its explicit --port wins over PORT.",
+      "entry": "cli",
+      "args": ["--interface", "Conformance", "--impl", "{impl}", "--port", "{port}"],
+      "settings": {"CARAVAN_RPC_SHARED_SECRET": "s", "PORT": "{port2}"},
+      "steps": [
+        {"control": "release-ready"},
+        {"observe": "rpc", "token": "s", "status": 200},
+        {"signal": "SIGTERM"}
+      ],
+      "expect": {"exit": 0, "mainEntered": false, "bound": "{port}", "refusal": null}
+    },
+    {
+      "id": "process-serve-command-fails-closed",
+      "description": "The serve command refuses with no token, before any socket.",
+      "entry": "cli",
+      "args": ["--interface", "Conformance", "--impl", "{impl}", "--port", "{port}"],
+      "settings": {},
+      "steps": [],
+      "expect": {"exit": 2, "mainEntered": false, "bound": null, "refusal": {"code": "token-missing", "names": ["Conformance"]}}
+    },
+    {
+      "id": "process-refusal-token-missing",
+      "description": "serve: with no token exits 2 with one line and opens no socket.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Conformance", "PORT": "{port}"},
+      "steps": [],
+      "expect": {"exit": 2, "mainEntered": false, "bound": null, "refusal": {"code": "token-missing", "names": ["Conformance"]}}
+    },
+    {
+      "id": "process-refusal-token-setting-only",
+      "description": "A peer entry's tokenSetting never satisfies a server.",
+      "entry": "run",
+      "settings": {
+        "CARAVAN_RPC_ROLE": "serve:Conformance",
+        "CARAVAN_RPC_PEERS": "{\"Conformance\": {\"mode\": \"http\", \"url\": \"http://127.0.0.1:{port}\", \"tokenSetting\": \"CONFORMANCE_KEY\"}}",
+        "CONFORMANCE_KEY": "k",
+        "PORT": "{port}"
+      },
+      "steps": [],
+      "expect": {"exit": 2, "mainEntered": false, "bound": null, "refusal": {"code": "token-missing", "names": ["Conformance"]}}
+    },
+    {
+      "id": "process-refusal-auth-provider-on-http",
+      "description": "provider on an ordinary listener exits 2 before any socket.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Conformance", "CARAVAN_RPC_AUTH": "provider", "PORT": "{port}"},
+      "steps": [],
+      "expect": {"exit": 2, "mainEntered": false, "bound": null, "refusal": {"code": "auth-provider-on-http", "names": ["CARAVAN_RPC_AUTH"]}}
+    },
+    {
+      "id": "process-refusal-auth-invalid",
+      "description": "An invalid CARAVAN_RPC_AUTH exits 2 before any socket.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Conformance", "CARAVAN_RPC_AUTH": "open", "CARAVAN_RPC_SHARED_SECRET": "s", "PORT": "{port}"},
+      "steps": [],
+      "expect": {"exit": 2, "mainEntered": false, "bound": null, "refusal": {"code": "auth-invalid", "names": ["CARAVAN_RPC_AUTH"]}}
+    },
+    {
+      "id": "process-refusal-bind-missing",
+      "description": "main+serve: without CARAVAN_RPC_BIND_ADDR exits 2; main never runs.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "main+serve:Conformance", "CARAVAN_RPC_SHARED_SECRET": "s", "PORT": "{port}"},
+      "steps": [],
+      "expect": {"exit": 2, "mainEntered": false, "bound": null, "refusal": {"code": "bind-missing", "names": ["CARAVAN_RPC_BIND_ADDR"]}}
+    },
+    {
+      "id": "process-refusal-bind-conflict",
+      "description": "main+serve: on main's PORT exits 2.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "main+serve:Conformance", "CARAVAN_RPC_SHARED_SECRET": "s", "PORT": "{port}", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}"},
+      "steps": [],
+      "expect": {"exit": 2, "mainEntered": false, "bound": null, "refusal": {"code": "bind-conflict", "names": ["CARAVAN_RPC_BIND_ADDR", "PORT"]}}
+    },
+    {
+      "id": "process-refusal-role-invalid",
+      "description": "An invalid role exits 2.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Conformance,"},
+      "steps": [],
+      "expect": {"exit": 2, "mainEntered": false, "bound": null, "refusal": {"code": "role-invalid", "names": ["CARAVAN_RPC_ROLE"]}}
+    },
+    {
+      "id": "process-refusal-no-provider",
+      "description": "A role naming a wagon the fixture declares but never provides exits 2.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Unprovided", "CARAVAN_RPC_SHARED_SECRET": "s", "PORT": "{port}"},
+      "steps": [],
+      "expect": {"exit": 2, "mainEntered": false, "bound": null, "refusal": {"code": "no-provider", "names": ["Unprovided"]}}
+    },
+    {
+      "id": "process-refusal-local-only-served",
+      "description": "Serving the fixture's local-only wagon exits 2.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:LocalLedger", "CARAVAN_RPC_SHARED_SECRET": "s", "PORT": "{port}"},
+      "steps": [],
+      "expect": {"exit": 2, "mainEntered": false, "bound": null, "refusal": {"code": "local-only", "names": ["LocalLedger"]}}
+    },
+    {
+      "id": "process-refusal-local-only-caller",
+      "description": "With no role, settings splitting a local-only wagon refuse before main runs.",
+      "entry": "run",
+      "settings": {"CARAVAN_RPC_PEER_LOCAL_LEDGER": "http://127.0.0.1:{port}"},
+      "steps": [],
+      "expect": {"exit": 2, "mainEntered": false, "bound": null, "refusal": {"code": "local-only", "names": ["LocalLedger"]}}
+    }
+  ],
+  "sequence": [
+    {
+      "id": "sequence-client-environment-provide-serve",
+      "description": "client() reads the settings; the environment then changes and the provider is registered; serving uses the original settings and serves the late provider.",
+      "runtime": "process",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_TOKEN_BILLING": "first", "CARAVAN_RPC_PEER_SEARCH": "http://search:8080"},
+      "registrations": [
+        {"interface": "Billing", "localOnly": false, "provided": false, "version": null},
+        {"interface": "Search", "localOnly": false, "provided": false, "version": null}
+      ],
+      "steps": [
+        {"resolve": {"phase": "client", "expect": {"outcome": "snapshot", "snapshot": {
+          "served": [],
+          "callees": {
+            "Billing": {"mode": "local", "reason": "self"},
+            "Search": {"mode": "http", "url": "http://search:8080", "urlFrom": "CARAVAN_RPC_PEER_SEARCH", "token": null, "timeoutMs": 30000}
+          }
+        }}}},
+        {"environment": {"CARAVAN_RPC_AUTH": "none", "CARAVAN_RPC_TOKEN_BILLING": "", "CARAVAN_RPC_PEER_SEARCH": "", "CARAVAN_RPC_SHARED_SECRET": "second", "PORT": "9100"}},
+        {"register": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}]},
+        {"resolve": {"phase": "serve", "expect": {"outcome": "snapshot", "snapshot": {
+          "served": ["Billing"],
+          "bind": {"address": "0.0.0.0:8080", "from": "default"},
+          "auth": {"mode": "bearer", "from": "default", "served": {"Billing": {"from": "CARAVAN_RPC_TOKEN_BILLING"}}},
+          "callees": {
+            "Billing": {"mode": "local", "reason": "self"},
+            "Search": {"mode": "http", "url": "http://search:8080", "urlFrom": "CARAVAN_RPC_PEER_SEARCH", "token": null, "timeoutMs": 30000}
+          }
+        }}}}
+      ]
+    },
+    {
+      "id": "sequence-late-local-wagon-refused-at-serve",
+      "description": "A wagon declared local-only after the first client() is checked again when serving begins.",
+      "runtime": "process",
+      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_PEER_LEDGER": "http://ledger:8080"},
+      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "steps": [
+        {"resolve": {"phase": "client", "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "local", "reason": "self"}}}}}},
+        {"register": [{"interface": "Ledger", "localOnly": true, "provided": true, "version": null}]},
+        {"resolve": {"phase": "serve", "expect": {"outcome": "refusal", "code": "local-only", "names": ["Ledger"]}}}
+      ]
+    }
+  ]
+}
