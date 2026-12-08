@@ -40,7 +40,9 @@ inputs says so, and each is cleared only by what set it:
   completes.
 
 An ``async def`` wagon method is awaited on the application's own event loop;
-a plain ``def`` method runs in a worker thread so it does not block the loop.
+a plain ``def`` method runs in a worker thread so it does not block the loop,
+and its request counts as in flight (``handle.inflight``) until the method
+returns, even if the request is cancelled first.
 
 The serving checks run at ``mount``: a refusal raises
 :class:`caravan_rpc.StartupRefusal` before the routes exist. No framework is
@@ -55,7 +57,7 @@ from collections.abc import Awaitable, Callable, MutableMapping, Sequence
 from typing import Any
 
 from . import _resolve, _startup
-from ._wire import ROUTE_PREFIX, RequestFields, WireServer
+from ._wire import ROUTE_PREFIX, InFlightLease, RequestFields, WireServer
 
 Scope = MutableMapping[str, Any]
 Message = MutableMapping[str, Any]
@@ -187,8 +189,10 @@ class CaravanMount:
         if scope["type"] == "http":
             path = _route_path(scope)
             if path.startswith(ROUTE_PREFIX):
-                with self.wire_server.inflight:
-                    await self._wire(scope, path, receive, send)
+                # A lease, not the bare count: a plain ``def`` method's worker
+                # thread holds it too, past a cancelled request.
+                with self.wire_server.inflight.lease() as lease:
+                    await self._wire(scope, path, receive, send, lease)
                 return
         if scope["type"] == "lifespan":
             await self._lifespan(scope, receive, send)
@@ -225,7 +229,9 @@ class CaravanMount:
             # unsupported" and keep serving.
             owner.stopped()
 
-    async def _wire(self, scope: Scope, path: str, receive: Receive, send: Send) -> None:
+    async def _wire(
+        self, scope: Scope, path: str, receive: Receive, send: Send, lease: InFlightLease
+    ) -> None:
         headers = RequestFields(
             (raw_name.decode("latin-1"), raw_value.decode("latin-1"))
             for raw_name, raw_value in scope.get("headers") or []
@@ -259,7 +265,9 @@ class CaravanMount:
                 if not message.get("more_body", False):
                     return bytes(buf), False
 
-        resp = await self.wire_server.handle_request_async(method, path, headers, read_body)
+        resp = await self.wire_server.handle_request_async(
+            method, path, headers, read_body, lease=lease
+        )
         response_headers = [
             (name.lower().encode("latin-1"), value.encode("latin-1"))
             for name, value in resp.headers.items()

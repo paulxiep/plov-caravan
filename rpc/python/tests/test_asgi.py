@@ -36,6 +36,8 @@ class MountedProbe:
 
     async def hold(self) -> str: ...
 
+    def hold_sync(self) -> str: ...
+
 
 class Probe:
     def __init__(self) -> None:
@@ -52,6 +54,11 @@ class Probe:
         self.entered.set()
         while not self.release.is_set():
             await asyncio.sleep(0.01)
+        return "held"
+
+    def hold_sync(self) -> str:
+        self.entered.set()
+        self.release.wait(10)
         return "held"
 
 
@@ -612,4 +619,59 @@ def test_host_drain_request_outlasts_lifespan_startup_and_restart(monkeypatch):
         assert _asgi(app, "/_caravan/health", [])[0] == 503
         assert app.handle.draining
     finally:
+        worker.close()
+
+
+# --------------------------------------------------------------------------- #
+# A cancelled request stays in flight while its method still runs
+# --------------------------------------------------------------------------- #
+
+
+async def _cancel_once_entered(app, method: str, entered: threading.Event) -> int:
+    """Start one call as a task, cancel it once the method has entered, and
+    return ``handle.inflight`` right after the cancellation has completed."""
+    body = b'{"args":{}}'
+    headers = _rpc_headers(("authorization", f"Bearer {SECRET}"), ("content-length", str(len(body))))
+    task = asyncio.create_task(_asgi_async(app, f"/_caravan/rpc/MountedProbe/{method}", headers, body))
+    deadline = time.monotonic() + 10
+    while not entered.is_set():
+        assert time.monotonic() < deadline, "the method did not start"
+        await asyncio.sleep(0.01)
+    assert app.handle.inflight == 1
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    return app.handle.inflight
+
+
+def test_cancelled_sync_call_stays_in_flight_until_its_thread_returns():
+    probe = Probe()
+    provide(MountedProbe, probe)
+    app = mount(HostApp(), MountedProbe)
+    worker = _LoopThread()
+    try:
+        # The cancellation reaches the request at once (well inside the timeout),
+        # while the method is still blocked in its worker thread.
+        assert worker.run(_cancel_once_entered(app, "hold_sync", probe.entered), timeout=5) == 1
+        assert app.handle.inflight == 1
+
+        probe.release.set()
+        deadline = time.monotonic() + 10
+        while app.handle.inflight != 0:
+            assert time.monotonic() < deadline, "the count did not drop"
+            time.sleep(0.01)
+    finally:
+        probe.release.set()
+        worker.close()
+
+
+def test_cancelled_async_call_leaves_flight_at_once():
+    probe = Probe()
+    provide(MountedProbe, probe)
+    app = mount(HostApp(), MountedProbe)
+    worker = _LoopThread()
+    try:
+        assert worker.run(_cancel_once_entered(app, "hold", probe.entered), timeout=5) == 0
+    finally:
+        probe.release.set()
         worker.close()

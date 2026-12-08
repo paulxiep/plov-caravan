@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextvars
 import hmac
 import inspect
 import json
@@ -188,9 +189,18 @@ class InFlight:
 
     def __exit__(self, *exc: Any) -> None:
         with self._cond:
-            self._count -= 1
-            if self._count == 0:
-                self._cond.notify_all()
+            self._leave_locked()
+
+    def _leave_locked(self) -> None:
+        self._count -= 1
+        if self._count == 0:
+            self._cond.notify_all()
+
+    def lease(self) -> InFlightLease:
+        """Count one request now; it stops counting when its lease is fully released."""
+        with self._cond:
+            self._count += 1
+        return InFlightLease(self)
 
     @property
     def count(self) -> int:
@@ -201,6 +211,35 @@ class InFlight:
         """Block until no request is in progress; ``False`` if ``timeout`` expired first."""
         with self._cond:
             return self._cond.wait_for(lambda: self._count == 0, timeout=timeout)
+
+
+class InFlightLease:
+    """One request's place in an :class:`InFlight` count, which can outlast the request.
+
+    The request holds the lease; a worker thread running the request's method
+    takes a hold of its own with ``retain``. The count drops once, when the last
+    hold is released, so a request counts as one however many hold it.
+    """
+
+    def __init__(self, inflight: InFlight) -> None:
+        self._inflight = inflight
+        self._holds = 1
+
+    def retain(self) -> None:
+        with self._inflight._cond:
+            self._holds += 1
+
+    def release(self) -> None:
+        with self._inflight._cond:
+            self._holds -= 1
+            if self._holds == 0:
+                self._inflight._leave_locked()
+
+    def __enter__(self) -> InFlightLease:
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self.release()
 
 
 def _make_response(status: int, payload: dict[str, Any]) -> WireResponse:
@@ -270,6 +309,7 @@ async def _invoke_method_async(
     kwargs: dict[str, Any],
     traceparent: str,
     tracestate: str,
+    lease: InFlightLease | None = None,
 ) -> Any:
     """Invoke a wagon method from an event loop: ``async def`` is awaited on this loop."""
     args = _split_positional(signature, kwargs)
@@ -277,11 +317,42 @@ async def _invoke_method_async(
         with trace_context(traceparent, tracestate):
             return await fn(*args, **kwargs)
 
-    def _call() -> Any:
-        with trace_context(traceparent, tracestate):
-            return fn(*args, **kwargs)
+    # A plain ``def`` runs in a worker thread, which cancelling the request
+    # cannot stop. The thread takes its own hold on the request's lease and
+    # releases it when it returns, so the request stays counted until the method
+    # has really finished. ``shield`` lets a cancellation reach the caller at
+    # once without cancelling the work item, which would skip that release if
+    # it had not started; an item whose request is gone skips the method.
+    abandoned = threading.Event()
 
-    result = await asyncio.to_thread(_call)
+    def _call() -> Any:
+        try:
+            if abandoned.is_set():
+                return None
+            with trace_context(traceparent, tracestate):
+                return fn(*args, **kwargs)
+        finally:
+            if lease is not None:
+                lease.release()
+
+    if lease is not None:
+        lease.retain()
+    try:
+        work = asyncio.get_running_loop().run_in_executor(
+            None, contextvars.copy_context().run, _call
+        )
+    except BaseException:
+        if lease is not None:
+            lease.release()
+        raise
+    try:
+        result = await asyncio.shield(work)
+    except asyncio.CancelledError:
+        abandoned.set()
+        # No one awaits the work now: retrieve its outcome so a method that
+        # fails after its request is gone is not reported as never retrieved.
+        work.add_done_callback(lambda done: done.cancelled() or done.exception())
+        raise
     if inspect.isawaitable(result):
         with trace_context(traceparent, tracestate):
             return await result
@@ -658,8 +729,13 @@ class WireServer:
         read_body: Callable[[int], Awaitable[tuple[bytes, bool]]],
         *,
         platform_identity: bool = False,
+        lease: InFlightLease | None = None,
     ) -> WireResponse:
-        """As :meth:`handle_request`, on the caller's event loop."""
+        """As :meth:`handle_request`, on the caller's event loop.
+
+        ``lease`` is the request's in-flight lease; a plain ``def`` method's
+        worker thread holds it until the method returns.
+        """
         route = self._precheck(method, path, headers, platform_identity)
         if isinstance(route, WireResponse):
             return route
@@ -685,6 +761,7 @@ class WireServer:
                 kwargs,
                 route.headers.get(HEADER_TRACEPARENT, ""),
                 route.headers.get(HEADER_TRACESTATE, ""),
+                lease,
             )
         except RpcRemoteError as exc:
             return self._remote_error(exc)
