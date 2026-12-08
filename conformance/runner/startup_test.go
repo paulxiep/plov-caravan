@@ -21,8 +21,8 @@ func TestStartupVectorsInRepositoryParse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if len(suite.Casing) == 0 || len(suite.Resolve) == 0 || len(suite.Process) == 0 || len(suite.Sequence) == 0 {
-		t.Fatal("expected casing, resolve, process and sequence cases")
+	if len(suite.Casing) == 0 || len(suite.Resolve) == 0 || len(suite.Process) == 0 || len(suite.Sequence) == 0 || len(suite.Pair) == 0 {
+		t.Fatal("expected casing, resolve, process, sequence and pair cases")
 	}
 	for _, id := range []string{
 		"token-setting-only-caller", "token-setting-only-server", "function-auth-unset-is-provider",
@@ -71,6 +71,20 @@ const minimalSuite = `{
         "clients": {"Billing": {"mode": "http", "url": "http://b:1", "urlFrom": "explicit", "token": null, "timeoutMs": 30000}}
       }}}}
     ]
+  }],
+  "pair": [{
+    "id": "q1", "description": "d",
+    "provider": {"settings": {"CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t"}},
+    "caller": {"settings": {"CARAVAN_RPC_PEER_CONFORMANCE": "http://127.0.0.1:{peer}"}},
+    "expect": {
+      "observed": {"authorization": null, "status": 401},
+      "reported": {"outcome": "error", "category": "auth", "status": 401, "code": "unauthenticated"}
+    }
+  }, {
+    "id": "q2", "description": "d",
+    "provider": {"settings": {"PORT": "{port}", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t"}},
+    "caller": {"settings": {"CARAVAN_RPC_PEER_CONFORMANCE": "http://127.0.0.1:{peer}", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t"}},
+    "expect": {"observed": {"authorization": "Bearer t", "status": 200}, "reported": {"outcome": "ok", "result": "pong"}}
   }]
 }`
 
@@ -151,6 +165,70 @@ func TestStartupVectorsRejectBadFixtures(t *testing.T) {
 		{"snapshot local unknown reason", `"reason": "self"`, `"reason": "elsewhere"`},
 		{"snapshot local extra key", `"reason": "self"}`, `"reason": "self", "url": "http://x:1"}`},
 		{"snapshot token unknown key", `"token": null`, `"token": {"value": "s"}`},
+		{"misspelt pair", `"pair": [{`, `"pairs": [{`},
+		{"null resolve setting", `"settings": {}, "registrations"`, `"settings": {"CARAVAN_RPC_ROLE": null}, "registrations"`},
+		{"null process setting", `{"PORT": "{port}"}`, `{"PORT": null}`},
+		{"null setting named like a nullable key", `{"PORT": "{port}"}`, `{"PORT": "{port}", "token": null}`},
+		{"number as a setting", `{"PORT": "{port}"}`, `{"PORT": 1}`},
+		{"null sequence setting", `"CARAVAN_RPC_SHARED_SECRET": "s"}`, `"CARAVAN_RPC_SHARED_SECRET": null}`},
+		{"null sequence environment value", `{"environment": {"CARAVAN_RPC_SHARED_SECRET": ""}}`, `{"environment": {"CARAVAN_RPC_SHARED_SECRET": null}}`},
+		{"null pair provider setting", `"CARAVAN_RPC_TOKEN_CONFORMANCE": "t"}},
+    "caller"`, `"CARAVAN_RPC_TOKEN_CONFORMANCE": null}},
+    "caller"`},
+		{"null pair caller setting", `"caller": {"settings": {"CARAVAN_RPC_PEER_CONFORMANCE": "http://127.0.0.1:{peer}"}}`,
+			`"caller": {"settings": {"CARAVAN_RPC_PEER_CONFORMANCE": "http://127.0.0.1:{peer}", "CARAVAN_RPC_TOKEN_CONFORMANCE": null}}`},
+		{"null step action beside another", `{"control": "release-ready"}`, `{"control": "release-ready", "wait": null}`},
+		{"null step interface", `{"observe": "health", "status": 200}`, `{"observe": "health", "status": 200, "interface": null}`},
+		{"null refusal name", `"names": ["Billing"]`, `"names": [null]`},
+		{"null cli argument", `"args": ["--impl", "{impl}"`, `"args": [null, "--impl", "{impl}"`},
+		{"null description", `"id": "r1", "description": "d"`, `"id": "r1", "description": null`},
+		{"null explicit client url", `"settings": {}, "registrations"`, `"settings": {}, "explicit": {"clients": {"Billing": {"url": null}}}, "registrations"`},
+		{"explicit client token null in a resolve", `"settings": {}, "registrations"`, `"settings": {}, "explicit": {"clients": {"Billing": {"token": null}}}, "registrations"`},
+		{"explicit serve maxBodyBytes null in a resolve", `"phase": "client",
+    "settings": {}, "registrations"`, `"phase": "serve",
+    "settings": {}, "explicit": {"serve": {"maxBodyBytes": null}}, "registrations"`},
+		{"explicit client token null in a sequence step", `{"resolve": {"phase": "client", "expect"`, `{"resolve": {"phase": "client", "explicit": {"clients": {"Billing": {"token": null}}}, "expect"`},
+		{"explicit serve maxBodyBytes null in a sequence step", `{"resolve": {"phase": "serve", "expect"`, `{"resolve": {"phase": "serve", "explicit": {"serve": {"maxBodyBytes": null}}, "expect"`},
+		{"pair reported code null", `"code": "unauthenticated"`, `"code": null`},
+		{"pair reported category null", `"category": "auth"`, `"category": null`},
+		{"pair unknown field", `"id": "q1",`, `"id": "q1", "mode": "x",`},
+		{"pair missing description", `"id": "q1", "description": "d",`, `"id": "q1",`},
+		{"pair blank description", `"id": "q1", "description": "d"`, `"id": "q1", "description": " "`},
+		{"pair duplicate id", `"id": "q1"`, `"id": "r1"`},
+		{"pair provider unknown key", `"provider": {"settings": {"CARAVAN_RPC_BIND_ADDR"`, `"provider": {"args": [], "settings": {"CARAVAN_RPC_BIND_ADDR"`},
+		{"pair provider settings null", `"provider": {"settings": {"CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t"}}`, `"provider": {"settings": null}`},
+		{"pair caller missing settings", `"caller": {"settings": {"CARAVAN_RPC_PEER_CONFORMANCE": "http://127.0.0.1:{peer}"}}`, `"caller": {}`},
+		{"pair bad setting name", `{"CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}"`, `{"BAD-NAME": "x", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}"`},
+		{"pair provider without port", `"127.0.0.1:{port}"`, `"127.0.0.1:9000"`},
+		{"pair port outside the bind settings", `{"CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t"}`,
+			`{"CARAVAN_RPC_BIND_ADDR": "127.0.0.1:9000", "CARAVAN_RPC_TOKEN_CONFORMANCE": "{port}"}`},
+		{"pair peer in provider", `"127.0.0.1:{port}"`, `"127.0.0.1:{port}{peer}"`},
+		{"pair port in caller", `"http://127.0.0.1:{peer}"`, `"http://127.0.0.1:{peer}{port}"`},
+		{"pair caller without peer", `"http://127.0.0.1:{peer}"`, `"http://127.0.0.1:9000"`},
+		{"pair unknown placeholder", `"http://127.0.0.1:{peer}"`, `"http://127.0.0.1:{peer}{port2}"`},
+		{"pair expect unknown key", `"expect": {
+      "observed"`, `"expect": {"timeout": 1,
+      "observed"`},
+		{"pair missing reported", `"reported": {"outcome": "error"`, `"reporte": {"outcome": "error"`},
+		{"pair observed status too high", `"authorization": null, "status": 401}`, `"authorization": null, "status": 600}`},
+		{"pair observed status too low", `"authorization": null, "status": 401}`, `"authorization": null, "status": 99}`},
+		{"pair observed status fraction", `"authorization": null, "status": 401}`, `"authorization": null, "status": 401.5}`},
+		{"pair observed status null", `"authorization": null, "status": 401}`, `"authorization": null, "status": null}`},
+		{"pair observed missing authorization", `"authorization": null, "status": 401}`, `"status": 401}`},
+		{"pair observed authorization not a string", `"authorization": null`, `"authorization": 5`},
+		{"pair observed unknown key", `"authorization": null,`, `"authorization": null, "body": "",`},
+		{"pair reported unknown outcome", `"reported": {"outcome": "error"`, `"reported": {"outcome": "refusal"`},
+		{"pair reported error missing code", `"status": 401, "code": "unauthenticated"}`, `"status": 401}`},
+		{"pair reported error missing status", `"category": "auth", "status": 401,`, `"category": "auth",`},
+		{"pair reported error missing category", `"category": "auth", `, ``},
+		{"pair reported unknown category", `"category": "auth"`, `"category": "network"`},
+		{"pair reported status fraction", `"category": "auth", "status": 401`, `"category": "auth", "status": 401.5`},
+		{"pair reported status string", `"category": "auth", "status": 401`, `"category": "auth", "status": "401"`},
+		{"pair reported code not a string", `"code": "unauthenticated"`, `"code": 7`},
+		{"pair reported error with result", `"code": "unauthenticated"}`, `"code": "unauthenticated", "result": null}`},
+		{"pair reported error with message", `"code": "unauthenticated"}`, `"code": "unauthenticated", "message": "x"}`},
+		{"pair reported ok without result", `{"outcome": "ok", "result": "pong"}`, `{"outcome": "ok"}`},
+		{"pair reported ok with error keys", `{"outcome": "ok", "result": "pong"}`, `{"outcome": "ok", "result": "pong", "status": 200}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc[0], func(t *testing.T) {
@@ -162,6 +240,84 @@ func TestStartupVectorsRejectBadFixtures(t *testing.T) {
 				t.Fatalf("expected the suite to be rejected")
 			}
 		})
+	}
+}
+
+func TestStartupVectorsPairAccepts(t *testing.T) {
+	// Each case is {name, text to replace, replacement}; each edit must parse.
+	cases := [][3]string{
+		{"ok with a null result", `"result": "pong"`, `"result": null`},
+		{"transport error with status 0", `"category": "auth", "status": 401`, `"category": "transport", "status": 0`},
+		{"empty code", `"code": "unauthenticated"`, `"code": ""`},
+		{"port in another setting too", `"CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t"`,
+			`"CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t{port}"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc[0], func(t *testing.T) {
+			raw := strings.Replace(minimalSuite, tc[1], tc[2], 1)
+			if raw == minimalSuite {
+				t.Fatalf("edit %q did not apply", tc[1])
+			}
+			if _, err := ParseStartupSuite([]byte(raw)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	// A pair section, when given, is neither empty nor null.
+	i := strings.Index(minimalSuite, `"pair": [`)
+	for _, section := range []string{`"pair": []}`, `"pair": null}`} {
+		if _, err := ParseStartupSuite([]byte(minimalSuite[:i] + section)); err == nil {
+			t.Fatalf("accepted %s", section)
+		}
+	}
+}
+
+func TestStartupVectorsNullableKeysAccept(t *testing.T) {
+	// Each edit puts null or arbitrary JSON where it has a meaning.
+	cases := [][3]string{
+		{"step token null", `{"observe": "health", "status": 200}`, `{"observe": "rpc", "token": null, "status": 200}`},
+		{"wait fields hold any JSON", `{"control": "release-ready"}`, `{"wait": "listening", "fields": {"x": null, "y": [null]}}, {"control": "release-ready"}`},
+		{"snapshot token and maxBodyBytes null", `"maxBodyBytes": {"value": 4194304, "from": "default"}`, `"maxBodyBytes": null`},
+		{"explicit arguments given in a sequence step", `{"resolve": {"phase": "client", "expect"`, `{"resolve": {"phase": "client", "explicit": {"clients": {"Billing": {"token": "t"}}}, "expect"`},
+		{"ok result holds any JSON", `"result": "pong"`, `"result": [null, {"a": null}]`},
+	}
+	for _, tc := range cases {
+		t.Run(tc[0], func(t *testing.T) {
+			raw := strings.Replace(minimalSuite, tc[1], tc[2], 1)
+			if raw == minimalSuite {
+				t.Fatalf("edit %q did not apply", tc[1])
+			}
+			if _, err := ParseStartupSuite([]byte(raw)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// TestStartupVectorsWithoutPairSection: a file without a pair section, as
+// the vectors were before pair cases, loads for process mode; pair mode on it
+// fails with a message naming the missing section.
+func TestStartupVectorsWithoutPairSection(t *testing.T) {
+	raw, err := os.ReadFile("../vectors/startup.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatal(err)
+	}
+	delete(top, "pair")
+	withoutPair, _ := json.Marshal(top)
+	suite, err := ParseStartupSuite(withoutPair)
+	if err != nil {
+		t.Fatalf("a file without a pair section was rejected: %v", err)
+	}
+	if len(suite.Process) == 0 {
+		t.Fatal("no process cases")
+	}
+	err = runStartupPairCases(suite, "provider", "caller", time.Second)
+	if err == nil || !strings.Contains(err.Error(), `no "pair" section`) {
+		t.Fatalf("pair mode without pair cases: %v", err)
 	}
 }
 

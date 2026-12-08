@@ -14,7 +14,7 @@
 |---|---|
 | An SDK (Python, Rust) | Every section. The resolver's choices are fixed by the shared vectors (§12). |
 | A host that starts a process (a compiler, Compose, a container platform, a function platform) | Settings (§3), roles (§5), binding (§6), authentication (§7), lifecycle and exit status (§9), refusal codes (§11). |
-| A caller with no SDK | Authentication (§7) and the wire itself (`wire-v2.md`). |
+| A caller with no SDK | Names (§2); the caller's settings in §3 (`CARAVAN_RPC_PEER_<S>`, `CARAVAN_RPC_TOKEN_<S>`, `CARAVAN_RPC_SHARED_SECRET`); the caller's token order (§7.2); the request address (§8); and the wire itself (`wire-v2.md`). |
 
 Not covered: interface descriptions and the interface version rule (`wire-v2.md` §2 and Step 5), and how a host provisions credentials.
 
@@ -268,6 +268,8 @@ Table entries:
 * `indirection-unset`: a `urlSetting` or `tokenSetting` naming an unset or empty setting, for a known interface this process does not serve.
 * A `PEER_<S>` for an interface the process does not know is ignored.
 
+**Request address.** A base address names the same callee with or without its optional trailing `/`. A caller removes that `/`, if present, and then appends the absolute wire path (`wire-v2.md` §1): `http://billing:9000` and `http://billing:9000/` both give `http://billing:9000/_caravan/rpc/Billing/charge`.
+
 **Local-only.** A wagon declared local-only (`@wagon(local=True)` in Python) must never be split. Settings or an explicit url that make it remote are `local-only` at the caller; serving it is `local-only` at the server.
 
 **Local-only clients.** The call-time choice in row 1 holds for every wagon that can be split. A local-only wagon is never split, and an SDK whose local-only interfaces may return values no proxy can forward (Rust: borrowed values) may hand out, for a local-only wagon only, the provider itself as its client: the provider registered when the client is built. Building such a client before a provider is registered is an error, and a client built before a provider is replaced keeps the old one; a client built afterwards gets the replacement. Rust's `#[wagon(local)]` clients work this way.
@@ -374,5 +376,6 @@ Mounting adds the wire routes to an application that owns its own listener.
 | `resolve` | `{id, description, runtime, phase, serving?, settings, registrations, explicit?, expect}`. `serving`, in phase `client` only, lists the interfaces the process serves now; absent means serving has not begun (§8). `expect` is `{outcome: "snapshot", snapshot}`, where each top-level key given is compared deeply and keys not given are not compared, or `{outcome: "refusal", code, names}`. `explicit` holds `clients: {I: {url?, token?, timeout_ms?}}` (the clients being built, §7.4) and at most one of `serve: {interfaces?, port?, host?, maxBodyBytes?}` and `mount: {interfaces?}`. |
 | `sequence` | `{id, description, runtime, settings, registrations, steps}`: several resolves in one process, in order. The settings are read at the first step, which is always a resolve, and never again. Each later step is one of `{"environment": {name: value}}` (the environment changes; an empty value unsets; every later resolve must ignore it), `{"register": [registration…]}` (adds a registration, or replaces the one with the same interface, as a later `provide` does) and `{"resolve": {phase, explicit?, expect}}`. A sequence includes a serve-phase resolve. An SDK runs it through its runtime layer, against the real environment. |
 | `process` | `{id, description, entry, args?, settings, steps, expect}`, run by the conformance runner against a start-up fixture. In a `cli` case's `args`, `{impl}` stands for the fixture's own implementation reference. |
+| `pair` | `{id, description, provider: {settings}, caller: {settings}, expect: {observed: {authorization, status}, reported}}`, run by the conformance runner with a provider command and a caller command. |
 
-Every SDK reads the `casing`, `resolve` and `sequence` cases directly and must make the same choices. A snapshot's nested shapes (§4.4) are validated strictly by the runner's parser, as the top-level keys are. The `process` cases and the fixture protocol are in [`conformance/startup-driver.md`](../conformance/startup-driver.md).
+Every SDK reads the `casing`, `resolve` and `sequence` cases directly and must make the same choices. A snapshot's nested shapes (§4.4) are validated strictly by the runner's parser, as the top-level keys are. The `process` and `pair` cases and their protocols are in [`conformance/startup-driver.md`](../conformance/startup-driver.md).

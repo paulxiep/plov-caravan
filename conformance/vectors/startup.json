@@ -1616,7 +1616,7 @@
     },
     {
       "id": "process-signal-during-main-drain-is-the-first",
-      "description": "main returning begins the drain; a signal then is the first delivered signal: the held call finishes and the exit is 0.",
+      "description": "main returning begins the drain, so health and a new authenticated call answer 503; a signal then is the first delivered signal: the held call finishes and the exit is 0.",
       "entry": "run",
       "settings": {"CARAVAN_RPC_ROLE": "main+serve:Conformance", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}"},
       "steps": [
@@ -1626,6 +1626,7 @@
         {"call": "held", "token": "s"},
         {"control": "main-return"},
         {"observe": "health", "status": 503},
+        {"observe": "rpc", "token": "s", "status": 503},
         {"signal": "SIGTERM"},
         {"observe": "health", "status": 503},
         {"control": "release-held"},
@@ -1635,7 +1636,7 @@
     },
     {
       "id": "process-bearer-per-interface-only",
-      "description": "With only a per-interface token, an unknown interface answers 401 even to that token; the 401s are identical.",
+      "description": "With only a per-interface token, an unknown interface answers 401 even to that token; missing and wrong tokens get the identical 401 on known and unknown interfaces.",
       "entry": "run",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Conformance", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}"},
       "steps": [
@@ -1644,13 +1645,15 @@
         {"observe": "rpc", "interface": "Unknown", "token": "t", "status": 401},
         {"observe": "rpc", "interface": "Unknown", "token": "wrong", "status": 401},
         {"observe": "rpc", "token": "wrong", "status": 401},
+        {"observe": "rpc", "token": null, "status": 401},
+        {"observe": "rpc", "interface": "Unknown", "token": null, "status": 401},
         {"signal": "SIGTERM"}
       ],
       "expect": {"exit": 0, "mainEntered": false, "bound": "{port}", "refusal": null}
     },
     {
       "id": "process-bearer-shared-unknown-interface-404",
-      "description": "A valid shared token reaches 404 unknown-interface for an unknown interface; invalid tokens get identical 401s.",
+      "description": "A valid shared token reaches 404 unknown-interface for an unknown interface; missing and invalid tokens get the identical 401 on known and unknown interfaces.",
       "entry": "run",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Conformance", "CARAVAN_RPC_SHARED_SECRET": "s", "PORT": "{port}", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port2}"},
       "steps": [
@@ -1658,6 +1661,8 @@
         {"observe": "rpc", "interface": "Unknown", "token": "s", "status": 404, "code": "unknown-interface"},
         {"observe": "rpc", "interface": "Unknown", "token": "wrong", "status": 401},
         {"observe": "rpc", "token": "wrong", "status": 401},
+        {"observe": "rpc", "token": null, "status": 401},
+        {"observe": "rpc", "interface": "Unknown", "token": null, "status": 401},
         {"signal": "SIGTERM"}
       ],
       "expect": {"exit": 0, "mainEntered": false, "bound": "{port}", "refusal": null}
@@ -1893,6 +1898,48 @@
         {"register": [{"interface": "Ledger", "localOnly": true, "provided": true, "version": null}]},
         {"resolve": {"phase": "serve", "expect": {"outcome": "refusal", "code": "local-only", "names": ["Ledger"]}}}
       ]
+    }
+  ],
+  "pair": [
+    {
+      "id": "pair-token-from-settings",
+      "description": "A caller holding only the callee's address and its interface token reaches a bearer provider keyed by that token alone.",
+      "provider": {"settings": {"CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t"}},
+      "caller": {"settings": {"CARAVAN_RPC_PEER_CONFORMANCE": "http://127.0.0.1:{peer}", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t"}},
+      "expect": {
+        "observed": {"authorization": "Bearer t", "status": 200},
+        "reported": {"outcome": "ok", "result": "pong"}
+      }
+    },
+    {
+      "id": "pair-token-wrong",
+      "description": "A caller holding a token other than the provider's sends it and is refused as unauthenticated.",
+      "provider": {"settings": {"CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t"}},
+      "caller": {"settings": {"CARAVAN_RPC_PEER_CONFORMANCE": "http://127.0.0.1:{peer}", "CARAVAN_RPC_TOKEN_CONFORMANCE": "wrong"}},
+      "expect": {
+        "observed": {"authorization": "Bearer wrong", "status": 401},
+        "reported": {"outcome": "error", "category": "auth", "status": 401, "code": "unauthenticated"}
+      }
+    },
+    {
+      "id": "pair-peer-trailing-slash",
+      "description": "A caller whose address setting ends in its optional trailing slash removes it before appending the wire path, and reaches the provider.",
+      "provider": {"settings": {"CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t"}},
+      "caller": {"settings": {"CARAVAN_RPC_PEER_CONFORMANCE": "http://127.0.0.1:{peer}/", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t"}},
+      "expect": {
+        "observed": {"authorization": "Bearer t", "status": 200},
+        "reported": {"outcome": "ok", "result": "pong"}
+      }
+    },
+    {
+      "id": "pair-token-absent",
+      "description": "A caller holding only the callee's address sends no Authorization field and is refused as unauthenticated.",
+      "provider": {"settings": {"CARAVAN_RPC_BIND_ADDR": "127.0.0.1:{port}", "CARAVAN_RPC_TOKEN_CONFORMANCE": "t"}},
+      "caller": {"settings": {"CARAVAN_RPC_PEER_CONFORMANCE": "http://127.0.0.1:{peer}"}},
+      "expect": {
+        "observed": {"authorization": null, "status": 401},
+        "reported": {"outcome": "error", "category": "auth", "status": 401, "code": "unauthenticated"}
+      }
     }
   ]
 }

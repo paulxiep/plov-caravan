@@ -5,6 +5,7 @@ package main
 // process case with exactly the case's settings, drives it through the
 // process-driver protocol (startup-driver.md), sends signals, probes health
 // and RPC, and checks what it saw. It holds no start-up runtime of its own.
+// The pair mode, which reuses the child handling below, is in startup_pair.go.
 
 import (
 	"bufio"
@@ -59,6 +60,7 @@ type StartupSuite struct {
 	Resolve     []ResolveCase  `json:"resolve"`
 	Process     []ProcessCase  `json:"process"`
 	Sequence    []SequenceCase `json:"sequence"`
+	Pair        []PairCase     `json:"pair"`
 }
 
 type CasingCase struct {
@@ -193,6 +195,9 @@ func LoadStartupSuite(path string) (*StartupSuite, error) {
 // fields, duplicate ids, unknown runtimes, phases, steps and refusal codes
 // reject the whole suite.
 func ParseStartupSuite(raw []byte) (*StartupSuite, error) {
+	if err := checkStartupNulls(raw); err != nil {
+		return nil, err
+	}
 	if err := requireStartupKeys(raw); err != nil {
 		return nil, err
 	}
@@ -212,6 +217,73 @@ func ParseStartupSuite(raw []byte) (*StartupSuite, error) {
 	return &suite, nil
 }
 
+// startupNullable names the only keys whose value may be null, each with a
+// meaning of its own: a registration's version, a process case's bound and
+// refusal, a snapshot's bind, auth and maxBodyBytes, a token (a snapshot
+// callee's, or a process step's: no Authorization field), a pair case's
+// observed authorization (no field) and an ok outcome's result.
+var startupNullable = map[string]bool{
+	"version": true, "bound": true, "refusal": true, "bind": true, "auth": true,
+	"maxBodyBytes": true, "token": true, "authorization": true, "result": true,
+}
+
+// startupFreeValues name the keys whose values are compared as JSON and never
+// decoded: a wait step's fields and an expected result.
+var startupFreeValues = map[string]bool{"fields": true, "result": true}
+
+// checkStartupNulls rejects null wherever the struct decode would read it as
+// a zero value: anywhere outside startupNullable, in any array, and as any
+// setting's value (settings and environment values must be strings).
+func checkStartupNulls(raw []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var doc any
+	if err := dec.Decode(&doc); err != nil {
+		return fmt.Errorf("startup vectors: %w", err)
+	}
+	return walkStartupNulls(doc, "startup vectors", false, false)
+}
+
+// Under an "explicit" key (a resolve's arguments) no value is ever null: an
+// omitted argument is an absent key, whatever its name means elsewhere.
+func walkStartupNulls(v any, path string, stringValues, inExplicit bool) error {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, child := range x {
+			p := path + "." + k
+			if stringValues {
+				if _, ok := child.(string); !ok {
+					return fmt.Errorf("%s must be a string", p)
+				}
+				continue
+			}
+			if child == nil {
+				if inExplicit || !startupNullable[k] {
+					return fmt.Errorf("%s must not be null", p)
+				}
+				continue
+			}
+			if startupFreeValues[k] {
+				continue
+			}
+			if err := walkStartupNulls(child, p, k == "settings" || k == "environment", inExplicit || k == "explicit"); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for i, child := range x {
+			p := fmt.Sprintf("%s[%d]", path, i)
+			if child == nil {
+				return fmt.Errorf("%s must not be null", p)
+			}
+			if err := walkStartupNulls(child, p, false, inExplicit); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // requireStartupKeys checks the fields whose absence a struct decode cannot see.
 func requireStartupKeys(raw []byte) error {
 	var top map[string]json.RawMessage
@@ -221,6 +293,12 @@ func requireStartupKeys(raw []byte) error {
 	for _, key := range []string{"format", "wireVersion", "casing", "resolve", "process", "sequence"} {
 		if v, ok := top[key]; !ok || isNull(v) {
 			return fmt.Errorf("startup vectors missing required field %q", key)
+		}
+	}
+	// The pair section is optional: only pair mode needs it.
+	if pair, ok := top["pair"]; ok {
+		if err := requirePairKeys(pair); err != nil {
+			return err
 		}
 	}
 	var resolve []map[string]json.RawMessage
@@ -326,6 +404,9 @@ func ValidateStartupSuite(s *StartupSuite) error {
 	if len(s.Casing) == 0 || len(s.Resolve) == 0 || len(s.Process) == 0 || len(s.Sequence) == 0 {
 		return errors.New("startup vectors need casing, resolve, process and sequence cases")
 	}
+	if s.Pair != nil && len(s.Pair) == 0 {
+		return errors.New(`startup vectors: a "pair" section, when given, has cases`)
+	}
 	for i, c := range s.Casing {
 		if !startupInterfaceRE.MatchString(c.Interface) || !startupSuffixRE.MatchString(c.Suffix) {
 			return fmt.Errorf("casing[%d]: invalid interface %q or suffix %q", i, c.Interface, c.Suffix)
@@ -364,6 +445,14 @@ func ValidateStartupSuite(s *StartupSuite) error {
 		}
 		if err := validateSequenceCase(sc); err != nil {
 			return fmt.Errorf("sequence %q: %w", sc.ID, err)
+		}
+	}
+	for _, pc := range s.Pair {
+		if err := claim(pc.ID); err != nil {
+			return err
+		}
+		if err := validatePairCase(pc); err != nil {
+			return fmt.Errorf("pair %q: %w", pc.ID, err)
 		}
 	}
 	return nil
@@ -639,24 +728,41 @@ func strictObject(raw json.RawMessage, required, optional []string) (map[string]
 	return obj, nil
 }
 
-func jsonStringIn(raw json.RawMessage, set map[string]bool) bool {
+// jsonString decodes raw only when it is a JSON string: Go's Unmarshal of null
+// into a string succeeds and leaves the zero value, which must never pass for
+// a string.
+func jsonString(raw json.RawMessage) (string, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '"' {
+		return "", false
+	}
 	var v string
-	return json.Unmarshal(raw, &v) == nil && set[v]
+	if json.Unmarshal(trimmed, &v) != nil {
+		return "", false
+	}
+	return v, true
+}
+
+func jsonStringIn(raw json.RawMessage, set map[string]bool) bool {
+	v, ok := jsonString(raw)
+	return ok && set[v]
 }
 
 func jsonStringMatches(raw json.RawMessage, re *regexp.Regexp) bool {
-	var v string
-	return json.Unmarshal(raw, &v) == nil && re.MatchString(v)
+	v, ok := jsonString(raw)
+	return ok && re.MatchString(v)
 }
 
 func jsonNonEmptyString(raw json.RawMessage) bool {
-	var v string
-	return json.Unmarshal(raw, &v) == nil && v != ""
+	v, ok := jsonString(raw)
+	return ok && v != ""
 }
 
+// jsonPositiveNumber is true for a JSON number above zero (an integer when
+// integer is set); null, which Unmarshal would read as 0, is not a number.
 func jsonPositiveNumber(raw json.RawMessage, integer bool) bool {
 	var v float64
-	if json.Unmarshal(raw, &v) != nil || v <= 0 {
+	if isNull(raw) || json.Unmarshal(raw, &v) != nil || v <= 0 {
 		return false
 	}
 	return !integer || v == float64(int64(v))
@@ -1027,6 +1133,154 @@ func (l *eventLog) count(name string) int {
 	return n
 }
 
+// allocatePorts picks a free port for each placeholder.
+// It holds every port it has chosen until all are chosen, so no two coincide.
+func allocatePorts(placeholders ...string) (map[string]string, error) {
+	ports := make(map[string]string, len(placeholders))
+	var held []net.Listener
+	defer func() {
+		for _, ln := range held {
+			_ = ln.Close()
+		}
+	}()
+	for _, ph := range placeholders {
+		ln, err := listenLoopback()
+		if err != nil {
+			return nil, err
+		}
+		held = append(held, ln)
+		ports[ph] = strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
+	}
+	return ports, nil
+}
+
+// listenLoopback listens on a free loopback port. Tests replace it with a
+// listener that reuses ports as eagerly as an operating system may.
+var listenLoopback = func() (net.Listener, error) {
+	return net.Listen("tcp", "127.0.0.1:0")
+}
+
+// portSubstituter fills every placeholder in ports with its port.
+func portSubstituter(ports map[string]string) func(string) string {
+	return func(s string) string {
+		for ph, p := range ports {
+			s = strings.ReplaceAll(s, ph, p)
+		}
+		return s
+	}
+}
+
+// childEnv is a child's whole environment: the runner's startupMinimalEnv and
+// the given settings, with their placeholders filled.
+func childEnv(settings map[string]string, subst func(string) string) []string {
+	env := make([]string, 0, len(settings)+len(startupMinimalEnv))
+	for _, name := range startupMinimalEnv {
+		if v, ok := os.LookupEnv(name); ok {
+			env = append(env, name+"="+v)
+		}
+	}
+	for name, value := range settings {
+		env = append(env, name+"="+subst(value))
+	}
+	return env
+}
+
+// startupChild is a child the runner started and owns until stop.
+type startupChild struct {
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser // nil unless the child was started with a stdin pipe
+	stderr *lockedBuffer
+	exited chan struct{}
+	// Valid once exited is closed: the exit status (128+n for a child killed
+	// by signal n, -1 when it could not be waited for), and the error that
+	// ended the read of its stdout, if any.
+	exitCode  int
+	stdoutErr error
+}
+
+// startChild starts argv with exactly env, in its own process group. Each line
+// the child writes to stdout is handed to onLine, in order; exited closes only
+// once the child has exited and every line has been handed over. Without
+// withStdin, the child's stdin is the null device.
+func startChild(argv []string, env []string, wait time.Duration, withStdin bool, onLine func(string)) (*startupChild, error) {
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = env
+	// The child leads its own process group, so cleanup reaches anything it
+	// started; WaitDelay bounds Wait when a grandchild still holds its pipes.
+	startInOwnGroup(cmd)
+	cmd.WaitDelay = wait / 4
+	c := &startupChild{cmd: cmd, stderr: &lockedBuffer{}, exited: make(chan struct{})}
+	if withStdin {
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			return nil, err
+		}
+		c.stdin = stdin
+	}
+	// The child's stdout is copied through a pipe the runner owns, so Wait
+	// returns only after every byte the child wrote has been copied.
+	stdout, stdoutWriter := io.Pipe()
+	cmd.Stdout = stdoutWriter
+	cmd.Stderr = c.stderr
+	if err := cmd.Start(); err != nil {
+		_ = stdoutWriter.Close()
+		_ = stdout.Close()
+		return nil, fmt.Errorf("start %q: %w", strings.Join(argv, " "), err)
+	}
+	readerDone := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+		defer func() { _, _ = io.Copy(io.Discard, stdout) }()
+		sc := bufio.NewScanner(stdout)
+		sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+		for sc.Scan() {
+			onLine(sc.Text())
+		}
+		c.stdoutErr = sc.Err()
+	}()
+	go func() {
+		werr := cmd.Wait()
+		if errors.Is(werr, exec.ErrWaitDelay) {
+			// The child exited; only its inherited pipes outlived it.
+			werr = nil
+			if cmd.ProcessState != nil && !cmd.ProcessState.Success() {
+				werr = &exec.ExitError{ProcessState: cmd.ProcessState}
+			}
+		}
+		c.exitCode = 0
+		if werr != nil {
+			var ee *exec.ExitError
+			if errors.As(werr, &ee) {
+				c.exitCode = ee.ExitCode()
+				if status, ok := ee.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+					c.exitCode = 128 + int(status.Signal())
+				}
+			} else {
+				c.exitCode = -1
+			}
+		}
+		_ = stdoutWriter.Close()
+		<-readerDone
+		close(c.exited)
+	}()
+	return c, nil
+}
+
+// stop closes the child's stdin, kills its group unless it has exited, waits
+// for it, and kills the group once more for anything the child left running.
+func (c *startupChild) stop() {
+	if c.stdin != nil {
+		_ = c.stdin.Close()
+	}
+	select {
+	case <-c.exited:
+	default:
+		killGroup(c.cmd)
+		<-c.exited
+	}
+	killGroup(c.cmd)
+}
+
 type heldResult struct {
 	status int
 	body   string
@@ -1034,14 +1288,10 @@ type heldResult struct {
 }
 
 type processRun struct {
+	*startupChild
 	pc        ProcessCase
 	wait      time.Duration
 	events    *eventLog
-	stderr    *lockedBuffer
-	stdin     io.WriteCloser
-	child     *exec.Cmd
-	exited    chan struct{}
-	exitCode  int
 	baseURL   string
 	held      chan heldResult
 	bodies401 []string
@@ -1071,30 +1321,12 @@ func runStartupProcessCases(suite *StartupSuite, cmdStr string, wait time.Durati
 }
 
 func runProcessCase(cmd []string, pc ProcessCase, wait time.Duration) (err error) {
-	ports := map[string]string{}
-	for _, ph := range []string{"{port}", "{port2}"} {
-		p, perr := freePort()
-		if perr != nil {
-			return perr
-		}
-		ports[ph] = strconv.Itoa(p)
+	ports, err := allocatePorts("{port}", "{port2}")
+	if err != nil {
+		return err
 	}
-	subst := func(s string) string {
-		for ph, p := range ports {
-			s = strings.ReplaceAll(s, ph, p)
-		}
-		return s
-	}
-
-	env := make([]string, 0, len(pc.Settings)+len(startupMinimalEnv))
-	for _, name := range startupMinimalEnv {
-		if v, ok := os.LookupEnv(name); ok {
-			env = append(env, name+"="+v)
-		}
-	}
-	for name, value := range pc.Settings {
-		env = append(env, name+"="+subst(value))
-	}
+	subst := portSubstituter(ports)
+	env := childEnv(pc.Settings, subst)
 
 	// A case that expects no socket holds the ports the child could bind, so
 	// a bind attempt would fail visibly instead of going unseen.
@@ -1106,97 +1338,40 @@ func runProcessCase(cmd []string, pc ProcessCase, wait time.Duration) (err error
 		}
 	}
 
-	args := append([]string{}, cmd[1:]...)
-	args = append(args, "--entry", pc.Entry)
+	argv := append([]string{}, cmd...)
+	argv = append(argv, "--entry", pc.Entry)
 	for _, a := range pc.Args {
-		args = append(args, subst(a))
+		argv = append(argv, subst(a))
 	}
-	child := exec.Command(cmd[0], args...)
-	child.Env = env
-	// The child leads its own process group, so cleanup reaches anything it
-	// started; WaitDelay bounds Wait when a grandchild still holds its pipes.
-	startInOwnGroup(child)
-	child.WaitDelay = wait / 4
-	stdin, err := child.StdinPipe()
+	events := newEventLog()
+	child, err := startChild(argv, env, wait, true, func(raw string) {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			return
+		}
+		var e fixtureEvent
+		if jerr := json.Unmarshal([]byte(line), &e); jerr != nil || e.name() == "" {
+			events.add(nil, fmt.Errorf("fixture wrote a line that is not an event: %q", line))
+			return
+		}
+		events.add(e, nil)
+	})
 	if err != nil {
 		return err
 	}
-	// The child's stdout is copied through a pipe the runner owns, so Wait
-	// returns only after every byte the child wrote has been copied.
-	stdout, stdoutWriter := io.Pipe()
-	child.Stdout = stdoutWriter
-	readerDone := make(chan struct{})
 	r := &processRun{
-		pc:     pc,
-		wait:   wait,
-		events: newEventLog(),
-		stderr: &lockedBuffer{},
-		stdin:  stdin,
-		child:  child,
-		exited: make(chan struct{}),
-		held:   make(chan heldResult, 4),
+		startupChild: child,
+		pc:           pc,
+		wait:         wait,
+		events:       events,
+		held:         make(chan heldResult, 4),
 		httpc: &http.Client{
 			Timeout:       5 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}
-	child.Stderr = r.stderr
-	if err := child.Start(); err != nil {
-		return fmt.Errorf("start %q: %w", strings.Join(cmd, " "), err)
-	}
-	go func() {
-		defer close(readerDone)
-		defer func() { _, _ = io.Copy(io.Discard, stdout) }()
-		sc := bufio.NewScanner(stdout)
-		sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-		for sc.Scan() {
-			line := strings.TrimSpace(sc.Text())
-			if line == "" {
-				continue
-			}
-			var e fixtureEvent
-			if jerr := json.Unmarshal([]byte(line), &e); jerr != nil || e.name() == "" {
-				r.events.add(nil, fmt.Errorf("fixture wrote a line that is not an event: %q", line))
-				continue
-			}
-			r.events.add(e, nil)
-		}
-	}()
-	go func() {
-		werr := child.Wait()
-		if errors.Is(werr, exec.ErrWaitDelay) {
-			// The child exited; only its inherited pipes outlived it.
-			werr = nil
-			if child.ProcessState != nil && !child.ProcessState.Success() {
-				werr = &exec.ExitError{ProcessState: child.ProcessState}
-			}
-		}
-		r.exitCode = 0
-		if werr != nil {
-			var ee *exec.ExitError
-			if errors.As(werr, &ee) {
-				r.exitCode = ee.ExitCode()
-				if status, ok := ee.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-					r.exitCode = 128 + int(status.Signal())
-				}
-			} else {
-				r.exitCode = -1
-			}
-		}
-		_ = stdoutWriter.Close()
-		<-readerDone
-		close(r.exited)
-	}()
 	defer func() {
-		_ = stdin.Close()
-		select {
-		case <-r.exited:
-		default:
-			killGroup(child)
-			<-r.exited
-		}
-		// Anything the child left running in its group goes too.
-		killGroup(child)
+		r.stop()
 		if err != nil {
 			err = fmt.Errorf("%w\nchild stderr:\n%s", err, r.stderr.String())
 		}
@@ -1331,7 +1506,7 @@ func (r *processRun) step(st Step) error {
 		_, err := io.WriteString(r.stdin, st.Control+"\n")
 		return err
 	case st.Signal != "":
-		return r.child.Process.Signal(startupSignals[st.Signal])
+		return r.cmd.Process.Signal(startupSignals[st.Signal])
 	case st.Call != "":
 		before := r.events.count("call-entered")
 		token := st.Token

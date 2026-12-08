@@ -36,6 +36,18 @@ services:
           exit 1
         fi
 
+        # 2b. Verify the SDK-free TypeScript caller: Node 26 from the pinned image, the pnpm its manifest names, frozen install, strict types, no runtime dependency.
+        node --version | grep -Eq '^v26\.'
+        test "pnpm@$$(pnpm --version)" = "$$(sed -n 's/.*"packageManager": *"\([^"]*\)".*/\1/p' conformance/testdata/node_caller/package.json)"
+        pnpm -C conformance/testdata/node_caller install --frozen-lockfile --ignore-scripts
+        pnpm -C conformance/testdata/node_caller exec tsc --noEmit -p tsconfig.json
+        (cd conformance/testdata/node_caller && node --test caller.test.ts)
+        if grep -Eq '"(dependencies|optionalDependencies|peerDependencies)"' conformance/testdata/node_caller/package.json; then
+          echo "FAIL: node_caller declares a runtime dependency" >&2; exit 1
+        fi
+        rm -rf /tmp/node-caller && mkdir /tmp/node-caller
+        cp conformance/testdata/node_caller/caller.ts conformance/testdata/node_caller/package.json /tmp/node-caller/
+
         # 3. Verify conformance kit, Go reference peer, and independent external driver.
         go -C conformance vet ./...
         go -C conformance test -race -v ./... ./testdata/independent_driver
@@ -84,6 +96,16 @@ services:
           --pair "rs:/workspace/conformance/drivers/rust/target/debug/conformance-rust-client=py:/opt/venv/bin/python /workspace/conformance/drivers/python/server.py"
         /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json \
           --pair "rs:/workspace/conformance/drivers/rust/target/debug/conformance-rust-client=rs:/workspace/conformance/drivers/rust/target/debug/conformance-rust-server"
+
+        # 8b. Start-up pair cases: a Python SDK caller process reaches the Rust no-role provider through its settings alone.
+        /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json \
+          --startup-provider-cmd "/workspace/conformance/drivers/rust/target/debug/conformance-rust-server" \
+          --startup-caller-cmd "/opt/venv/bin/python /workspace/conformance/drivers/python/startup_caller.py"
+
+        # 8c. The same cases: the SDK-free TypeScript caller reaches the Python no-role provider with plain fetch.
+        /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json \
+          --startup-provider-cmd "/opt/venv/bin/python /workspace/conformance/drivers/python/server.py" \
+          --startup-caller-cmd "/usr/local/bin/node /tmp/node-caller/caller.ts"
 
         # 9. Verify existing compiler tests remain green.
         go test ./internal/...

@@ -1,0 +1,257 @@
+// A Caravan RPC caller with no SDK and no imports, written from wire/wire-v2.md
+// and wire/startup-v2.md alone. It makes one call, Conformance.async_echo with
+// text "pong", and prints one JSON outcome line:
+//
+//   {"outcome":"ok","result":<json>}
+//   {"outcome":"error","category":"auth|contract|remote|transport","status":<n>,"code":"<code>","message":"<text>"}
+//
+// Exit status: 0 once the line is written, whatever the outcome; 2 for unusable
+// settings. An unexpected failure is not caught: the process crashes.
+//
+// Run with `node caller.ts` (Node strips the types); check with `tsc --noEmit`.
+
+type Outcome =
+  | { outcome: "ok"; result: unknown }
+  | {
+      outcome: "error";
+      category: "auth" | "contract" | "remote" | "transport";
+      status: number;
+      code: string;
+      message: string;
+    };
+
+type Settings = { base: string; token: string | undefined };
+
+const TIMEOUT_MS = 30_000;
+
+// An empty setting is unset (startup-v2.md section 2).
+function setting(name: string): string | undefined {
+  const value = process.env[name];
+  return value === undefined || value === "" ? undefined : value;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// JSON.parse turns 1e999 into Infinity; the wire allows finite numbers only.
+function allFinite(value: unknown): boolean {
+  if (typeof value === "number") {
+    return Number.isFinite(value);
+  }
+  if (Array.isArray(value)) {
+    return value.every(allFinite);
+  }
+  if (isRecord(value)) {
+    return Object.values(value).every(allFinite);
+  }
+  return true;
+}
+
+function onlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
+  return Object.keys(value).every((key) => allowed.includes(key));
+}
+
+// A base address is the grammar the SDKs share: `http` or `https`, a host
+// (letters, digits, dots and hyphens, or a bracketed IPv6 address), an optional
+// port of 1 to 65535, and an optional trailing "/". No userinfo, path, query or
+// fragment. The original text is checked before any URL parsing, which would
+// read a backslash as a slash. One trailing "/" is dropped before the wire path
+// is appended.
+const BASE_ADDRESS = /^https?:\/\/(\[[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*\]|[A-Za-z0-9.-]+)(?::([0-9]{1,5}))?\/?$/;
+
+function parseBase(address: string): string | undefined {
+  const match = BASE_ADDRESS.exec(address);
+  if (match === null) {
+    return undefined;
+  }
+  const host = match[1] ?? "";
+  const port = match[2];
+  if (port !== undefined && (Number(port) < 1 || Number(port) > 65535)) {
+    return undefined;
+  }
+  if (host.startsWith("[")) {
+    // The URL parser is used only to check that the brackets hold an IPv6 address.
+    try {
+      new URL(`http://${host}/`);
+    } catch {
+      return undefined;
+    }
+  }
+  return address.endsWith("/") ? address.slice(0, -1) : address;
+}
+
+// The caller's token order (startup-v2.md section 7.2) without the explicit
+// argument and the peer table: the interface's token, else the shared secret,
+// else none. A selected token is visible ASCII only (section 7.4).
+function readSettings(): Settings | string {
+  const address = setting("CARAVAN_RPC_PEER_CONFORMANCE");
+  if (address === undefined) {
+    return "CARAVAN_RPC_PEER_CONFORMANCE is not set";
+  }
+  const base = parseBase(address);
+  if (base === undefined) {
+    return "CARAVAN_RPC_PEER_CONFORMANCE is not a base address";
+  }
+  const token = setting("CARAVAN_RPC_TOKEN_CONFORMANCE") ?? setting("CARAVAN_RPC_SHARED_SECRET");
+  if (token !== undefined && !/^[\x21-\x7e]+$/.test(token)) {
+    return "the selected token holds a byte outside 0x21-0x7E";
+  }
+  return { base, token };
+}
+
+function failure(
+  category: "auth" | "contract" | "remote" | "transport",
+  status: number,
+  code: string,
+  message: string,
+): Outcome {
+  return { outcome: "error", category, status, code, message };
+}
+
+function mediaType(header: string | null): string {
+  return (header ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
+// On a 4xx the status decides the category; the body only supplies code and
+// message when it is a wire error envelope.
+function errorFields(body: string | undefined, status: number): { code: string; message: string } {
+  if (body === undefined) {
+    return { code: "", message: `HTTP ${status}` };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return { code: "", message: `HTTP ${status}` };
+  }
+  const error = isRecord(parsed) ? parsed["error"] : undefined;
+  if (!isRecord(error)) {
+    return { code: "", message: `HTTP ${status}` };
+  }
+  const code = error["code"];
+  const message = error["message"];
+  return {
+    code: typeof code === "string" ? code : "",
+    message: typeof message === "string" ? message : `HTTP ${status}`,
+  };
+}
+
+// wire-v2.md section 5: a 200 must carry the JSON media type, version header 2
+// and a strict envelope; any violation is transport, never remote.
+function mapOk(response: Response, body: string | undefined): Outcome {
+  const bad = (message: string): Outcome => failure("transport", 200, "", message);
+  if (mediaType(response.headers.get("content-type")) !== "application/json") {
+    return bad("200 without Content-Type application/json");
+  }
+  if (response.headers.get("x-caravan-rpc-version") !== "2") {
+    return bad("200 without X-Caravan-Rpc-Version: 2");
+  }
+  if (body === undefined) {
+    return bad("200 with a body that is not valid UTF-8");
+  }
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(body);
+  } catch {
+    return bad("200 with a body that is not JSON");
+  }
+  if (!allFinite(envelope)) {
+    return bad("200 with a number outside the finite range");
+  }
+  if (!isRecord(envelope)) {
+    return bad("200 with an envelope that is not a JSON object");
+  }
+  const ok = envelope["ok"];
+  if (ok === true) {
+    if (!("result" in envelope) || !onlyKeys(envelope, ["ok", "result"])) {
+      return bad("200 ok envelope without result or with unknown keys");
+    }
+    return { outcome: "ok", result: envelope["result"] };
+  }
+  if (ok === false) {
+    const error = envelope["error"];
+    if (!onlyKeys(envelope, ["ok", "error"]) || !isRecord(error) || !onlyKeys(error, ["code", "message", "details"])) {
+      return bad("200 error envelope is malformed");
+    }
+    const code = error["code"];
+    const message = error["message"];
+    if (typeof code !== "string" || code === "" || typeof message !== "string") {
+      return bad("200 error envelope without a code and a message");
+    }
+    return failure("remote", 200, code, message);
+  }
+  return bad("200 envelope without a boolean ok");
+}
+
+function mapResponse(response: Response, body: string | undefined): Outcome {
+  const status = response.status;
+  if (status === 200) {
+    return mapOk(response, body);
+  }
+  if (status === 401) {
+    const { code, message } = errorFields(body, status);
+    return failure("auth", status, code, message);
+  }
+  if (status === 400 || status === 404 || status === 413) {
+    const { code, message } = errorFields(body, status);
+    return failure("contract", status, code, message);
+  }
+  const { code, message } = errorFields(body, status);
+  return failure("transport", status, code, message);
+}
+
+async function call(settings: Settings): Promise<Outcome> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "X-Caravan-Rpc-Version": "2",
+    "X-Caravan-Rpc-Interface": "Conformance",
+  };
+  if (settings.token !== undefined) {
+    headers["Authorization"] = `Bearer ${settings.token}`;
+  }
+  const url = `${settings.base}/_caravan/rpc/Conformance/async_echo`;
+  const init: RequestInit = {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ args: { text: "pong" } }),
+    redirect: "manual",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  };
+  let response: Response;
+  let bytes: ArrayBuffer;
+  try {
+    response = await fetch(url, init);
+    bytes = await response.arrayBuffer();
+  } catch (error) {
+    // The exchange itself failed. fetch reports a refused or reset connection
+    // as a TypeError and the deadline as a TimeoutError; those are transport.
+    // Anything else is not expected here and is thrown again, so it crashes.
+    if (error instanceof TypeError) {
+      return failure("transport", 0, "", error.message);
+    }
+    if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      return failure("transport", 0, "", error.message);
+    }
+    throw error;
+  }
+  // A body that is not strict UTF-8 is unreadable, not repaired.
+  let body: string | undefined;
+  try {
+    body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch (error) {
+    if (!(error instanceof TypeError)) {
+      throw error;
+    }
+    body = undefined;
+  }
+  return mapResponse(response, body);
+}
+
+const settings = readSettings();
+if (typeof settings === "string") {
+  process.stderr.write(`${settings}\n`);
+  process.exitCode = 2;
+} else {
+  process.stdout.write(`${JSON.stringify(await call(settings))}\n`);
+}

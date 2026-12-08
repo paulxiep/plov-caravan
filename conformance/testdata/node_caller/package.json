@@ -1,0 +1,10 @@
+{
+  "name": "caravan-node-caller",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

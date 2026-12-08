@@ -188,7 +188,7 @@ The [`conformance/`](conformance/) kit validates every SDK and external implemen
 
 - **`conformance/wire`**: Standalone, zero-dependency Go stdlib Wire 2 package.
 - **`conformance/vectors/wire-v2.json`**: Declarative test suite covering health, 8-step precedence, value bounds, base64, optional defaults, structured errors, timeouts, fault injection, and 2-hop trace forwarding.
-- **`conformance/vectors/startup.json`**: Shared start-up cases: setting-name casing, the language-neutral resolve matrix every SDK reads directly, and process cases the runner's `--startup-cmd` mode runs against an SDK's start-up fixture ([driver protocol](conformance/startup-driver.md)).
+- **`conformance/vectors/startup.json`**: Shared start-up cases: setting-name casing, the language-neutral resolve matrix every SDK reads directly, process cases the runner's `--startup-cmd` mode runs against an SDK's start-up fixture, and pair cases its `--startup-provider-cmd` / `--startup-caller-cmd` mode runs with a provider process and a caller process ([driver protocol](conformance/startup-driver.md)).
 - **`conformance/runner` & `conformance/peer`**: Go reference peer, fault injector, and CLI runner supporting `--self-test`, `--server-cmd`, `--client-cmd`, and live `--pair` runs.
 - **4-Way Cross-SDK Matrix:** Verified in CI across `Python → Python`, `Python → Rust`, `Rust → Python`, and `Rust → Rust`, alongside an independent stdlib-only external driver proof (`conformance/testdata/independent_driver`).
 
@@ -210,10 +210,10 @@ The [`conformance/`](conformance/) kit validates every SDK and external implemen
 
 ## Development & Verification
 
-The full verification suite runs inside a pinned Linux container (`Dockerfile.dev` + `compose.dev.yaml`) containing Go, Python 3.12, and Rust, with the host checkout mounted read-only:
+The full verification suite runs inside a pinned Linux container (`Dockerfile.dev` + `compose.dev.yaml`) containing Go, Python 3.12, Rust, and Node 26 (with pnpm), with the host checkout mounted read-only:
 
 ```bash
-# Run the complete verification gate (Go wire + conformance + Python + Rust + 4-way SDK matrix + compiler tests)
+# Run the complete verification gate (Go wire + conformance + Python + Rust + 4-way SDK matrix + start-up pair cases + compiler tests)
 docker compose -f compose.dev.yaml run --build --rm verify
 
 # Clean up containers, named volumes, and locally built verification images
