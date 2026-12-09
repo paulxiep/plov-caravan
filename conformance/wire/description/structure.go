@@ -241,7 +241,10 @@ func (s *builder) namedType(m *member) (NamedType, *Diagnostic) {
 			return shape(typ.start, `an enum's "type" is "string"`)
 		}
 		vals := n.get("enum")
-		if vals.kind != kArray || len(vals.elems) == 0 {
+		if d := s.wantKind(vals, kArray, `"enum"`); d != nil {
+			return t, d
+		}
+		if len(vals.elems) == 0 {
 			return shape(vals.start, `"enum" must be a list of at least one string`)
 		}
 		for _, v := range vals.elems {
@@ -251,6 +254,14 @@ func (s *builder) namedType(m *member) (NamedType, *Diagnostic) {
 			t.Values = append(t.Values, v.str)
 		}
 		return t, nil
+	}
+	// An entry is a struct once it says so: "properties",
+	// "additionalProperties" or "type": "object". An object with none of
+	// these, and none of an enum's marks above, identifies neither kind, so
+	// no member can be called missing from it.
+	if n.get("properties") == nil && n.get("additionalProperties") == nil &&
+		(typ == nil || typ.kind != kString || typ.str != "object") {
+		return shape(n.start, "it holds neither an enum's \"enum\" nor a struct's \"properties\", \"additionalProperties\" or \"type\": \"object\"")
 	}
 	t.Kind = Struct
 	if typ != nil && (typ.kind != kString || typ.str != "object") {
@@ -473,7 +484,13 @@ func (s *builder) typ(n *node) (Type, *Diagnostic) {
 	}
 	typ := n.get("type")
 	ap := n.get("additionalProperties")
-	if n.get("enum") != nil || n.get("properties") != nil || (ap != nil && (ap.kind == kFalse || ap.kind == kTrue) && typ != nil && typ.kind == kString && typ.str == "object") {
+	// "properties", "enum" and "additionalProperties": false each mark a
+	// struct or an enum written in place: only a struct says it is closed
+	// with false, so the marker is enough even when "type" is absent or is
+	// not "object". A map's "additionalProperties" is a type; any other value
+	// there (true included) is a malformed map, which the map branch below
+	// reports as type-shape.
+	if n.get("enum") != nil || n.get("properties") != nil || (ap != nil && ap.kind == kFalse) {
 		return t, s.diag(n.start, RuleInlineNamed, `{"$ref": "#/$defs/<Name>"}`,
 			"a struct or an enum is written in \"$defs\" and referred to by \"$ref\"; move it there")
 	}
@@ -514,8 +531,11 @@ func (s *builder) typ(n *node) (Type, *Diagnostic) {
 	case "object":
 		t.Kind = Map
 		allowed = []string{"additionalProperties", "type"}
-		if ap == nil || ap.kind != kObject {
+		if ap == nil {
 			return bad(n.start, `a map has "additionalProperties", the type of its values`)
+		}
+		if ap.kind != kObject {
+			return bad(ap.start, `a map's "additionalProperties" is the type of its values, an object, not `+jsonTypeName(ap))
 		}
 	default:
 		return bad(typ.start, canonString(base)+" is not a type of the format")

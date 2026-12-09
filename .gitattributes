@@ -16,6 +16,10 @@ coverage.txt     text eol=lf
 conformance/wire/testdata/canonical/accept/** text eol=lf
 testdata/interface/** text eol=lf
 
+# A generated caller is committed and a verifier step compares it byte for byte
+# with what the generator writes, which is LF only.
+conformance/drivers/python/described/callers/**/*_caller.py text eol=lf
+
 # The format document shows a worked description that a test compares byte for
 # byte with its file, so the document itself must keep LF on every checkout.
 wire/interface.md text eol=lf

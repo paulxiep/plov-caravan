@@ -2,7 +2,7 @@
 
 Runtime SDK for the [Caravan](https://github.com/paulxiep/caravan) application-definition compiler.
 
-**Status: 0.1.1 (Wire 2).** Requires Python `>=3.12` and `pydantic>=2.11,<3`. Functional runtime with `@wagon`, `provide`, `client`, settings-driven dispatch (inproc / HTTP / Lambda Function URL via SigV4), the [start-up contract](../../wire/startup-v2.md) (`run`, `serve`, `mount`, fail-closed tokens, refusals before any socket), strict Wire 2 codec, and Caravan-shipped resource adapters (BlobStore, MessageQueue) for S3 / Redis / RabbitMQ / SQS.
+**Status: 0.1.1 (Wire 2).** Requires Python `>=3.12` and `pydantic>=2.11,<3`. Functional runtime with `@wagon`, `provide`, `client`, settings-driven dispatch (inproc / HTTP / Lambda Function URL via SigV4), the [start-up contract](../../wire/startup-v2.md) (`run`, `serve`, `mount`, fail-closed tokens, refusals before any socket), strict Wire 2 codec, [interface descriptions](#interface-descriptions) (export, checks before serving and calling, declared errors), and Caravan-shipped resource adapters (BlobStore, MessageQueue) for S3 / Redis / RabbitMQ / SQS.
 
 ## What is Caravan?
 
@@ -79,9 +79,217 @@ All remote calls (HTTP and Lambda Function URL) use the Wire 2 envelope (`{"args
 | `Annotated[T, ...]`, PEP 695 `type Alias = ...`, `NewType` | Wire 2 representation of `T` | Incoming wire type/bounds are checked and decoded to the declared Python type before application validators run. |
 | `Any` / unannotated | Any finite JSON value | Non-finite floats rejected; nested `bytes`, models, dataclasses, and collections encode via Wire 2 rules. |
 
+Lists, maps and `| None` nest as deep as an interface description allows (about 250 levels; the exact number depends on where the type sits in the file): directly in a parameter or result, in a `TypedDict` field and in a field of a standard-library `@dataclass`. That depth is for an uninterrupted run of `list[...]`, `dict[str, ...]` and `| None` levels. An `Annotated[...]` inside the run is a boundary whose schema Pydantic builds by its own recursion, so where such boundaries repeat at short intervals (an `Annotated[...]` every 30 levels, say), building the schema is subject to Pydantic's own recursion limit, and past it the type is refused: `describe check` and `describe export` report that the codec cannot bind it because a type nests too deeply to be bound. A Pydantic `BaseModel` or a `pydantic.dataclasses.dataclass` is a separate boundary, and it is Pydantic's: such a class builds its schema when it is defined, before the SDK sees it, and Pydantic itself refuses a field nested very deeply by raising `RecursionError` from the class statement (`describe export` then reports that it cannot import the module). In the environment this SDK is tested in (Python 3.12, Pydantic 2.14), Pydantic stopped at about 165 nested levels. The two numbers measure different things: a description's limit of 256 counts JSON nesting in the description file, while Pydantic's counts nested Python type levels, so they do not compare one for one.
+
 Application validation order:
 1. Validate incoming Wire 2 type and bounds and decode into the declared Python representation (e.g., `bytes` validators receive decoded `bytes`, not base64 text; a `BeforeValidator(int)` cannot coerce JSON `"7"` into `7`).
 2. Run Pydantic constraints and application validators (`BeforeValidator`, `WrapValidator`, `AfterValidator`, `@field_validator`, `@model_validator`). Exploring a union branch never reruns validators on already-accepted sibling fields.
+
+## Interface descriptions
+
+A wagon called from another code set, or by a caller with no Caravan SDK, can be described by one committed file: its methods, types, defaults, declared errors and version, in the exact byte form of the [interface description format](../../wire/interface.md). The file is the contract; the code is compared with it before the wagon is served or called remotely, and the wagon is then served and called as `<Interface>@<version>` (`Billing@1.0.0`). A wagon with no description is unchanged.
+
+### Describing an interface
+
+```python
+# billing.py
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from caravan_rpc import RpcDeclaredError, raises, wagon
+
+
+@dataclass
+class Invoice:
+    id: str
+    total_cents: int
+    note: str | None = None
+
+
+@dataclass
+class Declined:
+    reason: str
+
+
+class CardDeclined(RpcDeclaredError[Declined]): ...
+
+
+class NotFound(RpcDeclaredError): ...
+
+
+@wagon(description="billing.interface.json")
+class Billing:
+    @raises(NotFound)
+    def get(self, id: str) -> Invoice: ...
+
+    @raises(CardDeclined, NotFound)
+    def charge(self, id: str, retries: int = 0) -> None: ...
+```
+
+`description=` is a path relative to the directory of the file that holds the marker, so it resolves the same from any working directory and from an installed package; the name ends in `.interface.json`. Ship the file beside the module as package data.
+
+The file is read at start-up and by every caller, so it must be inside the installed package. With hatchling, everything in a package directory is included:
+
+```toml
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["billing"]   # billing/__init__.py and billing/billing.interface.json
+```
+
+Build the wheel and list its contents to confirm the `.interface.json` file is there; an installed copy without it refuses to start with `description-invalid`. Only hatchling has been tried: with another build backend, include the file and check the wheel the same way.
+
+The version lives only in the file. Write the file with the export command; the first export needs the version, a later one keeps the file's version unless `--version` gives a new one:
+
+```bash
+python -m caravan_rpc.describe export billing:Billing --version 1.0.0   # creates billing.interface.json
+python -m caravan_rpc.describe export billing:Billing                   # after a change: keeps 1.0.0
+python -m caravan_rpc.describe export billing:Billing --version 1.1.0   # a new version
+python -m caravan_rpc.describe check billing:Billing                    # the difference, if any
+python -m caravan_rpc.describe format --write billing.interface.json    # fix the byte form of a hand-edited file
+```
+
+Which changes belong in a minor version is in [`wire/interface.md`](../../wire/interface.md) §9; the command does not judge it. Each command exits `0` when done, `1` when the file or the code is at fault (with the diagnostic, the difference or the refused form on standard error) and `2` on a usage error or a file it cannot read or write.
+
+### Checking it in a test
+
+```python
+from billing import Billing
+
+from caravan_rpc.testing import assert_description
+
+
+def test_billing_agrees_with_its_description():
+    assert_description(Billing)
+```
+
+`assert_description` makes the same comparison the SDK makes before serving: the description exported from the code, written in the exact form, against the file's bytes. It fails with a unified diff, or with the reader's diagnostic for a missing or invalid file.
+
+### At start-up and in a caller
+
+`run`, `serve`, `asgi.mount` and `make_lambda_handler` compare every served wagon, and every wagon the settings make remote, after the types are bound and before a port opens, a mount is ready or a handler is used (start-up checks 17 and 18, [`startup-v2.md`](../../wire/startup-v2.md) §4.3):
+
+| Refusal | Means | Fix |
+|---|---|---|
+| `description-invalid` | The file is missing (not shipped), not in the exact form, has an unused entry, or describes another interface | Ship the file; `describe format --write` for a byte-form fault |
+| `description-mismatch` | The code disagrees with the file, or uses a form a description cannot state | `describe check` shows the difference; export again, or change the code back |
+
+The refusal is one line, `caravan-rpc: refused: description-mismatch: Billing`, and exit status `2`. Run `python -m caravan_rpc.describe check billing:Billing` to see what differs; a mount and the function adapter raise `StartupRefusal`, whose `__cause__` carries the same text.
+
+A process that only calls is not refused: `client(Billing)` for a remote callee makes the same comparison and raises `RpcContractError` with `status` `0` and `code` `description-invalid` or `description-mismatch` before any request is sent. Each interface is compared once per process. A callee in the same process is not compared and sends no header.
+
+### Declared errors
+
+A declared error subclasses `RpcDeclaredError`, parameterized with the type of its details or left bare for none; its class name is its name on the wire. A method lists what it may raise with `@raises`. The message given when it is raised is the wire `message`:
+
+```python
+class BillingService:
+    def get(self, id: str) -> Invoice:
+        raise NotFound(f"no invoice {id}")
+
+    def charge(self, id: str, retries: int = 0) -> None:
+        raise CardDeclined("card declined", details=Declined(reason="insufficient funds"))
+```
+
+A listed error is answered `200`, `ok: false`, with `code` its class name, the message and the encoded details. One the method does not list is the author's bug and is answered as any other exception is: `code` the class name, `message` the error's text, no details, and the traceback on the provider's standard error.
+
+A caller receives a typed error only where the interface says so, and the generic `RpcRemoteError` with the code, message and raw details otherwise (`wire/interface.md` §6). `details: null` is no details:
+
+| What arrives | The caller raises |
+|---|---|
+| A code the method lists, declared without details, with no details | That error |
+| A code the method lists, declared with details, with details that decode | That error, `details` decoded |
+| A code the method lists, declared with details, with none or with details that do not decode | `RpcRemoteError` |
+| A code the method lists, declared without details, with details | `RpcRemoteError`, raw details kept |
+| A code the method does not list, or an unknown code | `RpcRemoteError` |
+
+A declared error is an `RpcRemoteError`, so code written against the remote error keeps working:
+
+```python
+from caravan_rpc import RpcRemoteError, client
+
+try:
+    client(Billing).charge("inv-1")
+except CardDeclined as error:
+    print("declined:", error.details.reason)
+except RpcRemoteError as error:
+    print("failed:", error.code, error.message, error.details)
+```
+
+### What a description cannot state
+
+Export refuses these, naming the method and parameter or the named type and field. They keep working on a wagon with no description.
+
+| Refused | Write instead |
+|---|---|
+| A struct field default other than `None` (`w: int = 5`) | A required field, or `w: int \| None = None` |
+| A field that may be left out but is not nullable (`v: str = None`; `TypedDict`: `NotRequired[str]`) | `v: str \| None = None`; `NotRequired[str \| None]` |
+| A union other than "or null" (`int \| str`) | One type, or a struct with a field per case |
+| Tuples, `NamedTuple`, sets, `frozenset` | `list[T]`, or a struct |
+| `Any`, an unannotated parameter or result | A type; `-> None` for a method that returns nothing |
+| `Literal[...]` | An `enum.Enum` |
+| `datetime`, `date`, `time`, `timedelta`, `UUID`, anywhere | `str`, converted at the boundary |
+| A parameter default not valid for its type (`n: int = "oops"`) | A valid default |
+| `*args`, `**kwargs`; a generic model or dataclass; a `RootModel` | Named parameters; a concrete struct; its root type |
+
+Structs are a Pydantic model, a dataclass or a `TypedDict`; an enum is described by its wire values; a type that contains itself is described by name.
+
+### Fields that may be left out
+
+A struct field is in one of three states, and the file states which:
+
+| Python | In the file | On the wire |
+|---|---|---|
+| `z: str` | Required, never null | Present, with a value |
+| `x: str \| None` (no default) | Required, may be null | Present, as a value or `null`; absent is `400 bad-argument` (in a result, an invalid-result error) |
+| `y: str \| None = None`; `TypedDict`: `y: NotRequired[str \| None]` | May be left out | A value, `null` or absent; absent means `null` |
+
+Absent and `null` are the same on the wire for a field that may be left out. What application code receives is each struct kind's own mapping, and no more is promised: a Pydantic model and a dataclass hold `None`; a `TypedDict` keeps the key absent (no `None` is filled in).
+
+### Generating a caller
+
+A process that calls a described interface it does not implement can generate a typed caller from the provider's description instead of writing the interface by hand:
+
+```bash
+python -m caravan_rpc.describe generate billing.interface.json --out billing_client
+```
+
+This writes `billing_client/billing_caller.py` (the interface's name in snake case, then `_caller`) and a copy of `billing.interface.json` beside it. Ship both; the description is package data. Generating again from the same file gives the same bytes. The module holds:
+
+| From the description | In the module |
+|---|---|
+| Name, version, digest | The literals `INTERFACE_NAME`, `INTERFACE_VERSION`, `INTERFACE_DIGEST` |
+| A struct | A `TypedDict` keyed by the wire field names: `z: str`, `x: str \| None`, and `y: NotRequired[str \| None]` for a field that may be left out |
+| An enum | An `enum.Enum` whose values are the wire values |
+| A declared error | A subclass of `RpcDeclaredError[Details]` (`RpcDeclaredError[None]` without details) |
+| The interface | A `typing.Protocol` with every method typed, parameters in their declared order with their defaults; a parameter without a default after one with a default is keyword-only |
+| Its client | `connect(*, url=None, token=None, timeout=None)`: `client(Billing)`, typed as `Billing` |
+
+Structs are `TypedDict`s because a value is then exactly the JSON object the wire carries: a field that may be left out stays absent rather than becoming `None`, and a struct default is written as it is in the file. The methods are synchronous.
+
+```python
+from billing_client.billing_caller import CardDeclined, NotFound, connect
+
+billing = connect()
+
+try:
+    billing.get("inv-1")
+except NotFound as error:
+    print("not found:", error.message)
+
+try:
+    billing.charge("inv-1")  # retries is left out: the provider applies its default
+except CardDeclined as error:
+    if error.details is not None:
+        print("declined:", error.details["reason"])
+```
+
+A generated caller is pinned to the description it was generated from. It sends `Billing@1.0.0`, taken from its literals. When its client is built for a remote callee, the shipped file's digest is compared with `INTERFACE_DIGEST`: a file that differs in any byte, its version alone included, raises `RpcContractError` with `code` `description-mismatch` and the instruction to generate again; a missing file raises `description-invalid`. Both come before any request is sent. To call another version, generate again from that version's description.
+
+A wire name that is a reserved word gains a trailing underscore. The reserved words are Python's keywords and `self`, the name of every method's receiver: a method `import` is `import_`, a parameter `from` is `from_`, a parameter `self` is `self_`, a type `None` is `None_` (a reserved word already followed by underscores gains one more, so a parameter `self_` is `self__`). A named type or error with the interface's name gains one too. Each class keeps its wire name as `__name__`, and an escaped method or parameter is sent under its wire name; the module's docstring lists every escape. Struct fields are `TypedDict` keys and need no escape. A type whose lists and maps nest more than 32 deep is written as module-level aliases `_TYPE_<n>`, one per list or map, innermost first, because Python's parser refuses brackets nested 200 deep; each alias is the `list[...]` or `dict[...]` object itself. The SDK ships a `py.typed` marker, so a type checker reads the generated module and the SDK's annotations; generated modules pass `mypy --strict`.
 
 ## Start-up: settings, roles and serving
 

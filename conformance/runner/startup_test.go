@@ -94,6 +94,47 @@ func TestStartupVectorsMinimalParses(t *testing.T) {
 	}
 }
 
+// TestStartupVectorsKnowDescriptionCodes: checks 17 and 18 are refusal codes a
+// resolve or process case may expect; a near miss is still unknown.
+func TestStartupVectorsKnowDescriptionCodes(t *testing.T) {
+	for _, code := range []string{"description-invalid", "description-mismatch"} {
+		for _, at := range []string{`"code": "local-only"`, `"code": "token-missing"`} {
+			text := strings.Replace(minimalSuite, at, `"code": "`+code+`"`, 1)
+			if _, err := ParseStartupSuite([]byte(text)); err != nil {
+				t.Errorf("%s in place of %s: %v", code, at, err)
+			}
+		}
+	}
+	text := strings.Replace(minimalSuite, `"code": "local-only"`, `"code": "description-missing"`, 1)
+	if _, err := ParseStartupSuite([]byte(text)); err == nil || !strings.Contains(err.Error(), "unknown refusal code") {
+		t.Errorf("description-missing: got %v, want an unknown refusal code", err)
+	}
+}
+
+// TestStartupRegistrationVersionBound: a registration's version follows the
+// wire's interface version grammar, bound included.
+func TestStartupRegistrationVersionBound(t *testing.T) {
+	accepted := []string{"0.0.0", "1.2.9007199254740991", "9007199254740991.9007199254740991.9007199254740991"}
+	refused := []string{"1.2.9007199254740992", "1.9007199254740992.0", "1.2.10000000000000000", "01.2.0", "1.2"}
+	cases := map[string]bool{}
+	for _, v := range accepted {
+		cases[v] = true
+	}
+	for _, v := range refused {
+		cases[v] = false
+	}
+	for version, valid := range cases {
+		text := strings.Replace(minimalSuite, `"provided": false, "version": null`, `"provided": false, "version": "`+version+`"`, 1)
+		_, err := ParseStartupSuite([]byte(text))
+		if valid && err != nil {
+			t.Errorf("version %s: %v", version, err)
+		}
+		if !valid && (err == nil || !strings.Contains(err.Error(), "version must be null or M.n.p")) {
+			t.Errorf("version %s: got %v, want a version error", version, err)
+		}
+	}
+}
+
 func TestStartupVectorsRejectBadFixtures(t *testing.T) {
 	// Each case is {name, text to replace, replacement}.
 	cases := [][3]string{

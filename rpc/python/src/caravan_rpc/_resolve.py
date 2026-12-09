@@ -52,7 +52,13 @@ REFUSAL_CODES = (
     "setting-collision",
     "body-limit-invalid",
     "type-unsupported",
+    "description-invalid",
+    "description-mismatch",
 )
+
+# Checks 17 and 18 (spec §4.3): a wagon's committed interface description.
+DESCRIPTION_INVALID = "description-invalid"
+DESCRIPTION_MISMATCH = "description-mismatch"
 
 ROLE = "CARAVAN_RPC_ROLE"
 PEERS = "CARAVAN_RPC_PEERS"
@@ -201,6 +207,40 @@ class Refusal:
 
     def to_json(self) -> dict[str, Any]:
         return {"outcome": "refusal", "code": self.code, "names": list(self.names)}
+
+
+@dataclass(frozen=True)
+class DescriptionVerdict:
+    """The outcome of comparing one wagon's code with its committed description.
+
+    ``code`` is ``None`` when they agree, :data:`DESCRIPTION_INVALID` when the
+    file is missing, not in the exact form or for another interface, and
+    :data:`DESCRIPTION_MISMATCH` when the code disagrees with the file.
+    ``detail`` says what failed (a diagnostic, or the difference), for the
+    author; a refusal line never carries it.
+    """
+
+    interface: str
+    code: str | None = None
+    detail: str = ""
+
+    def __post_init__(self) -> None:
+        if self.code not in (None, DESCRIPTION_INVALID, DESCRIPTION_MISMATCH):
+            raise ValueError(f"not a description verdict code: {self.code!r}")
+
+
+def description_refusal(verdicts: Sequence[DescriptionVerdict]) -> Refusal | None:
+    """Checks 17 and 18 (spec §4.3) over the verdicts of the wagons being bound.
+
+    ``description-invalid`` first, then ``description-mismatch``; each names
+    every interface that fails it, sorted and without repeats. ``None`` when
+    every verdict agrees.
+    """
+    for code in (DESCRIPTION_INVALID, DESCRIPTION_MISMATCH):
+        names = sorted({v.interface for v in verdicts if v.code == code})
+        if names:
+            return Refusal(code, tuple(names))
+    return None
 
 
 @dataclass(frozen=True)

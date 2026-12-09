@@ -267,3 +267,100 @@ func TestNumberSpelling(t *testing.T) {
 		t.Errorf("1e400: %v, want json-syntax", err)
 	}
 }
+
+// TestStructureRules covers structure faults whose rule is easy to confuse
+// with a neighbor's: each mutation gives the minimal description a method
+// result, and is refused with its rule at the first byte of the offending
+// value.
+func TestStructureRules(t *testing.T) {
+	base := string(mustRead(t, canonicalDir+"/accept/minimal.interface.json"))
+	const params = `"params": []`
+	if !strings.Contains(base, params) {
+		t.Fatalf("the minimal description does not contain %q", params)
+	}
+	cases := []struct {
+		name, result string
+		rule         string
+		line, col    int
+	}{
+		// "$ref" is recognized by its key, so a number there is a value of
+		// the wrong JSON type, not a malformed type.
+		{"reference not a string", "{\n        \"$ref\": 5\n      }", description.RuleMemberType, 8, 17},
+		// A map's "additionalProperties" is a type; true is not one, and it
+		// does not make the map a struct.
+		{"map of true", "{\n        \"additionalProperties\": true,\n        \"type\": \"object\"\n      }", description.RuleTypeShape, 8, 33},
+		// "properties" still marks a struct written in place, whatever
+		// "additionalProperties" holds.
+		{"struct in place, additionalProperties true", "{\n        \"additionalProperties\": true,\n        \"properties\": {},\n        \"type\": \"object\"\n      }", description.RuleInlineNamed, 7, 17},
+		{"struct in place, additionalProperties false", "{\n        \"additionalProperties\": false,\n        \"properties\": {},\n        \"type\": \"object\"\n      }", description.RuleInlineNamed, 7, 17},
+		// Only a struct says "additionalProperties": false, so that marker is
+		// enough even when "type" is absent or is not "object".
+		{"closed marker, no type", "{\n        \"additionalProperties\": false\n      }", description.RuleInlineNamed, 7, 17},
+		{"closed marker, type string", "{\n        \"additionalProperties\": false,\n        \"type\": \"string\"\n      }", description.RuleInlineNamed, 7, 17},
+		{"closed marker, type nullable object", "{\n        \"additionalProperties\": false,\n        \"type\": [\n          \"object\",\n          \"null\"\n        ]\n      }", description.RuleInlineNamed, 7, 17},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			mutated := strings.Replace(base, params, "\"params\": [],\n      \"result\": "+c.result, 1)
+			_, err := description.Read([]byte(mutated))
+			if err == nil {
+				t.Fatalf("Read accepted the mutation")
+			}
+			d := diagOf(t, err)
+			if d.Rule != c.rule || d.Line != c.line || d.Column != c.col {
+				t.Fatalf("got %s %d:%d; want %s %d:%d (%v)", d.Rule, d.Line, d.Column, c.rule, c.line, c.col, err)
+			}
+		})
+	}
+}
+
+// TestEnumValuesNotAList: an enum's "enum" member is always a list, so a
+// string there is a value of the wrong JSON type, as "properties" that is
+// not an object is for a struct.
+func TestEnumValuesNotAList(t *testing.T) {
+	base := string(mustRead(t, canonicalDir+"/accept/minimal.interface.json"))
+	const top = "{\n  \"format\""
+	if !strings.HasPrefix(base, top) {
+		t.Fatalf("the minimal description does not start with %q", top)
+	}
+	defs := "{\n  \"$defs\": {\n    \"Genre\": {\n      \"enum\": \"fiction\",\n      \"type\": \"string\"\n    }\n  },\n  \"format\""
+	_, err := description.Read([]byte(strings.Replace(base, top, defs, 1)))
+	if err == nil {
+		t.Fatalf("Read accepted the mutation")
+	}
+	if d := diagOf(t, err); d.Rule != description.RuleMemberType || d.Line != 4 || d.Column != 15 {
+		t.Fatalf("got %s %d:%d; want %s 4:15 (%v)", d.Rule, d.Line, d.Column, description.RuleMemberType, err)
+	}
+}
+
+// TestNamedTypeIdentified: a "$defs" entry that identifies neither a struct
+// nor an enum is named-type-shape; once it identifies one, an absent member
+// is missing-member. Each mutation gives the minimal description one entry,
+// and the fault is reported at the entry's opening brace.
+func TestNamedTypeIdentified(t *testing.T) {
+	base := string(mustRead(t, canonicalDir+"/accept/minimal.interface.json"))
+	const top = "{\n  \"format\""
+	if !strings.HasPrefix(base, top) {
+		t.Fatalf("the minimal description does not start with %q", top)
+	}
+	cases := []struct {
+		name, entry, rule string
+	}{
+		{"empty object", "{}", description.RuleNamedTypeShape},
+		{"reference only", "{\n      \"$ref\": \"#/$defs/Genre\"\n    }", description.RuleNamedTypeShape},
+		{"reference that is not a string", "{\n      \"$ref\": 5\n    }", description.RuleNamedTypeShape},
+		{"enum missing its values", "{\n      \"type\": \"string\"\n    }", description.RuleMissingMember},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			defs := "{\n  \"$defs\": {\n    \"Genre\": " + c.entry + "\n  },\n  \"format\""
+			_, err := description.Read([]byte(strings.Replace(base, top, defs, 1)))
+			if err == nil {
+				t.Fatalf("Read accepted the mutation")
+			}
+			if d := diagOf(t, err); d.Rule != c.rule || d.Line != 3 || d.Column != 14 {
+				t.Fatalf("got %s %d:%d; want %s 3:14 (%v)", d.Rule, d.Line, d.Column, c.rule, err)
+			}
+		})
+	}
+}

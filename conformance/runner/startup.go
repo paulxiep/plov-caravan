@@ -26,6 +26,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/paulxiep/caravan/conformance/wire/description"
 )
 
 const startupFormat = "build.caravanserai.rpc.startup-vectors"
@@ -34,7 +36,6 @@ var (
 	startupInterfaceRE = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
 	startupSuffixRE    = regexp.MustCompile(`^[A-Z0-9_]+$`)
 	startupSettingRE   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	startupSemverRE    = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 	startupPortRE      = regexp.MustCompile(`^[1-9][0-9]{0,4}$`)
 	startupPlaceholder = regexp.MustCompile(`\{[a-z0-9]*\}`)
 )
@@ -45,6 +46,7 @@ var startupRefusalCodes = map[string]bool{
 	"no-provider": true, "local-only": true, "token-missing": true, "token-invalid": true, "auth-invalid": true,
 	"auth-provider-on-http": true, "peers-invalid": true, "indirection-unset": true,
 	"setting-collision": true, "body-limit-invalid": true, "type-unsupported": true,
+	"description-invalid": true, "description-mismatch": true,
 }
 
 var startupSnapshotKeys = map[string]bool{
@@ -516,8 +518,12 @@ func validateRegistrations(regs []Registration, known map[string]bool) error {
 		}
 		if !isNull(reg.Version) {
 			var v string
-			if err := json.Unmarshal(reg.Version, &v); err != nil || !startupSemverRE.MatchString(v) {
+			if err := json.Unmarshal(reg.Version, &v); err != nil {
 				return fmt.Errorf("registration %q: version must be null or M.n.p", reg.Interface)
+			}
+			// The interface version grammar and bound of the wire (interface.md §8).
+			if _, err := description.ParseVersion(v); err != nil {
+				return fmt.Errorf("registration %q: version must be null or M.n.p: %v", reg.Interface, err)
 			}
 		}
 	}

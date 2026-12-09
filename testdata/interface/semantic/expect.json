@@ -50,6 +50,11 @@
     "schema": "accept",
     "verdict": "reject"
   },
+  "default-bytes-nonzero-pad-bits.json": {
+    "rule": "default-invalid",
+    "schema": "accept",
+    "verdict": "reject"
+  },
   "default-bytes-not-base64.json": {
     "rule": "default-invalid",
     "schema": "accept",

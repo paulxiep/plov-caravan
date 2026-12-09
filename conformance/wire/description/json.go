@@ -69,11 +69,29 @@ func (n *node) getMember(key string) *member {
 	return nil
 }
 
+// maxDepth is how deep arrays and objects nest, the top-level object being
+// depth 1. A container that would open at depth maxDepth+1 is refused.
+const maxDepth = 256
+
 type parser struct {
-	data []byte
-	pos  int
-	toks []token
-	err  *Diagnostic
+	data  []byte
+	pos   int
+	toks  []token
+	err   *Diagnostic
+	depth int // arrays and objects open around p.pos
+}
+
+// open enters an array or object at p.pos, refusing one that would nest
+// deeper than maxDepth.
+func (p *parser) open(read func() *node) *node {
+	if p.depth == maxDepth {
+		p.fail(p.pos, "arrays and objects nested deeper than 256")
+		return nil
+	}
+	p.depth++
+	n := read()
+	p.depth--
+	return n
 }
 
 // parse reads one JSON value from data[start:] followed only by whitespace.
@@ -122,9 +140,9 @@ func (p *parser) value() *node {
 	}
 	switch c := p.data[p.pos]; {
 	case c == '{':
-		return p.object()
+		return p.open(p.object)
 	case c == '[':
-		return p.array()
+		return p.open(p.array)
 	case c == '"':
 		return p.string()
 	case c == '-' || (c >= '0' && c <= '9'):

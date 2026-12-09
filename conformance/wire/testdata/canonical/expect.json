@@ -1,4 +1,20 @@
 {
+  "after-final-brace-space.json": {
+    "column": 2,
+    "expected": "\n",
+    "formatted": "minimal.interface.json",
+    "line": 12,
+    "rule": "layout",
+    "verdict": "reject"
+  },
+  "after-final-newline-cr.json": {
+    "column": 1,
+    "expected": "\n",
+    "formatted": "minimal.interface.json",
+    "line": 13,
+    "rule": "line-ending",
+    "verdict": "reject"
+  },
   "bom.json": {
     "column": 1,
     "expected": "{",
@@ -199,6 +215,14 @@
     "rule": "json-syntax",
     "verdict": "reject"
   },
+  "json-syntax-raw-control-character.json": {
+    "column": 15,
+    "expected": "JSON",
+    "formatted": null,
+    "line": 9,
+    "rule": "json-syntax",
+    "verdict": "reject"
+  },
   "json-syntax-trailing-comma.json": {
     "column": 5,
     "expected": "JSON",
@@ -273,6 +297,22 @@
   },
   "minimal.interface.json": {
     "digest": "sha256:5e3d9db7912eaecd3ab152b407430aea24ee04bb44da49a94f0d34c9467ee0cc",
+    "verdict": "accept"
+  },
+  "nesting-256.interface.json": {
+    "digest": "sha256:a73d936e611b1f4a9dde8e7352bd624fe08990e90baacc96926d7841b2eb22de",
+    "verdict": "accept"
+  },
+  "nesting-257.json": {
+    "column": 521,
+    "expected": "JSON",
+    "formatted": null,
+    "line": 277,
+    "rule": "json-syntax",
+    "verdict": "reject"
+  },
+  "nesting-type-limit.interface.json": {
+    "digest": "sha256:04179a3013ce01ac8f00fec1abebc80141d5b76af829d77434ebc7d8e5608176",
     "verdict": "accept"
   },
   "non-ascii-escaped.json": {
@@ -398,6 +438,26 @@
   "params-declared-order.interface.json": {
     "digest": "sha256:4e12bf48972a732398c9d151c3fa891e85860abb0c226e6446960e4b4f91a87b",
     "verdict": "accept"
+  },
+  "reserved-names.interface.json": {
+    "digest": "sha256:9c537587a1533fbfdf0747d2293581b562e9f3b3aedfe5c058d9b9cd74f2eb61",
+    "verdict": "accept"
+  },
+  "step1-lone-surrogate-before-duplicate-key.json": {
+    "column": 15,
+    "expected": "no lone surrogate",
+    "formatted": null,
+    "line": 5,
+    "rule": "lone-surrogate",
+    "verdict": "reject"
+  },
+  "step1-syntax-before-duplicate-key.json": {
+    "column": 1,
+    "expected": "JSON",
+    "formatted": null,
+    "line": 13,
+    "rule": "json-syntax",
+    "verdict": "reject"
   },
   "unsorted-enum.json": {
     "column": 9,

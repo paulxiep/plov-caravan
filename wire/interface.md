@@ -258,7 +258,7 @@ A description states what the wire carries (`wire-v2.md` §3), no more. A **type
 
 A field has no other default. A field left out of `required` whose type is not nullable is invalid.
 
-**Optional and nullable parameters** are separate facts, as in `wire-v2.md` §3. A parameter with a `default` is optional: a caller may leave it out of `args`, and the provider applies the default; a caller generated from a description never needs the default's value. A parameter whose type is nullable may carry `null`; without a `default` it must be present. A parameter may be both (`"default": null` with a nullable type). A `default` is any JSON value valid for the parameter's type, a non-empty list or a map included; an integer default lies within ±(2^53−1).
+**Optional and nullable parameters** are separate facts, as in `wire-v2.md` §3. A parameter with a `default` is optional: a caller may leave it out of `args`, and the provider applies the default; a caller generated from a description never needs the default's value. A parameter whose type is nullable may carry `null`; without a `default` it must be present. A parameter may be both (`"default": null` with a nullable type). A `default` is any JSON value valid for the parameter's type, a non-empty list or a map included; an integer default lies within ±(2^53−1); a bytes default is padded standard base64 as on the wire, its unused trailing bits zero (`QQ==` is valid, `QR==` is `default-invalid`).
 
 **References** are resolved by name and never expanded: a reader checks that `#/$defs/<Name>` names an entry and visits each named type once. A named type may refer to itself, directly or through other named types, but every such cycle must pass through a list, a map or a nullable reference. A struct with a required, non-null field of its own type (directly, or through other required, non-null struct fields) has no finite value and is invalid. `Comment.replies` in §2 is the allowed case.
 
@@ -348,7 +348,7 @@ A description has one byte form. A file that is otherwise valid but not in that 
 |---|---|
 | Encoding | UTF-8, with no byte-order mark |
 | Layout | Two-space indentation per level; one member or element per line; a member is written `"key": value` with one space after the colon; an empty object is `{}` and an empty list `[]`, each on one line; no other whitespace |
-| Line endings | LF only, and exactly one LF after the final `}` |
+| Line endings | LF only, and exactly one LF after the final `}`. After the final `}`, the first byte that departs decides: a CR, before or after the final LF, is a `line-ending` fault at the CR; other whitespace before the final LF is a `layout` fault, with expected text an LF; other whitespace after the final LF is a `final-newline` fault; a byte that is not whitespace, anywhere after the `}`, is content after the value, a `json-syntax` fault of step 1, which comes first |
 | Keys | Every object's keys sorted by UTF-16 code units (RFC 8785 §3.2.3); no duplicate keys |
 | Strings | Escaped as RFC 8785 §3.2.2.2 escapes them, which is ECMAScript's `JSON.stringify`: `"` as `\"`, `\` as `\\`; U+0008, U+0009, U+000A, U+000C and U+000D as `\b`, `\t`, `\n`, `\f`, `\r`; every other character below U+0020 as `\u00` and two lowercase hexadecimal digits; every other character, non-ASCII included, written as itself. A string containing half of a surrogate pair is invalid |
 | Numbers | Spelled as RFC 8785 §3.2.2.3 spells them, which is ECMAScript's Number-to-String applied to the IEEE-754 double the token denotes: `1` (not `1.0` or `1e0`), `0` (not `-0`), `0.1` (not `1e-1`), `9007199254740991` (not `9.007199254740991e+15`), `1e+21` (not `1e21` or `1000000000000000000000`) |
@@ -377,7 +377,7 @@ A description file's name ends in `.interface.json`. The rest of the name is fre
 
 A reader checks, in this order, and reports the first fault it finds as one diagnostic (§13):
 
-1. **The bytes as a JSON text**, before any parse that could erase a difference: the file is UTF-8 (`utf8`); it has no byte-order mark (`bom`); it is one JSON value (`json-syntax`) with no duplicate key in any object (`duplicate-key`) and no lone surrogate in any string (`lone-surrogate`); no sorted list holds two equal entries (`duplicate-entry`).
+1. **The bytes as a JSON text**, before any parse that could erase a difference: the file is UTF-8 (`utf8`); it has no byte-order mark (`bom`); it is one JSON value (`json-syntax`) with no duplicate key in any object (`duplicate-key`) and no lone surrogate in any string (`lone-surrogate`); no sorted list holds two equal entries (`duplicate-entry`). Arrays and objects nest at most 256 deep, the top-level object being depth 1: an array or object that would open at depth 257 is a `json-syntax` fault at its opening `[` or `{`. Within this step, `utf8` is checked over the whole file first, then `bom`, then the whole file is parsed (`json-syntax`), so a syntax fault anywhere comes before a duplicate key earlier in the file. `duplicate-key`, `lone-surrogate` and `duplicate-entry` are then reported in file order: the one whose position comes first wins, and a lone surrogate in a key comes before that key's duplicate.
 2. **The byte form** (§10): the file is compared with the accepted bytes of the same JSON value; the first departure, in file order, is reported.
 3. **The structure**: what `schema/interface.json` states, with the version grammar in full (§8).
 4. **The meaning**: references, cycles, unused entries, names and defaults.
@@ -421,7 +421,7 @@ Every way a file can be refused has one rule name. A diagnostic carries the rule
 |---|---|---|---|---|
 | `utf8` | The file is not valid UTF-8 | The first byte that is not | `UTF-8` | No |
 | `bom` | The file starts with a byte-order mark | Line 1, column 1 | `{` | Removes it |
-| `json-syntax` | The file is not exactly one JSON value (a trailing comma, a comment, a raw control character in a string, content after the value, a number outside the range of an IEEE-754 double such as `1e400`) | The first byte of the token where parsing fails (for a trailing comma, the `}` or `]` after it; for a number out of range, the number) | `JSON` | No |
+| `json-syntax` | The file is not exactly one JSON value (a trailing comma, a comment, a raw control character in a string, content after the value, a number outside the range of an IEEE-754 double such as `1e400`, an array or object nested deeper than 256, the top-level object being depth 1) | The first byte of the token where parsing fails (for a trailing comma, the `}` or `]` after it; for a number out of range, the number; for a raw control character in a string, that character, not the string's opening quote; for nesting too deep, the opening `[` or `{` of the array or object at depth 257) | `JSON` | No |
 | `duplicate-key` | An object has two members with one key | The second key's opening quote | `no second "<key>"` | No |
 | `lone-surrogate` | A string holds half of a surrogate pair | The string's opening quote | `no lone surrogate` | No |
 | `duplicate-entry` | A sorted list (`methods` excepted: see `duplicate-name`) holds two equal entries | The second entry's opening quote | `no second "<entry>"` | No |
@@ -446,15 +446,15 @@ Every way a file can be refused has one rule name. A diagnostic carries the rule
 
 | Rule | Meaning |
 |---|---|
-| `member-type` | A value has the wrong JSON type (the file is not an object, `methods` is not a list, a name is not a string) |
-| `missing-member` | A required member is absent (`format`, `schemaVersion`, `name`, `version`, `methods`; a method's `name` or `params`; a parameter's `name` or `schema`; a struct's `additionalProperties`, `properties` or `type`; an enum's `enum` or `type`) |
+| `member-type` | A value has the wrong JSON type (the file is not an object, `methods` is not a list, a name is not a string, a `$ref` is not a string, an enum's `enum` is not a list) |
+| `missing-member` | A required member is absent (`format`, `schemaVersion`, `name`, `version`, `methods`; a method's `name` or `params`; a parameter's `name` or `schema`; a struct's `additionalProperties`, `properties` or `type`; an enum's `enum` or `type`, once the entry identifies which it is: `{"type": "string"}` is an enum missing `enum`) |
 | `unknown-member` | An object holds a member this format does not define for it |
 | `format-value` | `format` is not `build.caravanserai.interface`, or `schemaVersion` is not `0.1.0` |
 | `name-pattern` | A name does not match its pattern (§7), or a `$ref` is not `#/$defs/<Name>` |
 | `version-grammar` | `version` is not `M.n.p` as §8 states, a component above 9007199254740991 included |
-| `type-shape` | A type is not one of the shapes of §4 (a keyword outside them, `{"type": "null"}` as a type, `anyOf` in another shape, an encoding other than `base64`, a list with no `items`) |
-| `inline-named-type` | A struct or an enum is written in place of a type instead of in `$defs` and referred to |
-| `named-type-shape` | A `$defs` entry is not a closed struct or a string enum (`additionalProperties` other than `false`, an enum with no values or with a value that is not a string) |
+| `type-shape` | A type is not one of the shapes of §4 (a value that is not an object where a type is expected, a keyword outside them, `{"type": "null"}` as a type, `anyOf` in another shape, an encoding other than `base64`, a list with no `items`, a map whose `additionalProperties` is `true`) |
+| `inline-named-type` | A struct or an enum is written in place of a type instead of in `$defs` and referred to (where a type is expected, an object with `properties`, with `enum`, or with `additionalProperties: false` is a struct or an enum written in place; the marker is sufficient even when `type` is absent or inconsistent) |
+| `named-type-shape` | A `$defs` entry is not a closed struct or a string enum (an entry that is not an object, an entry that identifies neither a struct nor an enum such as `{}` or one holding only a `$ref`, `additionalProperties` other than `false`, an enum with no values or with a value that is not a string) |
 | `nullable-details` | A declared error's `details` type is nullable (a `type` list holding `"null"`, or the nullable-reference shape). The schema expresses this rule. The position should be the opening `{` of the `details` value; a suggested expected text is `a details type that is not nullable` |
 
 ### Meaning (step 4)
@@ -474,4 +474,4 @@ Every way a file can be refused has one rule name. A diagnostic carries the rule
 
 ### Shared vectors
 
-`conformance/wire/testdata/canonical/` holds byte vectors for steps 1 and 2: `accept/` holds valid descriptions, `reject/` holds files each wrong in exactly one way, and `expect.json` states, for each file, the verdict, the digest of an accepted file (computed with `sha256sum`), and for a rejected file the rule, line, column, expected text and the accepted file the formatter must produce (`null` where the rule has no formatter). Every reader and writer is tested against them.
+`conformance/wire/testdata/canonical/` holds byte vectors for steps 1 and 2: `accept/` holds valid descriptions, `reject/` holds files each wrong in exactly one way, and `expect.json` states, for each file, the verdict, the digest of an accepted file (computed with `sha256sum`), and for a rejected file the rule, line, column, expected text and the accepted file the formatter must produce (`null` where the rule has no formatter). Every reader and writer is tested against them. The fixtures for structure and meaning faults, where only the rule name is binding, state the rule each rejected file is refused with: `testdata/interface/schema/reject-rules.json` for the files in `testdata/interface/schema/reject/`, and `testdata/interface/semantic/expect.json` for `testdata/interface/semantic/`.

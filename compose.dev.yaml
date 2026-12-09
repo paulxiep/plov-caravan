@@ -103,6 +103,41 @@ services:
         /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json \
           --startup-cmd "/opt/venv/bin/python /workspace/conformance/drivers/python/startup_fixture.py"
 
+        # 5c. Described run with Python: the described provider at 1.2.0 passes the provider cases; each generated caller
+        #     (built from its own description, identity built in) calls the Go peer as a typed caller, which runs the
+        #     declared-error and result-decoding calls for the first time; each calls the Python provider as a pair.
+        DP=/workspace/conformance/drivers/python/described
+        PY=/opt/venv/bin/python
+        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json \
+          --server-cmd "$$PY $$DP/server.py"
+        for c in 1.2.0 1.1.0 1.3.0; do
+          /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --caller-description $$D/conformance-$$c.interface.json --typed-caller \
+            --client-cmd "$$PY $$DP/client_driver.py --caller-dir $$DP/callers/$$c"
+          /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --caller-description $$D/conformance-$$c.interface.json --typed-caller \
+            --pair "py:$$PY $$DP/client_driver.py --caller-dir $$DP/callers/$$c=py:$$PY $$DP/server.py"
+        done
+
+        # 5d. The generated callers: strict type check, and generating again from each description gives the committed bytes.
+        for c in 1.1.0 1.2.0 1.3.0; do
+          (cd $$DP/callers/$$c && mypy --strict conformance_caller.py)
+          rm -rf /tmp/regenerated-$$c && mkdir /tmp/regenerated-$$c
+          python -m caravan_rpc.describe generate $$D/conformance-$$c.interface.json --out /tmp/regenerated-$$c
+          cmp /tmp/regenerated-$$c/conformance_caller.py $$DP/callers/$$c/conformance_caller.py
+          cmp /tmp/regenerated-$$c/conformance-$$c.interface.json $$DP/callers/$$c/conformance-$$c.interface.json
+        done
+
+        # 5e. The wheel: the SDK and a described wagon installed from wheels into a fresh environment, run from another directory.
+        sh $$DP/wheel_test.sh /workspace $$D/conformance-1.2.0.interface.json
+
+        # 5f. The oldest Pydantic the SDK accepts: the SDK builds schemas for deeply nested types with parts of Pydantic
+        #     that are not public, so the depth tests also run against the minimum of the SDK's Pydantic range (read from
+        #     pyproject.toml), installed into a directory of its own put first on PYTHONPATH; the image's environment is
+        #     unchanged for later steps. The step first checks that this directory's Pydantic is the one imported.
+        PMIN=$$(sed -n 's/^ *"pydantic>=\([0-9.]*\),.*/\1/p' rpc/python/pyproject.toml)
+        pip install --quiet --target /tmp/pydantic-minimum "pydantic==$$PMIN"
+        PYTHONPATH=/tmp/pydantic-minimum python -c "import sys, pydantic; got = [int(p) for p in pydantic.VERSION.split('.')]; want = [int(p) for p in sys.argv[1].split('.')]; want += [0] * (len(got) - len(want)); print('pydantic', pydantic.VERSION, 'from', pydantic.__file__); sys.exit(0 if got == want else 'imported pydantic ' + pydantic.VERSION + ', not ' + sys.argv[1])" "$$PMIN"
+        PYTHONPATH=/tmp/pydantic-minimum pytest -q -p no:cacheprovider rpc/python/tests/test_interface_depth.py rpc/python/tests/test_interface_depth_parity.py
+
         # 6. Verify Rust SDK across feature combinations and run workspace tests (including trybuild).
         cargo check --manifest-path rpc/rust/Cargo.toml -p caravan-rpc --no-default-features
         cargo check --manifest-path rpc/rust/Cargo.toml -p caravan-rpc --no-default-features --features client

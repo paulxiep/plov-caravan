@@ -1,0 +1,113 @@
+"""Conformance client driver for a typed caller generated from a description.
+
+``--caller-dir`` names the directory holding one generated caller
+(``conformance_caller.py`` and the description beside it). The identity the
+driver sends is the one built into that module, so the driver takes no
+``--description``. A remote error line carries ``"declared"``: true when the
+caller received the declared error, false for the generic remote error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import inspect
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from caravan_rpc import (
+    RpcAuthError,
+    RpcContractError,
+    RpcDeclaredError,
+    RpcRemoteError,
+    RpcTransportError,
+    _codec,
+    trace_context,
+)
+
+
+def _error_line(vid: str, category: str, status: int, exc: Any) -> dict[str, Any]:
+    return {
+        "id": vid,
+        "outcome": "error",
+        "category": category,
+        "status": status,
+        "code": exc.code,
+        "message": exc.message,
+    }
+
+
+def _execute_vector(caller: Any, target_url: str, default_token: str, vector: dict[str, Any]) -> dict[str, Any]:
+    vid = vector["id"]
+    method_name = vector["method"]
+    token = vector["token"] if "token" in vector and vector["token"] is not None else default_token
+    timeout_ms = vector.get("timeout_ms") or 0
+    timeout_s = float(timeout_ms) / 1000.0 if timeout_ms > 0 else 30.0
+
+    omit = set(vector.get("omit_args") or [])
+    raw_args = {k: v for k, v in (vector.get("args") or {}).items() if k not in omit}
+    # The vector's JSON arguments become the typed values the generated
+    # interface declares (enum members, bytes), so the SDK encodes them as an
+    # author's call would. An argument left out stays out of the request.
+    typed_kwargs = _codec.decode_call(caller.Conformance, method_name, {"args": raw_args}, apply_defaults=False)
+
+    proxy = caller.connect(url=target_url, token=token, timeout=timeout_s)
+    fn = getattr(proxy, method_name)
+    assert not inspect.iscoroutinefunction(fn), "a generated caller's methods are synchronous"
+
+    trace = vector.get("trace") or {}
+    tp = trace.get("traceparent") or ""
+    ts = trace.get("tracestate") or ""
+
+    try:
+        with trace_context(tp, ts):
+            res = fn(**typed_kwargs)
+        return {"id": vid, "outcome": "ok", "result": _codec.to_wire_json(res, "result")}
+    except RpcRemoteError as exc:
+        out = _error_line(vid, "remote", 200, exc)
+        if exc.has_details:
+            out["details"] = _codec.to_wire_json(exc.details, "details")
+        out["declared"] = isinstance(exc, RpcDeclaredError)
+        return out
+    except RpcAuthError as exc:
+        return _error_line(vid, "auth", exc.status, exc)
+    except RpcContractError as exc:
+        return _error_line(vid, "contract", exc.status, exc)
+    except RpcTransportError as exc:
+        return _error_line(vid, "transport", exc.status, exc)
+    except Exception as exc:  # noqa: BLE001
+        return {"id": vid, "outcome": "error", "category": "transport", "status": 0, "code": "", "message": str(exc)}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Python Wire 2 conformance client driver for a generated caller.")
+    parser.add_argument("--caller-dir", required=True)
+    parser.add_argument("--target-url", required=True)
+    parser.add_argument("--vectors", required=True)
+    parser.add_argument("--skip-faults", action="store_true")
+    parser.add_argument("--skip-forward", action="store_true")
+    args = parser.parse_args(argv)
+
+    sys.path.insert(0, str(Path(args.caller_dir).resolve()))
+    caller = importlib.import_module("conformance_caller")
+
+    suite = json.loads(Path(args.vectors).read_text(encoding="utf-8"))
+    default_token = suite.get("sharedToken", "")
+
+    for vector in suite.get("vectors", []):
+        if vector.get("kind") != "call":
+            continue
+        if args.skip_faults and vector.get("peer_fault") is not None:
+            continue
+        if args.skip_forward and vector.get("requires_forward_peer"):
+            continue
+        outcome = _execute_vector(caller, args.target_url, default_token, vector)
+        sys.stdout.write(json.dumps(outcome, allow_nan=False) + "\n")
+        sys.stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

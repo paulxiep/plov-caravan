@@ -230,24 +230,66 @@ func TestSemanticFixtures(t *testing.T) {
 	t.Logf("semantic fixtures passed: %d/%d", passed, len(fixtures))
 }
 
+// structureRules is the file, beside the structural fixtures' accept/ and
+// reject/ folders, that names the rule each rejected fixture is refused
+// with. It is not called expect.json: the JSON Schema check reads a folder
+// holding an expect.json as a manifest instead of as accept/ and reject/.
+const structureRules = "reject-rules.json"
+
 // TestStructuralCorpus walks the structural fixtures that the JSON Schema
 // validator also checks: every accepted one is read, every rejected one is
-// refused. Absent or empty folders pass.
+// refused with the rule reject-rules.json names for it, and that file names
+// exactly the files of reject/.
 func TestStructuralCorpus(t *testing.T) {
-	n := 0
-	for _, name := range listFiles(t, filepath.Join(structureDir, "accept")) {
-		if _, err := description.Read(mustRead(t, filepath.Join(structureDir, "accept", name))); err != nil {
-			t.Errorf("accept/%s refused: %v", name, err)
-		}
-		n++
+	raw := mustRead(t, filepath.Join(structureDir, structureRules))
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	var rules map[string]string
+	if err := dec.Decode(&rules); err != nil {
+		t.Fatalf("decode %s: %v", structureRules, err)
 	}
-	for _, name := range listFiles(t, filepath.Join(structureDir, "reject")) {
-		if _, err := description.Read(mustRead(t, filepath.Join(structureDir, "reject", name))); err == nil {
-			t.Errorf("reject/%s accepted", name)
-		}
-		n++
+	accept := listFiles(t, filepath.Join(structureDir, "accept"))
+	reject := listFiles(t, filepath.Join(structureDir, "reject"))
+	if len(accept) == 0 || len(reject) == 0 {
+		t.Fatalf("structural fixtures missing: %d accepted, %d rejected", len(accept), len(reject))
 	}
-	t.Logf("structural fixtures checked: %d", n)
+	onDisk := map[string]bool{}
+	for _, name := range reject {
+		onDisk[name] = true
+		if _, ok := rules[name]; !ok {
+			t.Errorf("%s names no rule for reject/%s", structureRules, name)
+		}
+	}
+	for name := range rules {
+		if !onDisk[name] {
+			t.Errorf("%s names %s, which is not in reject/", structureRules, name)
+		}
+	}
+	passed := 0
+	for _, name := range accept {
+		t.Run("accept/"+name, func(t *testing.T) {
+			if _, err := description.Read(mustRead(t, filepath.Join(structureDir, "accept", name))); err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+			passed++
+		})
+	}
+	for _, name := range reject {
+		t.Run("reject/"+name, func(t *testing.T) {
+			want, ok := rules[name]
+			if !ok {
+				t.Skipf("no rule named for it")
+			}
+			_, err := description.Read(mustRead(t, filepath.Join(structureDir, "reject", name)))
+			if err == nil {
+				t.Fatalf("Read accepted a fixture expected to fail with %s", want)
+			}
+			if d := diagOf(t, err); d.Rule != want {
+				t.Fatalf("rule %s, want %s (%v)", d.Rule, want, err)
+			}
+			passed++
+		})
+	}
+	t.Logf("structural fixtures passed: %d/%d", passed, len(accept)+len(reject))
 }
 
 // TestWorkedDescriptionInDocument checks that the worked description in

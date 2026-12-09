@@ -34,12 +34,11 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlparse
 
-from . import _codec, _registry, _startup
+from . import _codec, _interface, _pinned, _registry, _startup
 from ._errors import (
     BadArgumentError,
     RpcAuthError,
     RpcContractError,
-    RpcRemoteError,
     RpcTransportError,
 )
 from ._trace import current_trace_context
@@ -644,11 +643,15 @@ def _parse_ok_response(
 
     has_details = "details" in err
     details = err["details"] if has_details else None
-    raise RpcRemoteError(
+    # The typed error when the method declares this code and the details
+    # agree with its declaration; otherwise the generic remote error.
+    raise _interface.remote_error(
+        interface_cls,
+        method_name,
         err["code"],
         err["message"],
-        details=details,
-        has_details=has_details,
+        details,
+        has_details,
     )
 
 
@@ -759,10 +762,17 @@ def _execute_request(
 
 
 def _build_base_headers(interface_cls: type) -> dict[str, str]:
+    """The Wire 2 headers of a request to ``interface_cls``.
+
+    ``X-Caravan-Rpc-Interface`` is the identity of the interface being called,
+    from that interface's own registration: ``<name>@<version>`` when it has a
+    description, the bare name when it has none. A provider's onward call
+    therefore carries its callee's identity, not its own interface's.
+    """
     headers: dict[str, str] = {
         "Content-Type": "application/json",
         HEADER_WIRE_VERSION: WIRE_VERSION,
-        HEADER_INTERFACE: interface_cls.__name__,
+        HEADER_INTERFACE: _registry.identity_of(interface_cls),
     }
     tc = current_trace_context()
     if tc.traceparent:
@@ -832,7 +842,7 @@ def _make_http_dispatcher(
     timeout: float = _DEFAULT_TIMEOUT_SECONDS,
 ) -> Callable[..., Any]:
     """Build the per-call HTTP Wire 2 dispatch closure for ``(interface, method)``."""
-    full_url = f"{base_url.rstrip('/')}{PATH_PREFIX}{interface_cls.__name__}/{method_name}"
+    full_url = f"{base_url.rstrip('/')}{PATH_PREFIX}{interface_cls.__name__}/{_pinned.wire_name(interface_cls, method_name)}"
 
     def dispatch_with_deadline(
         deadline: float | None,
@@ -906,7 +916,7 @@ def _make_lambda_dispatcher(
             "lambda dispatch requires the [lambda] extra: pip install caravan-rpc[lambda]"
         ) from exc
 
-    full_url = f"{function_url.rstrip('/')}{PATH_PREFIX}{interface_cls.__name__}/{method_name}"
+    full_url = f"{function_url.rstrip('/')}{PATH_PREFIX}{interface_cls.__name__}/{_pinned.wire_name(interface_cls, method_name)}"
     region = _region_from_function_url(function_url)
     session = Session()
 
@@ -1049,6 +1059,8 @@ class _ClientProxy:
         callee, _ = self._route()
         if callee.remote:
             _codec.bind_interface(interface_cls)
+            # A remote callee's description: a contract error, never a refusal.
+            _startup.check_caller_description(interface_cls)
 
     def _decide(self) -> tuple[Any, ...]:
         """The current decision ``(key, callee, token, targets)``, made again when
@@ -1084,6 +1096,8 @@ class _ClientProxy:
         if not callee.remote:
             target = getattr(_registry.lookup(self._interface), method_name)
         else:
+            # The callee may have become remote after the client was built.
+            _startup.check_caller_description(self._interface)
             timeout = float(callee.timeout_ms) / 1000.0
             if callee.mode == "http":
                 target = _make_http_dispatcher(

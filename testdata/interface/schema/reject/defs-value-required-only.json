@@ -1,0 +1,212 @@
+{
+  "$defs": {
+    "Book": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "genre": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Genre"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "isbn": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "isbn",
+        "tags",
+        "title"
+      ],
+      "type": "object"
+    },
+    "Genre": {
+      "required": [
+        "a"
+      ]
+    },
+    "Node": {
+      "additionalProperties": false,
+      "properties": {
+        "children": {
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "type": "array"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "children",
+        "label"
+      ],
+      "type": "object"
+    },
+    "Shelf": {
+      "additionalProperties": false,
+      "properties": {
+        "books": {
+          "items": {
+            "$ref": "#/$defs/Book"
+          },
+          "type": "array"
+        },
+        "index": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Book"
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Shelf"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "books"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "by_name",
+      "params": [
+        {
+          "name": "books",
+          "schema": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Book"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "genres",
+          "schema": {
+            "additionalProperties": {
+              "$ref": "#/$defs/Genre"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Genre"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": "object"
+      }
+    },
+    {
+      "name": "find_book",
+      "params": [
+        {
+          "name": "genre",
+          "schema": {
+            "$ref": "#/$defs/Genre"
+          }
+        },
+        {
+          "default": null,
+          "name": "shelf",
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Shelf"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ],
+      "result": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Book"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_books",
+      "params": [
+        {
+          "name": "shelf",
+          "schema": {
+            "$ref": "#/$defs/Shelf"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "$ref": "#/$defs/Book"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "tree",
+      "params": [],
+      "result": {
+        "$ref": "#/$defs/Node"
+      }
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}
