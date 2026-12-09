@@ -1,0 +1,25 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "lookup",
+      "params": [
+        {
+          "name": "user_id",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "userid",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

@@ -1,0 +1,311 @@
+{
+  "camel-collision-fields.json": {
+    "rule": "camel-collision",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "camel-collision-methods.json": {
+    "rule": "camel-collision",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "camel-collision-parameters.json": {
+    "rule": "camel-collision",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "camel-forms-distinct.interface.json": {
+    "verdict": "accept"
+  },
+  "cycle-direct.json": {
+    "rule": "required-cycle",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "cycle-through-two-types.json": {
+    "rule": "required-cycle",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "dangling-error-reference.json": {
+    "rule": "dangling-error",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "dangling-type-reference-in-field.json": {
+    "rule": "dangling-reference",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "dangling-type-reference.json": {
+    "rule": "dangling-reference",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "default-before-required.interface.json": {
+    "verdict": "accept"
+  },
+  "default-boolean-given-number.json": {
+    "rule": "default-invalid",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "default-bytes-not-base64.json": {
+    "rule": "default-invalid",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "default-bytes.interface.json": {
+    "verdict": "accept"
+  },
+  "default-enum-value-unknown.json": {
+    "rule": "default-invalid",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "default-integer-above-bound.json": {
+    "rule": "default-invalid",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "default-integer-below-bound.json": {
+    "rule": "default-invalid",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "default-integer-given-fraction.json": {
+    "rule": "default-invalid",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "default-integer-given-string.json": {
+    "rule": "default-invalid",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "default-list-wrong-element.json": {
+    "rule": "default-invalid",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "default-list.interface.json": {
+    "verdict": "accept"
+  },
+  "default-map-wrong-value.json": {
+    "rule": "default-invalid",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "default-map.interface.json": {
+    "verdict": "accept"
+  },
+  "default-null-not-nullable.json": {
+    "rule": "default-invalid",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "default-number-given-string.json": {
+    "rule": "default-invalid",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "default-string-given-number.json": {
+    "rule": "default-invalid",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "default-struct-missing-required.json": {
+    "rule": "default-invalid",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "default-struct-unknown-field.json": {
+    "rule": "default-invalid",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "default-struct.interface.json": {
+    "verdict": "accept"
+  },
+  "duplicate-error-and-type-name.json": {
+    "rule": "duplicate-name",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "duplicate-key-default.json": {
+    "rule": "duplicate-key",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "duplicate-key-defs-entry.json": {
+    "rule": "duplicate-key",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "duplicate-key-method.json": {
+    "rule": "duplicate-key",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "duplicate-key-top-level.json": {
+    "rule": "duplicate-key",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "duplicate-key-type.json": {
+    "rule": "duplicate-key",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "duplicate-method.json": {
+    "rule": "duplicate-name",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "duplicate-parameter.json": {
+    "rule": "duplicate-name",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "empty-methods.interface.json": {
+    "verdict": "accept"
+  },
+  "inline-enum.json": {
+    "rule": "inline-named-type",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "inline-struct.json": {
+    "rule": "inline-named-type",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "mutual-recursion-through-nullable-reference.interface.json": {
+    "verdict": "accept"
+  },
+  "node-recursion-through-list.interface.json": {
+    "verdict": "accept"
+  },
+  "nullable-details-reference.json": {
+    "rule": "nullable-details",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "nullable-details.json": {
+    "rule": "nullable-details",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "omittable-not-nullable.json": {
+    "rule": "omittable-not-nullable",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "omittable-reference-not-nullable.json": {
+    "rule": "omittable-not-nullable",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "optional-and-nullable.interface.json": {
+    "verdict": "accept"
+  },
+  "recursion-through-map.interface.json": {
+    "verdict": "accept"
+  },
+  "recursion-through-omittable-field.interface.json": {
+    "verdict": "accept"
+  },
+  "unknown-required.json": {
+    "rule": "unknown-required",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "unused-error.json": {
+    "rule": "unused-error",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "unused-type-reached-only-from-unused.json": {
+    "rule": "unused-type",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "unused-type.json": {
+    "rule": "unused-type",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "version-build-metadata.json": {
+    "rule": "version-grammar",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "version-components-at-bound.interface.json": {
+    "verdict": "accept"
+  },
+  "version-empty-component.json": {
+    "rule": "version-grammar",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "version-empty.json": {
+    "rule": "version-grammar",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "version-four-components.json": {
+    "rule": "version-grammar",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "version-leading-zero.json": {
+    "rule": "version-grammar",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "version-minus-sign.json": {
+    "rule": "version-grammar",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "version-non-ascii-digit.json": {
+    "rule": "version-grammar",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "version-patch-above-bound.json": {
+    "rule": "version-grammar",
+    "schema": "accept",
+    "verdict": "reject"
+  },
+  "version-plus-sign.json": {
+    "rule": "version-grammar",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "version-prerelease.json": {
+    "rule": "version-grammar",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "version-trailing-space.json": {
+    "rule": "version-grammar",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "version-two-components.json": {
+    "rule": "version-grammar",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "version-underscore.json": {
+    "rule": "version-grammar",
+    "schema": "reject",
+    "verdict": "reject"
+  },
+  "void-result.json": {
+    "rule": "void-result",
+    "schema": "reject",
+    "verdict": "reject"
+  }
+}

@@ -5,3 +5,23 @@
 *.spec.json   text eol=lf
 *.golden.yaml text eol=lf
 *.sh          text eol=lf
+
+# Interface descriptions are compared byte for byte (their digest is the digest
+# of the file), so a checkout must not change a line ending. These files are
+# valid or deliberately wrong in exactly one way, and the way is never a line
+# ending the working tree adds.
+*.interface.json text eol=lf
+expect.json      text eol=lf
+coverage.txt     text eol=lf
+conformance/wire/testdata/canonical/accept/** text eol=lf
+testdata/interface/** text eol=lf
+
+# The format document shows a worked description that a test compares byte for
+# byte with its file, so the document itself must keep LF on every checkout.
+wire/interface.md text eol=lf
+
+# The rejected vectors include files whose only fault is a CR LF, a byte-order
+# mark or a missing final newline: Git must never normalize, convert or merge
+# their bytes. Placed after the general rules above so it wins, including over
+# the `*.interface.json` rule.
+conformance/wire/testdata/canonical/reject/** binary

@@ -1,0 +1,450 @@
+{
+  "bom.json": {
+    "column": 1,
+    "expected": "{",
+    "formatted": "comments.interface.json",
+    "line": 1,
+    "rule": "bom",
+    "verdict": "reject"
+  },
+  "comments.interface.json": {
+    "digest": "sha256:55a4d3069cb7e06ce7ffed829d381e24424c040b3a1c80e86ba607c6b9385440",
+    "verdict": "accept"
+  },
+  "crlf.json": {
+    "column": 2,
+    "expected": "\n",
+    "formatted": "comments.interface.json",
+    "line": 1,
+    "rule": "line-ending",
+    "verdict": "reject"
+  },
+  "duplicate-key.json": {
+    "column": 3,
+    "expected": "no second \"name\"",
+    "formatted": null,
+    "line": 151,
+    "rule": "duplicate-key",
+    "verdict": "reject"
+  },
+  "empty-defs.json": {
+    "column": 3,
+    "expected": "no \"$defs\"",
+    "formatted": "minimal.interface.json",
+    "line": 2,
+    "rule": "empty-member",
+    "verdict": "reject"
+  },
+  "empty-errors.json": {
+    "column": 3,
+    "expected": "no \"errors\"",
+    "formatted": "minimal.interface.json",
+    "line": 2,
+    "rule": "empty-member",
+    "verdict": "reject"
+  },
+  "empty-method-errors.json": {
+    "column": 7,
+    "expected": "no \"errors\"",
+    "formatted": "minimal.interface.json",
+    "line": 5,
+    "rule": "empty-member",
+    "verdict": "reject"
+  },
+  "empty-required.json": {
+    "column": 7,
+    "expected": "no \"required\"",
+    "formatted": "optional-fields.interface.json",
+    "line": 13,
+    "rule": "empty-member",
+    "verdict": "reject"
+  },
+  "enum-code-point-order.json": {
+    "column": 9,
+    "expected": "\"𐀀\"",
+    "formatted": "enum-utf16-order.interface.json",
+    "line": 5,
+    "rule": "list-order",
+    "verdict": "reject"
+  },
+  "enum-composed-decomposed.interface.json": {
+    "digest": "sha256:dde5a1fa69157e3d7cf8fb01c15a3a7268c28b3223fff6999bc6d6e25580391c",
+    "verdict": "accept"
+  },
+  "enum-duplicate-entry.json": {
+    "column": 9,
+    "expected": "no second \"hidden\"",
+    "formatted": null,
+    "line": 58,
+    "rule": "duplicate-entry",
+    "verdict": "reject"
+  },
+  "enum-utf16-order.interface.json": {
+    "digest": "sha256:ce71e56ee6f5e9da786a890cc7131229b9bb88dd70650e40d80a13544246804f",
+    "verdict": "accept"
+  },
+  "escape-backslash-long.json": {
+    "column": 22,
+    "expected": "\"a\\\\b\"",
+    "formatted": "escape-backslash.interface.json",
+    "line": 8,
+    "rule": "string-escape",
+    "verdict": "reject"
+  },
+  "escape-backslash.interface.json": {
+    "digest": "sha256:1b588d5fdd0c66ad4223c8c44b00f1e480a18259b58f6c83705ebbfca59e5ff7",
+    "verdict": "accept"
+  },
+  "escape-control-long.json": {
+    "column": 22,
+    "expected": "\"a\\nb\"",
+    "formatted": "escape-control.interface.json",
+    "line": 8,
+    "rule": "string-escape",
+    "verdict": "reject"
+  },
+  "escape-control.interface.json": {
+    "digest": "sha256:30ef0d061933eb1a2afaa63ce591f2ab46cad976395d451d7ff1a73bc98933cd",
+    "verdict": "accept"
+  },
+  "escape-quote-long.json": {
+    "column": 22,
+    "expected": "\"a\\\"b\"",
+    "formatted": "escape-quote.interface.json",
+    "line": 8,
+    "rule": "string-escape",
+    "verdict": "reject"
+  },
+  "escape-quote.interface.json": {
+    "digest": "sha256:2ec560867eca0bda46545b675ecb230ca4d09a7f278fc397dd26d28c2f62a6d8",
+    "verdict": "accept"
+  },
+  "final-newline-doubled.json": {
+    "column": 1,
+    "expected": "",
+    "formatted": "comments.interface.json",
+    "line": 154,
+    "rule": "final-newline",
+    "verdict": "reject"
+  },
+  "final-newline-missing.json": {
+    "column": 2,
+    "expected": "\n",
+    "formatted": "comments.interface.json",
+    "line": 153,
+    "rule": "final-newline",
+    "verdict": "reject"
+  },
+  "indent-four-spaces.json": {
+    "column": 1,
+    "expected": "  ",
+    "formatted": "comments.interface.json",
+    "line": 2,
+    "rule": "indentation",
+    "verdict": "reject"
+  },
+  "indent-tabs.json": {
+    "column": 1,
+    "expected": "  ",
+    "formatted": "comments.interface.json",
+    "line": 2,
+    "rule": "indentation",
+    "verdict": "reject"
+  },
+  "integer-max-spelled-9007199254740991_0.json": {
+    "column": 22,
+    "expected": "9007199254740991",
+    "formatted": "integer-max.interface.json",
+    "line": 8,
+    "rule": "number-spelling",
+    "verdict": "reject"
+  },
+  "integer-max-spelled-9_007199254740991eplus15.json": {
+    "column": 22,
+    "expected": "9007199254740991",
+    "formatted": "integer-max.interface.json",
+    "line": 8,
+    "rule": "number-spelling",
+    "verdict": "reject"
+  },
+  "integer-max.interface.json": {
+    "digest": "sha256:b862b56d6d688827378ef07f3ae6978aade32f826fe4f831439cd58f6822fe49",
+    "verdict": "accept"
+  },
+  "integer-min-spelled-minus9007199254740991_0.json": {
+    "column": 22,
+    "expected": "-9007199254740991",
+    "formatted": "integer-min.interface.json",
+    "line": 8,
+    "rule": "number-spelling",
+    "verdict": "reject"
+  },
+  "integer-min-spelled-minus9_007199254740991eplus15.json": {
+    "column": 22,
+    "expected": "-9007199254740991",
+    "formatted": "integer-min.interface.json",
+    "line": 8,
+    "rule": "number-spelling",
+    "verdict": "reject"
+  },
+  "integer-min.interface.json": {
+    "digest": "sha256:b6843777754ad41630ca3e28ef02ee581255ae56f94413428a4dfb1725ba0973",
+    "verdict": "accept"
+  },
+  "json-syntax-number-out-of-range.json": {
+    "column": 22,
+    "expected": "JSON",
+    "formatted": null,
+    "line": 8,
+    "rule": "json-syntax",
+    "verdict": "reject"
+  },
+  "json-syntax-trailing-comma.json": {
+    "column": 5,
+    "expected": "JSON",
+    "formatted": null,
+    "line": 7,
+    "rule": "json-syntax",
+    "verdict": "reject"
+  },
+  "layout-space-before-colon.json": {
+    "column": 9,
+    "expected": ":",
+    "formatted": "minimal.interface.json",
+    "line": 9,
+    "rule": "layout",
+    "verdict": "reject"
+  },
+  "layout-two-members-on-one-line.json": {
+    "column": 20,
+    "expected": "\n  \"schemaVersion\"",
+    "formatted": "minimal.interface.json",
+    "line": 9,
+    "rule": "layout",
+    "verdict": "reject"
+  },
+  "leading-blank-line-and-no-space-after-colon.json": {
+    "column": 1,
+    "expected": "{",
+    "formatted": "minimal.interface.json",
+    "line": 1,
+    "rule": "layout",
+    "verdict": "reject"
+  },
+  "leading-blank-line.json": {
+    "column": 1,
+    "expected": "{",
+    "formatted": "minimal.interface.json",
+    "line": 1,
+    "rule": "layout",
+    "verdict": "reject"
+  },
+  "lone-surrogate.json": {
+    "column": 9,
+    "expected": "no lone surrogate",
+    "formatted": null,
+    "line": 59,
+    "rule": "lone-surrogate",
+    "verdict": "reject"
+  },
+  "map-keys-code-point-order.json": {
+    "column": 13,
+    "expected": "\"𐀀\"",
+    "formatted": "map-keys-utf16-order.interface.json",
+    "line": 9,
+    "rule": "key-order",
+    "verdict": "reject"
+  },
+  "map-keys-integer-like.interface.json": {
+    "digest": "sha256:04e019be773bca0322b646d0d2ae42c6f58d83145c5620ec11f529fc68e8634a",
+    "verdict": "accept"
+  },
+  "map-keys-numeric-order.json": {
+    "column": 13,
+    "expected": "\"10\"",
+    "formatted": "map-keys-integer-like.interface.json",
+    "line": 9,
+    "rule": "key-order",
+    "verdict": "reject"
+  },
+  "map-keys-utf16-order.interface.json": {
+    "digest": "sha256:d10f72bb203d9d3ebe198a1f0d6e2ced126effee56874770fd04eedb95b5adf6",
+    "verdict": "accept"
+  },
+  "minimal.interface.json": {
+    "digest": "sha256:5e3d9db7912eaecd3ab152b407430aea24ee04bb44da49a94f0d34c9467ee0cc",
+    "verdict": "accept"
+  },
+  "non-ascii-escaped.json": {
+    "column": 22,
+    "expected": "\"café\"",
+    "formatted": "non-ascii-literal.interface.json",
+    "line": 8,
+    "rule": "string-escape",
+    "verdict": "reject"
+  },
+  "non-ascii-literal.interface.json": {
+    "digest": "sha256:d129372b8cb4f0b89cf81129f1ca548b077bb1e71a3323d39a5934db14f9aad5",
+    "verdict": "accept"
+  },
+  "null-before-type.json": {
+    "column": 13,
+    "expected": "\"string\"",
+    "formatted": "comments.interface.json",
+    "line": 11,
+    "rule": "pair-order",
+    "verdict": "reject"
+  },
+  "nullable-reference-null-first.json": {
+    "column": 11,
+    "expected": "\"#/$defs/Comment\"",
+    "formatted": "comments.interface.json",
+    "line": 106,
+    "rule": "pair-order",
+    "verdict": "reject"
+  },
+  "number-0-1-spelled-0_10.json": {
+    "column": 22,
+    "expected": "0.1",
+    "formatted": "number-0-1.interface.json",
+    "line": 8,
+    "rule": "number-spelling",
+    "verdict": "reject"
+  },
+  "number-0-1-spelled-1eminus1.json": {
+    "column": 22,
+    "expected": "0.1",
+    "formatted": "number-0-1.interface.json",
+    "line": 8,
+    "rule": "number-spelling",
+    "verdict": "reject"
+  },
+  "number-0-1.interface.json": {
+    "digest": "sha256:d5a9fcb46e3f5a6ffa47686e3ee3ca9d9b1b4755a69d4c5347aac76ba2740539",
+    "verdict": "accept"
+  },
+  "number-1-spelled-1_0.json": {
+    "column": 22,
+    "expected": "1",
+    "formatted": "number-1.interface.json",
+    "line": 8,
+    "rule": "number-spelling",
+    "verdict": "reject"
+  },
+  "number-1-spelled-1e0.json": {
+    "column": 22,
+    "expected": "1",
+    "formatted": "number-1.interface.json",
+    "line": 8,
+    "rule": "number-spelling",
+    "verdict": "reject"
+  },
+  "number-1.interface.json": {
+    "digest": "sha256:a5da3ac3d4e8f59a0157154104f4b6cbffaedfa779d27e140fc82352487779c0",
+    "verdict": "accept"
+  },
+  "number-1e21-spelled-1000000000000000000000.json": {
+    "column": 22,
+    "expected": "1e+21",
+    "formatted": "number-1e21.interface.json",
+    "line": 8,
+    "rule": "number-spelling",
+    "verdict": "reject"
+  },
+  "number-1e21-spelled-1Eplus21.json": {
+    "column": 22,
+    "expected": "1e+21",
+    "formatted": "number-1e21.interface.json",
+    "line": 8,
+    "rule": "number-spelling",
+    "verdict": "reject"
+  },
+  "number-1e21-spelled-1e21.json": {
+    "column": 22,
+    "expected": "1e+21",
+    "formatted": "number-1e21.interface.json",
+    "line": 8,
+    "rule": "number-spelling",
+    "verdict": "reject"
+  },
+  "number-1e21.interface.json": {
+    "digest": "sha256:0883a9eb4ac8030c7372c5eaba14fb37dc65b417fb501a85ea616bb97fced126",
+    "verdict": "accept"
+  },
+  "number-negative-zero-spelled-minus0.json": {
+    "column": 22,
+    "expected": "0",
+    "formatted": "number-negative-zero.interface.json",
+    "line": 8,
+    "rule": "number-spelling",
+    "verdict": "reject"
+  },
+  "number-negative-zero-spelled-minus0_0.json": {
+    "column": 22,
+    "expected": "0",
+    "formatted": "number-negative-zero.interface.json",
+    "line": 8,
+    "rule": "number-spelling",
+    "verdict": "reject"
+  },
+  "number-negative-zero.interface.json": {
+    "digest": "sha256:3da5e6eb62a0abd6275c833458403bd8de90f01523bec51e923d755c4701543f",
+    "verdict": "accept"
+  },
+  "optional-fields.interface.json": {
+    "digest": "sha256:a9179a798c70f6e6b6350982a5667f0a39e6e428c260e5638b92986202601778",
+    "verdict": "accept"
+  },
+  "params-declared-order.interface.json": {
+    "digest": "sha256:4e12bf48972a732398c9d151c3fa891e85860abb0c226e6446960e4b4f91a87b",
+    "verdict": "accept"
+  },
+  "unsorted-enum.json": {
+    "column": 9,
+    "expected": "\"hidden\"",
+    "formatted": "comments.interface.json",
+    "line": 57,
+    "rule": "list-order",
+    "verdict": "reject"
+  },
+  "unsorted-method-errors.json": {
+    "column": 9,
+    "expected": "\"NotFound\"",
+    "formatted": "comments.interface.json",
+    "line": 117,
+    "rule": "list-order",
+    "verdict": "reject"
+  },
+  "unsorted-methods.json": {
+    "column": 5,
+    "expected": "\"delete_comment\"",
+    "formatted": "comments.interface.json",
+    "line": 73,
+    "rule": "list-order",
+    "verdict": "reject"
+  },
+  "unsorted-required.json": {
+    "column": 9,
+    "expected": "\"body\"",
+    "formatted": "comments.interface.json",
+    "line": 35,
+    "rule": "list-order",
+    "verdict": "reject"
+  },
+  "utf8-invalid-byte.json": {
+    "column": 26,
+    "expected": "UTF-8",
+    "formatted": null,
+    "line": 8,
+    "rule": "utf8",
+    "verdict": "reject"
+  },
+  "void-result-null.json": {
+    "column": 7,
+    "expected": "no \"result\"",
+    "formatted": "minimal.interface.json",
+    "line": 7,
+    "rule": "void-result",
+    "verdict": "reject"
+  }
+}

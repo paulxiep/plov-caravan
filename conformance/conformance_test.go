@@ -77,6 +77,9 @@ func runHelperMode(mode string, args []string) int {
 		}
 		return runHelperUnexpectedDetailsServer()
 	default:
+		if code, ok := runDescribedHelperMode(mode, args); ok {
+			return code
+		}
 		fmt.Fprintf(os.Stderr, "unknown helper mode %q\n", mode)
 		return 2
 	}
@@ -94,11 +97,17 @@ func runHelperRealServer() int {
 			Token:   token,
 		})
 	}
-	srv, err := peer.NewConformanceServer(wire.ServerConfig{
+	// A described helper provider takes its identity from the file named here.
+	desc, err := helperDescription()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "load description: %v\n", err)
+		return 1
+	}
+	srv, err := peer.NewDescribedConformanceServer(wire.ServerConfig{
 		AuthMode:     wire.AuthBearer,
 		SharedToken:  token,
 		MaxBodyBytes: maxBytes,
-	}, downstream)
+	}, downstream, desc)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "create server: %v\n", err)
 		return 1

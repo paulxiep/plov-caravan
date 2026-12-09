@@ -1,0 +1,25 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "get",
+      "params": [
+        {
+          "name": "item_2",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "item2",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

@@ -1,0 +1,84 @@
+# Maps each rule of schema/interface.json to the fixtures that exercise it.
+# A rule is the location of one keyword in the schema, a JSON Pointer from the schema's root.
+# Each line: <rule> | accept: <fixtures that satisfy it> | reject: <fixtures that break it>
+# Every reject fixture also names, by its own file name, the one thing it gets wrong.
+#/$defs/bytes/additionalProperties | accept: accept/bytes-lists-maps.interface.json | reject: reject/bytes-extra-member.json
+#/$defs/bytes/properties/contentEncoding/const | accept: accept/bytes-lists-maps.interface.json | reject: reject/bytes-encoding-wrong.json
+#/$defs/bytes/properties/type/enum | accept: accept/bytes-lists-maps.interface.json | reject: reject/bytes-nullable-null-first.json, reject/bytes-type-wrong.json
+#/$defs/bytes/required | accept: accept/bytes-lists-maps.interface.json | reject: reject/bytes-missing-type.json, reject/type-empty-object.json
+#/$defs/bytes/type | accept: accept/bytes-lists-maps.interface.json | reject: reject/type-not-object.json
+#/$defs/enum/additionalProperties | accept: accept/named-types.interface.json, accept/declared-errors.interface.json, accept/defaults.interface.json | reject: reject/enum-extra-member.json
+#/$defs/enum/properties/enum/items/type | accept: accept/named-types.interface.json, accept/declared-errors.interface.json, accept/defaults.interface.json | reject: reject/enum-value-not-string.json
+#/$defs/enum/properties/enum/minItems | accept: accept/named-types.interface.json, accept/declared-errors.interface.json, accept/defaults.interface.json | reject: reject/enum-empty.json
+#/$defs/enum/properties/enum/type | accept: accept/named-types.interface.json, accept/declared-errors.interface.json, accept/defaults.interface.json | reject: reject/enum-not-list.json
+#/$defs/enum/properties/enum/uniqueItems | accept: accept/named-types.interface.json, accept/declared-errors.interface.json, accept/defaults.interface.json | reject: reject/enum-duplicate.json
+#/$defs/enum/properties/type/const | accept: accept/named-types.interface.json, accept/declared-errors.interface.json, accept/defaults.interface.json | reject: reject/enum-type-wrong.json
+#/$defs/enum/required | accept: accept/named-types.interface.json, accept/declared-errors.interface.json, accept/defaults.interface.json | reject: reject/enum-missing-enum.json, reject/enum-missing-type.json
+#/$defs/enum/type | accept: accept/named-types.interface.json, accept/declared-errors.interface.json, accept/defaults.interface.json | reject: reject/defs-value-not-object.json
+#/$defs/error/additionalProperties | accept: accept/declared-errors.interface.json | reject: reject/error-extra-member.json
+#/$defs/error/properties/details/not | accept: accept/declared-errors.interface.json | reject: reject/error-details-nullable-bytes.json, reject/error-details-nullable-list.json, reject/error-details-nullable-map.json, reject/error-details-nullable-reference.json, reject/error-details-nullable-scalar.json
+#/$defs/error/type | accept: accept/declared-errors.interface.json | reject: reject/errors-value-not-object.json
+#/$defs/list/additionalProperties | accept: accept/bytes-lists-maps.interface.json | reject: reject/list-extra-member.json
+#/$defs/list/properties/type/enum | accept: accept/bytes-lists-maps.interface.json | reject: reject/list-nullable-null-first.json, reject/list-type-wrong.json
+#/$defs/list/required | accept: accept/bytes-lists-maps.interface.json | reject: reject/list-missing-items.json, reject/list-missing-type.json, reject/type-empty-object.json
+#/$defs/list/type | accept: accept/bytes-lists-maps.interface.json | reject: reject/type-not-object.json
+#/$defs/map/additionalProperties | accept: accept/bytes-lists-maps.interface.json | reject: reject/map-extra-properties.json
+#/$defs/map/properties/type/enum | accept: accept/bytes-lists-maps.interface.json | reject: reject/map-nullable-null-first.json, reject/map-type-wrong.json
+#/$defs/map/required | accept: accept/bytes-lists-maps.interface.json | reject: reject/map-missing-additional-properties.json, reject/map-missing-type.json, reject/type-empty-object.json
+#/$defs/map/type | accept: accept/bytes-lists-maps.interface.json | reject: reject/type-not-object.json
+#/$defs/memberName/pattern | accept: accept/named-types.interface.json, accept/declared-errors.interface.json, accept/scalars.interface.json | reject: reject/method-name-hyphen.json, reject/method-name-leading-underscore.json, reject/method-name-uppercase.json, reject/param-name-camel.json, reject/param-name-uppercase.json, reject/struct-field-name-camel.json, reject/struct-field-name-uppercase.json, reject/struct-required-item-uppercase.json
+#/$defs/memberName/type | accept: accept/named-types.interface.json, accept/declared-errors.interface.json, accept/scalars.interface.json | reject: reject/method-name-not-string.json
+#/$defs/method/additionalProperties | accept: accept/scalars.interface.json, accept/defaults.interface.json | reject: reject/method-extra-member.json
+#/$defs/method/properties/errors/minItems | accept: accept/declared-errors.interface.json | reject: reject/method-errors-empty.json
+#/$defs/method/properties/errors/type | accept: accept/declared-errors.interface.json | reject: reject/method-errors-not-list.json
+#/$defs/method/properties/errors/uniqueItems | accept: accept/declared-errors.interface.json | reject: reject/method-errors-duplicate.json
+#/$defs/method/properties/params/type | accept: accept/scalars.interface.json, accept/defaults.interface.json | reject: reject/method-params-not-list.json
+#/$defs/method/required | accept: accept/scalars.interface.json, accept/defaults.interface.json | reject: reject/method-missing-name.json, reject/method-missing-params.json
+#/$defs/method/type | accept: accept/scalars.interface.json, accept/defaults.interface.json | reject: reject/top-methods-item-not-object.json
+#/$defs/namedType/oneOf | accept: accept/named-types.interface.json, accept/struct-all-omittable.interface.json | reject: reject/defs-value-not-named-type.json, reject/defs-value-not-object.json
+#/$defs/nullableReference/additionalProperties | accept: accept/named-types.interface.json | reject: reject/nullable-ref-extra-member.json
+#/$defs/nullableReference/properties/anyOf/items | accept: accept/named-types.interface.json | reject: reject/nullable-ref-three-entries.json
+#/$defs/nullableReference/properties/anyOf/minItems | accept: accept/named-types.interface.json | reject: reject/nullable-ref-empty.json, reject/nullable-ref-one-entry.json
+#/$defs/nullableReference/properties/anyOf/prefixItems/1/additionalProperties | accept: accept/named-types.interface.json | reject: reject/nullable-ref-second-extra-member.json
+#/$defs/nullableReference/properties/anyOf/prefixItems/1/properties/type/const | accept: accept/named-types.interface.json | reject: reject/nullable-ref-second-not-null.json
+#/$defs/nullableReference/properties/anyOf/prefixItems/1/required | accept: accept/named-types.interface.json | reject: reject/nullable-ref-second-missing-type.json, reject/nullable-ref-two-references.json
+#/$defs/nullableReference/properties/anyOf/prefixItems/1/type | accept: accept/named-types.interface.json | reject: reject/nullable-ref-second-not-object.json
+#/$defs/nullableReference/properties/anyOf/type | accept: accept/named-types.interface.json | reject: reject/nullable-ref-not-list.json
+#/$defs/nullableReference/required | accept: accept/named-types.interface.json | reject: reject/type-empty-object.json
+#/$defs/nullableReference/type | accept: accept/named-types.interface.json | reject: reject/type-not-object.json
+#/$defs/param/additionalProperties | accept: accept/scalars.interface.json, accept/defaults.interface.json | reject: reject/param-extra-member.json
+#/$defs/param/required | accept: accept/scalars.interface.json, accept/defaults.interface.json | reject: reject/param-missing-name.json, reject/param-missing-schema.json
+#/$defs/param/type | accept: accept/scalars.interface.json, accept/defaults.interface.json | reject: reject/param-not-object.json
+#/$defs/reference/additionalProperties | accept: accept/named-types.interface.json | reject: reject/ref-extra-member.json
+#/$defs/reference/properties/$ref/pattern | accept: accept/named-types.interface.json | reject: reject/ref-bare-name.json, reject/ref-deep-pointer.json, reject/ref-external.json, reject/ref-lowercase-name.json, reject/ref-old-prefix.json
+#/$defs/reference/properties/$ref/type | accept: accept/named-types.interface.json | reject: reject/ref-not-string.json
+#/$defs/reference/required | accept: accept/named-types.interface.json | reject: reject/nullable-ref-null-first.json, reject/nullable-ref-of-scalar.json, reject/type-empty-object.json
+#/$defs/reference/type | accept: accept/named-types.interface.json | reject: reject/type-not-object.json
+#/$defs/scalar/additionalProperties | accept: accept/scalars.interface.json, accept/bytes-lists-maps.interface.json, accept/named-types.interface.json | reject: reject/scalar-extra-format.json, reject/scalar-extra-minimum.json, reject/scalar-extra-nullable.json
+#/$defs/scalar/properties/type/enum | accept: accept/scalars.interface.json, accept/bytes-lists-maps.interface.json, accept/named-types.interface.json | reject: reject/scalar-nullable-null-first.json, reject/scalar-nullable-single-entry-list.json, reject/scalar-type-null.json, reject/scalar-type-object-bare.json, reject/scalar-type-union.json, reject/scalar-type-unknown.json
+#/$defs/scalar/required | accept: accept/scalars.interface.json, accept/bytes-lists-maps.interface.json, accept/named-types.interface.json | reject: reject/scalar-missing-type.json, reject/type-empty-object.json
+#/$defs/scalar/type | accept: accept/scalars.interface.json, accept/bytes-lists-maps.interface.json, accept/named-types.interface.json | reject: reject/type-not-object.json
+#/$defs/struct/additionalProperties | accept: accept/named-types.interface.json, accept/struct-all-omittable.interface.json | reject: reject/struct-extra-member.json
+#/$defs/struct/properties/additionalProperties/const | accept: accept/named-types.interface.json, accept/struct-all-omittable.interface.json | reject: reject/struct-additional-properties-true.json
+#/$defs/struct/properties/properties/type | accept: accept/named-types.interface.json, accept/struct-all-omittable.interface.json | reject: reject/struct-properties-not-object.json
+#/$defs/struct/properties/required/minItems | accept: accept/named-types.interface.json | reject: reject/struct-required-empty.json
+#/$defs/struct/properties/required/type | accept: accept/named-types.interface.json | reject: reject/struct-required-not-list.json
+#/$defs/struct/properties/required/uniqueItems | accept: accept/named-types.interface.json | reject: reject/struct-required-duplicate.json
+#/$defs/struct/properties/type/const | accept: accept/named-types.interface.json, accept/struct-all-omittable.interface.json | reject: reject/struct-type-wrong.json
+#/$defs/struct/required | accept: accept/named-types.interface.json, accept/struct-all-omittable.interface.json | reject: reject/struct-missing-additional-properties.json, reject/struct-missing-properties.json, reject/struct-missing-type.json
+#/$defs/struct/type | accept: accept/named-types.interface.json, accept/struct-all-omittable.interface.json | reject: reject/defs-value-not-object.json
+#/$defs/type/oneOf | accept: accept/scalars.interface.json, accept/bytes-lists-maps.interface.json, accept/named-types.interface.json | reject: reject/error-details-not-a-type.json, reject/list-items-array-of-types.json, reject/list-items-invalid.json, reject/map-value-invalid.json, reject/method-result-not-object.json, reject/method-result-null-type.json, reject/param-schema-invalid.json, reject/struct-field-type-invalid.json, reject/type-empty-object.json, reject/type-inline-enum.json, reject/type-inline-struct.json, reject/type-not-object.json, reject/type-one-of.json
+#/$defs/typeName/pattern | accept: accept/named-types.interface.json, accept/declared-errors.interface.json, accept/scalars.interface.json | reject: reject/defs-key-leading-digit.json, reject/defs-key-lowercase.json, reject/errors-key-lowercase.json, reject/method-errors-item-lowercase.json, reject/top-name-lowercase.json, reject/top-name-underscore.json
+#/$defs/typeName/type | accept: accept/named-types.interface.json, accept/declared-errors.interface.json, accept/scalars.interface.json | reject: reject/top-name-not-string.json
+#/$defs/version/pattern | accept: accept/version-zero.interface.json, accept/version-largest.interface.json, accept/empty-methods.interface.json | reject: reject/version-empty-component.json, reject/version-four-components.json, reject/version-leading-zero.json, reject/version-negative.json, reject/version-not-digits.json, reject/version-prefix.json, reject/version-space.json, reject/version-suffix.json, reject/version-too-long.json, reject/version-two-components.json
+#/$defs/version/type | accept: accept/version-zero.interface.json, accept/version-largest.interface.json, accept/empty-methods.interface.json | reject: reject/version-not-string.json
+#/additionalProperties | accept: accept/empty-methods.interface.json, accept/scalars.interface.json, accept/named-types.interface.json | reject: reject/top-extra-member.json
+#/properties/$defs/minProperties | accept: accept/named-types.interface.json, accept/declared-errors.interface.json | reject: reject/defs-empty.json
+#/properties/$defs/type | accept: accept/named-types.interface.json, accept/declared-errors.interface.json | reject: reject/defs-not-object.json
+#/properties/errors/minProperties | accept: accept/declared-errors.interface.json | reject: reject/errors-empty.json
+#/properties/errors/type | accept: accept/declared-errors.interface.json | reject: reject/errors-not-object.json
+#/properties/format/const | accept: accept/empty-methods.interface.json, accept/scalars.interface.json, accept/named-types.interface.json | reject: reject/top-format-wrong.json
+#/properties/methods/type | accept: accept/empty-methods.interface.json, accept/scalars.interface.json, accept/named-types.interface.json | reject: reject/top-methods-not-list.json
+#/properties/schemaVersion/const | accept: accept/empty-methods.interface.json, accept/scalars.interface.json, accept/named-types.interface.json | reject: reject/top-schema-version-wrong.json
+#/required | accept: accept/empty-methods.interface.json, accept/scalars.interface.json, accept/named-types.interface.json | reject: reject/top-missing-format.json, reject/top-missing-methods.json, reject/top-missing-name.json, reject/top-missing-schema-version.json, reject/top-missing-version.json
+#/type | accept: accept/empty-methods.interface.json, accept/scalars.interface.json, accept/named-types.interface.json | reject: reject/top-not-object.json

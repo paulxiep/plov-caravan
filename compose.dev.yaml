@@ -48,6 +48,17 @@ services:
         rm -rf /tmp/node-caller && mkdir /tmp/node-caller
         cp conformance/testdata/node_caller/caller.ts conformance/testdata/node_caller/package.json /tmp/node-caller/
 
+        # 2c. Validate schema/interface.json's structural fixtures with the independent JSON Schema validator: pinned ajv, frozen install, scripts off, no runtime dependency.
+        test "pnpm@$$(pnpm --version)" = "$$(sed -n 's/.*"packageManager": *"\([^"]*\)".*/\1/p' tools/schema-check/package.json)"
+        pnpm -C tools/schema-check install --frozen-lockfile --ignore-scripts
+        pnpm -C tools/schema-check exec tsc --noEmit -p tsconfig.json
+        (cd tools/schema-check && node --test check.test.ts)
+        if grep -Eq '"(dependencies|optionalDependencies|peerDependencies)"' tools/schema-check/package.json; then
+          echo "FAIL: schema-check declares a runtime dependency" >&2; exit 1
+        fi
+        node tools/schema-check/check.ts schema/interface.json testdata/interface/schema
+        node tools/schema-check/check.ts schema/interface.json testdata/interface/semantic
+
         # 3. Verify conformance kit, Go reference peer, and independent external driver.
         go -C conformance vet ./...
         go -C conformance test -race -v ./... ./testdata/independent_driver
@@ -55,6 +66,28 @@ services:
         go -C conformance build -o /tmp/independent-driver ./testdata/independent_driver
         /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json --self-test
         /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json --client-cmd /tmp/independent-driver
+
+        # 3b. Described run: the kit's check accepts the fixture descriptions and the canonical vectors; the Go peer at 1.2.0
+        #     passes the described self-test; the independent driver calls it as the 1.2.0, 1.1.0 and 1.3.0 caller; a bare
+        #     provider refuses every @ header; a peer with a wrong identity fails the run although status and code match.
+        go -C conformance build -o /tmp/describe ./describe
+        for f in conformance/testdata/descriptions/*.interface.json conformance/wire/testdata/canonical/accept/*.interface.json; do
+          /tmp/describe check "$$f"
+        done
+        V="--vectors /workspace/conformance/vectors/wire-v2.json --versions /workspace/conformance/vectors/versions.json"
+        D=/workspace/conformance/testdata/descriptions
+        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --self-test
+        for c in 1.2.0 1.1.0 1.3.0; do
+          /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --caller-description $$D/conformance-$$c.interface.json \
+            --client-cmd "/tmp/independent-driver --description $$D/conformance-$$c.interface.json"
+        done
+        /tmp/conformance-runner $$V --self-test
+        sed 's/"version": "1.2.0"/"version": "1.2.1"/' $$D/conformance-1.2.0.interface.json > /tmp/conformance-1.2.1.interface.json
+        if /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --peer-description /tmp/conformance-1.2.1.interface.json --self-test 2> /tmp/wrong-identity.log; then
+          echo "FAIL: a peer with a wrong identity passed the described run" >&2; exit 1
+        fi
+        grep -qF "names the provider identity Conformance@1.2.0 0 time(s)" /tmp/wrong-identity.log
+        echo "OK: the described run refused a peer with a wrong identity"
 
         # 4. Install Python SDK from checkout and run lint + unit/integration tests.
         pip install --no-deps --no-build-isolation ./rpc/python

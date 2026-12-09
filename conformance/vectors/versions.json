@@ -1,0 +1,1060 @@
+{
+  "format": "build.caravanserai.rpc.versions",
+  "wireVersion": 2,
+  "interface": "Conformance",
+  "provider": "1.2.0",
+  "described": [
+    {
+      "id": "served-older-minor",
+      "description": "A 1.1.0 caller is served by the 1.2.0 provider",
+      "method": "ping",
+      "header": "Conformance@1.1.0",
+      "args": {},
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": null
+      }
+    },
+    {
+      "id": "served-equal-version",
+      "description": "A 1.2.0 caller is served",
+      "method": "ping",
+      "header": "Conformance@1.2.0",
+      "args": {},
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": null
+      }
+    },
+    {
+      "id": "served-patch-difference",
+      "description": "A caller differing only in the patch component is served (the patch is ignored)",
+      "method": "ping",
+      "header": "Conformance@1.2.7",
+      "args": {},
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": null
+      }
+    },
+    {
+      "id": "served-oldest-minor",
+      "description": "A 1.0.0 caller is served",
+      "method": "ping",
+      "header": "Conformance@1.0.0",
+      "args": {},
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": null
+      }
+    },
+    {
+      "id": "served-patch-at-bound",
+      "description": "A patch component of 9007199254740991 (2^53-1) is within the grammar and served",
+      "method": "ping",
+      "header": "Conformance@1.2.9007199254740991",
+      "args": {},
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": null
+      }
+    },
+    {
+      "id": "refused-patch-above-bound",
+      "description": "A patch component of 9007199254740992 is outside the grammar",
+      "method": "ping",
+      "header": "Conformance@1.2.9007199254740992",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-newer-minor",
+      "description": "A 1.3.0 caller is refused",
+      "method": "ping",
+      "header": "Conformance@1.3.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-other-major",
+      "description": "A 2.2.0 caller is refused",
+      "method": "ping",
+      "header": "Conformance@2.2.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-older-major",
+      "description": "A 0.2.0 caller is refused",
+      "method": "ping",
+      "header": "Conformance@0.2.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-missing-header",
+      "description": "No X-Caravan-Rpc-Interface header",
+      "method": "ping",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-bare-name",
+      "description": "The bare name is refused by a described provider",
+      "method": "ping",
+      "header": "Conformance",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-wrong-name",
+      "description": "Another interface's name at the provider's version is refused",
+      "method": "ping",
+      "header": "Other@1.2.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-wrong-name-case",
+      "description": "The name is compared exactly",
+      "method": "ping",
+      "header": "conformance@1.2.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-longer-name",
+      "description": "A name that only starts with the provider's name is refused",
+      "method": "ping",
+      "header": "Conformances@1.2.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-version-two-components",
+      "description": "Version grammar: two components",
+      "method": "ping",
+      "header": "Conformance@1.2",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-version-four-components",
+      "description": "Version grammar: four components",
+      "method": "ping",
+      "header": "Conformance@1.2.0.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-version-empty",
+      "description": "Version grammar: nothing after the @",
+      "method": "ping",
+      "header": "Conformance@",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-version-empty-component",
+      "description": "Version grammar: an empty component",
+      "method": "ping",
+      "header": "Conformance@1..0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-version-leading-zero",
+      "description": "Version grammar: a leading zero on a component of more than one digit",
+      "method": "ping",
+      "header": "Conformance@01.2.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-version-prerelease",
+      "description": "Version grammar: a pre-release suffix",
+      "method": "ping",
+      "header": "Conformance@1.2.0-rc1",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-version-build-metadata",
+      "description": "Version grammar: build metadata",
+      "method": "ping",
+      "header": "Conformance@1.2.0+build",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-version-sign",
+      "description": "Version grammar: a sign before a component",
+      "method": "ping",
+      "header": "Conformance@+1.2.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-version-v-prefix",
+      "description": "Version grammar: a letter before the version",
+      "method": "ping",
+      "header": "Conformance@v1.2.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-version-underscore",
+      "description": "Version grammar: a digit separator",
+      "method": "ping",
+      "header": "Conformance@1_0.2.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-version-non-ascii-digit",
+      "description": "Version grammar: a digit outside ASCII",
+      "method": "ping",
+      "header": "Conformance@1.2.٣",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-version-repeated-at",
+      "description": "Version grammar: a second @",
+      "method": "ping",
+      "header": "Conformance@1.2.0@1.2.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-identity-repeated",
+      "description": "The identity written twice is refused",
+      "method": "ping",
+      "header": "Conformance@Conformance@1.2.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-short-malformed",
+      "description": "A header of one letter, which also occurs inside ordinary words of the answer, is refused",
+      "method": "ping",
+      "header": "v",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "order-mismatch-beats-body-limit",
+      "description": "Step 5 before Step 6: an oversized body with a newer-minor header answers 400 interface-mismatch, not 413",
+      "method": "ping",
+      "header": "Conformance@1.3.0",
+      "repeat_body_bytes": 70000,
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "order-missing-header-beats-body-limit",
+      "description": "Step 5 before Step 6: an oversized body with no interface header answers 400 interface-mismatch, not 413",
+      "method": "ping",
+      "repeat_body_bytes": 70000,
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "order-served-reaches-body-limit",
+      "description": "The bare suite's Step 5 vector, described: the 1.0.0 caller is served, so its oversized body reaches Step 6 and answers 413",
+      "method": "ping",
+      "header": "Conformance@1.0.0",
+      "repeat_body_bytes": 70000,
+      "replaces": "raw-step5-interface-version-suffix-on-undescribed-beats-body",
+      "expect": {
+        "outcome": "error",
+        "status": 413,
+        "code": "payload-too-large"
+      }
+    },
+    {
+      "id": "presence-required-nullable-null",
+      "description": "echo_scalars.maybe is required and nullable: sent as null, it is served",
+      "method": "echo_scalars",
+      "header": "Conformance@1.2.0",
+      "args": {
+        "s": "p",
+        "n": 1,
+        "f": 0.5,
+        "flag": true,
+        "maybe": null
+      },
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": {
+          "s": "p",
+          "n": 1,
+          "f": 0.5,
+          "flag": true,
+          "maybe": null
+        }
+      }
+    },
+    {
+      "id": "presence-required-nullable-absent",
+      "description": "echo_scalars.maybe left out is 400 bad-argument: nullable is not optional",
+      "method": "echo_scalars",
+      "header": "Conformance@1.2.0",
+      "args": {
+        "s": "p",
+        "n": 1,
+        "f": 0.5,
+        "flag": true
+      },
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "presence-omittable-null",
+      "description": "BinaryRecord.note is omittable: sent as null, it is served",
+      "method": "echo_collections",
+      "header": "Conformance@1.2.0",
+      "args": {
+        "items": [],
+        "counts": {},
+        "mode": "fast",
+        "record": {
+          "name": "r",
+          "payload": "AA==",
+          "note": null
+        }
+      },
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": {
+          "items": [],
+          "counts": {},
+          "mode": "fast",
+          "record": {
+            "name": "r",
+            "payload": "AA==",
+            "note": null
+          }
+        }
+      }
+    },
+    {
+      "id": "presence-omittable-absent",
+      "description": "BinaryRecord.note left out is served: absence and null are the same on the wire",
+      "method": "echo_collections",
+      "header": "Conformance@1.2.0",
+      "args": {
+        "items": [],
+        "counts": {},
+        "mode": "fast",
+        "record": {
+          "name": "r",
+          "payload": "AA=="
+        }
+      },
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": {
+          "items": [],
+          "counts": {},
+          "mode": "fast",
+          "record": {
+            "name": "r",
+            "payload": "AA==",
+            "note": null
+          }
+        }
+      }
+    },
+    {
+      "id": "older-caller-fail-logical",
+      "description": "A 1.1.0 caller's fail_logical carries no with_details: the provider applies its default and answers with no details key",
+      "method": "fail_logical",
+      "header": "Conformance@1.1.0",
+      "args": {
+        "code": "CardDeclined",
+        "message": "card declined"
+      },
+      "expect": {
+        "outcome": "error",
+        "status": 200,
+        "code": "CardDeclined",
+        "message": "card declined",
+        "details": null
+      }
+    }
+  ],
+  "bare": [
+    {
+      "id": "bare-refuses-version-suffix",
+      "description": "The bare suite's Step 5 vector, restated: a bare provider refuses an @ header before it reads an oversized body",
+      "method": "ping",
+      "header": "Conformance@1.0.0",
+      "repeat_body_bytes": 70000,
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "bare-refuses-described-caller",
+      "description": "A bare provider refuses the 1.2.0 caller",
+      "method": "ping",
+      "header": "Conformance@1.2.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "bare-refuses-older-caller",
+      "description": "A bare provider refuses the 1.1.0 caller",
+      "method": "ping",
+      "header": "Conformance@1.1.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "bare-refuses-zero-version",
+      "description": "A bare provider refuses 0.0.0",
+      "method": "ping",
+      "header": "Conformance@0.0.0",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "bare-refuses-bound",
+      "description": "A bare provider refuses a version at the bound",
+      "method": "ping",
+      "header": "Conformance@1.2.9007199254740991",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "bare-refuses-empty-version",
+      "description": "A bare provider refuses a header ending in @",
+      "method": "ping",
+      "header": "Conformance@",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "bare-serves-bare-name",
+      "description": "The bare name is served (the positive control)",
+      "method": "ping",
+      "header": "Conformance",
+      "args": {},
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": null
+      }
+    }
+  ],
+  "callers": [
+    {
+      "caller": "1.2.0",
+      "description": "The equal-version caller: every call vector of the bare suite, re-headed, and the declared-error and presence cases",
+      "hops": {
+        "request": "Conformance@1.2.0",
+        "onward": "Conformance@1.2.0"
+      },
+      "refs": [
+        "call-ping",
+        "call-echo-scalars-max-safe-int",
+        "call-echo-scalars-min-safe-int-null",
+        "call-echo-scalars-number-decimal-1e18",
+        "call-echo-scalars-number-scientific-1e18",
+        "call-echo-optional-defaults",
+        "call-echo-optional-explicit",
+        "call-echo-bytes-binary",
+        "call-echo-bytes-empty",
+        "call-echo-collections-nested-bytes",
+        "call-fail-logical-simple",
+        "call-fail-logical-with-details",
+        "call-async-echo-ok",
+        "call-async-echo-timeout",
+        "call-trace-1hop",
+        "call-trace-2hop-forward",
+        "fault-client-401-auth",
+        "fault-client-400-interface-mismatch",
+        "fault-client-404-unknown-method",
+        "fault-client-413-payload-too-large",
+        "fault-client-500-internal",
+        "fault-client-503-unavailable",
+        "fault-client-malformed-200-json",
+        "fault-client-200-ok-null",
+        "fault-client-200-error-missing-message",
+        "fault-client-200-error-null-message",
+        "fault-client-200-error-details-number-overflow",
+        "fault-client-200-ok-true-missing-result",
+        "fault-client-200-missing-version",
+        "fault-client-200-missing-content-type",
+        "fault-client-200-unknown-envelope-key",
+        "fault-client-200-unknown-error-key",
+        "fault-client-200-empty-error-code",
+        "fault-client-400-non-json",
+        "fault-client-401-non-json",
+        "fault-client-302-redirect",
+        "fault-client-303-redirect",
+        "fault-client-307-redirect-no-replay"
+      ],
+      "vectors": [
+        {
+          "id": "described-card-declined-with-details",
+          "kind": "call",
+          "description": "CardDeclined with details that decode as CardDeclinedDetails: the declared error with its details",
+          "method": "fail_logical",
+          "args": {
+            "code": "CardDeclined",
+            "message": "card declined",
+            "with_details": true
+          },
+          "expect": {
+            "outcome": "error",
+            "category": "remote",
+            "code": "CardDeclined",
+            "message": "card declined",
+            "details": {
+              "field": "amount",
+              "retryable": false
+            }
+          },
+          "declared": true
+        },
+        {
+          "id": "described-card-declined-without-details",
+          "kind": "call",
+          "description": "CardDeclined declares a details type but arrives without details: the generic remote error",
+          "method": "fail_logical",
+          "args": {
+            "code": "CardDeclined",
+            "message": "card declined",
+            "with_details": false
+          },
+          "expect": {
+            "outcome": "error",
+            "category": "remote",
+            "code": "CardDeclined",
+            "message": "card declined",
+            "details": null
+          },
+          "declared": false
+        },
+        {
+          "id": "described-card-declined-details-not-decoding",
+          "kind": "call",
+          "description": "CardDeclined with details that do not decode as CardDeclinedDetails: the generic remote error with the raw details",
+          "method": "fail_logical",
+          "args": {
+            "code": "CardDeclined",
+            "message": "card declined",
+            "with_details": true
+          },
+          "peer_fault": {
+            "type": "raw_response",
+            "raw_body": "{\"ok\":false,\"error\":{\"code\":\"CardDeclined\",\"message\":\"card declined\",\"details\":{\"field\":7}}}"
+          },
+          "expect": {
+            "outcome": "error",
+            "category": "remote",
+            "code": "CardDeclined",
+            "message": "card declined",
+            "details": {
+              "field": 7
+            }
+          },
+          "declared": false
+        },
+        {
+          "id": "described-limit-exceeded-without-details",
+          "kind": "call",
+          "description": "LimitExceeded declares no details type and arrives without details: the declared error, its message preserved",
+          "method": "fail_logical",
+          "args": {
+            "code": "LimitExceeded",
+            "message": "over the daily limit",
+            "with_details": false
+          },
+          "expect": {
+            "outcome": "error",
+            "category": "remote",
+            "code": "LimitExceeded",
+            "message": "over the daily limit",
+            "details": null
+          },
+          "declared": true
+        },
+        {
+          "id": "described-limit-exceeded-with-details",
+          "kind": "call",
+          "description": "LimitExceeded declares no details type but arrives with details: the generic remote error carrying the raw details",
+          "method": "fail_logical",
+          "args": {
+            "code": "LimitExceeded",
+            "message": "over the daily limit",
+            "with_details": true
+          },
+          "expect": {
+            "outcome": "error",
+            "category": "remote",
+            "code": "LimitExceeded",
+            "message": "over the daily limit",
+            "details": {
+              "field": "amount",
+              "retryable": false
+            }
+          },
+          "declared": false
+        },
+        {
+          "id": "described-undeclared-code",
+          "kind": "call",
+          "description": "A code the description does not declare: the generic remote error",
+          "method": "fail_logical",
+          "args": {
+            "code": "Unexpected",
+            "message": "something else"
+          },
+          "expect": {
+            "outcome": "error",
+            "category": "remote",
+            "code": "Unexpected",
+            "message": "something else",
+            "details": null
+          },
+          "declared": false
+        },
+        {
+          "id": "described-declared-code-not-listed",
+          "kind": "call",
+          "description": "A declared code answered by a method that does not list it: the generic remote error",
+          "method": "ping",
+          "args": {},
+          "peer_fault": {
+            "type": "raw_response",
+            "raw_body": "{\"ok\":false,\"error\":{\"code\":\"LimitExceeded\",\"message\":\"over the daily limit\"}}"
+          },
+          "expect": {
+            "outcome": "error",
+            "category": "remote",
+            "code": "LimitExceeded",
+            "message": "over the daily limit",
+            "details": null
+          },
+          "declared": false
+        },
+        {
+          "id": "described-result-required-nullable-null",
+          "kind": "call",
+          "description": "The provider answers EchoScalars.maybe as null: decoded",
+          "method": "echo_scalars",
+          "args": {
+            "s": "p",
+            "n": 1,
+            "f": 0.5,
+            "flag": true,
+            "maybe": null
+          },
+          "peer_fault": {
+            "type": "raw_response",
+            "raw_body": "{\"ok\":true,\"result\":{\"s\":\"p\",\"n\":1,\"f\":0.5,\"flag\":true,\"maybe\":null}}"
+          },
+          "expect": {
+            "outcome": "ok",
+            "result": {
+              "s": "p",
+              "n": 1,
+              "f": 0.5,
+              "flag": true,
+              "maybe": null
+            }
+          }
+        },
+        {
+          "id": "described-result-required-nullable-absent",
+          "kind": "call",
+          "description": "The provider answers EchoScalars without maybe, a required field: the caller reports a decoding failure",
+          "method": "echo_scalars",
+          "args": {
+            "s": "p",
+            "n": 1,
+            "f": 0.5,
+            "flag": true,
+            "maybe": null
+          },
+          "peer_fault": {
+            "type": "raw_response",
+            "raw_body": "{\"ok\":true,\"result\":{\"s\":\"p\",\"n\":1,\"f\":0.5,\"flag\":true}}"
+          },
+          "expect": {
+            "outcome": "error",
+            "category": "transport",
+            "status": 200
+          },
+          "typed_caller": true
+        },
+        {
+          "id": "described-result-omittable-null",
+          "kind": "call",
+          "description": "The provider answers BinaryRecord.note as null: decoded",
+          "method": "echo_collections",
+          "args": {
+            "items": [],
+            "counts": {},
+            "mode": "fast",
+            "record": {
+              "name": "r",
+              "payload": "AA=="
+            }
+          },
+          "peer_fault": {
+            "type": "raw_response",
+            "raw_body": "{\"ok\":true,\"result\":{\"items\":[],\"counts\":{},\"mode\":\"fast\",\"record\":{\"name\":\"r\",\"payload\":\"AA==\",\"note\":null}}}"
+          },
+          "expect": {
+            "outcome": "ok",
+            "result": {
+              "items": [],
+              "counts": {},
+              "mode": "fast",
+              "record": {
+                "name": "r",
+                "payload": "AA==",
+                "note": null
+              }
+            }
+          }
+        },
+        {
+          "id": "described-result-omittable-absent",
+          "kind": "call",
+          "description": "The provider answers BinaryRecord without note, an omittable field: decoded, absence and null being the same",
+          "method": "echo_collections",
+          "args": {
+            "items": [],
+            "counts": {},
+            "mode": "fast",
+            "record": {
+              "name": "r",
+              "payload": "AA=="
+            }
+          },
+          "peer_fault": {
+            "type": "raw_response",
+            "raw_body": "{\"ok\":true,\"result\":{\"items\":[],\"counts\":{},\"mode\":\"fast\",\"record\":{\"name\":\"r\",\"payload\":\"AA==\"}}}"
+          },
+          "expect": {
+            "outcome": "ok",
+            "result": {
+              "items": [],
+              "counts": {},
+              "mode": "fast",
+              "record": {
+                "name": "r",
+                "payload": "AA==",
+                "note": null
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "caller": "1.1.0",
+      "description": "The older caller: only the calls a 1.1.0 build can make (its fail_logical has no with_details)",
+      "hops": {
+        "request": "Conformance@1.1.0",
+        "onward": "Conformance@1.2.0"
+      },
+      "refs": [
+        "call-ping",
+        "call-echo-scalars-max-safe-int",
+        "call-echo-scalars-min-safe-int-null",
+        "call-echo-scalars-number-decimal-1e18",
+        "call-echo-scalars-number-scientific-1e18",
+        "call-echo-optional-defaults",
+        "call-echo-optional-explicit",
+        "call-echo-bytes-binary",
+        "call-echo-bytes-empty",
+        "call-echo-collections-nested-bytes",
+        "call-async-echo-ok",
+        "call-async-echo-timeout",
+        "call-trace-1hop",
+        "call-trace-2hop-forward",
+        "fault-client-401-auth",
+        "fault-client-400-interface-mismatch",
+        "fault-client-404-unknown-method",
+        "fault-client-413-payload-too-large",
+        "fault-client-500-internal",
+        "fault-client-503-unavailable",
+        "fault-client-malformed-200-json",
+        "fault-client-200-ok-null",
+        "fault-client-200-error-missing-message",
+        "fault-client-200-error-null-message",
+        "fault-client-200-error-details-number-overflow",
+        "fault-client-200-ok-true-missing-result",
+        "fault-client-200-missing-version",
+        "fault-client-200-missing-content-type",
+        "fault-client-200-unknown-envelope-key",
+        "fault-client-200-unknown-error-key",
+        "fault-client-200-empty-error-code",
+        "fault-client-400-non-json",
+        "fault-client-401-non-json",
+        "fault-client-302-redirect",
+        "fault-client-303-redirect",
+        "fault-client-307-redirect-no-replay"
+      ],
+      "vectors": [
+        {
+          "id": "older-fail-logical-card-declined",
+          "kind": "call",
+          "description": "A 1.1.0 build calls fail_logical(code, message): no with_details key goes out and no details key comes back; CardDeclined is not declared at 1.1.0, so it is the generic remote error",
+          "method": "fail_logical",
+          "args": {
+            "code": "CardDeclined",
+            "message": "card declined"
+          },
+          "expect": {
+            "outcome": "error",
+            "category": "remote",
+            "code": "CardDeclined",
+            "message": "card declined",
+            "details": null
+          },
+          "declared": false
+        },
+        {
+          "id": "older-fail-logical-limit-exceeded",
+          "kind": "call",
+          "description": "LimitExceeded is not declared at 1.1.0: the generic remote error",
+          "method": "fail_logical",
+          "args": {
+            "code": "LimitExceeded",
+            "message": "over the daily limit"
+          },
+          "expect": {
+            "outcome": "error",
+            "category": "remote",
+            "code": "LimitExceeded",
+            "message": "over the daily limit",
+            "details": null
+          },
+          "declared": false
+        },
+        {
+          "id": "older-card-declined-with-details",
+          "kind": "call",
+          "description": "CardDeclined with details reaches a 1.1.0 caller as the generic remote error with the raw details",
+          "method": "fail_logical",
+          "args": {
+            "code": "CardDeclined",
+            "message": "card declined"
+          },
+          "peer_fault": {
+            "type": "raw_response",
+            "raw_body": "{\"ok\":false,\"error\":{\"code\":\"CardDeclined\",\"message\":\"card declined\",\"details\":{\"field\":\"amount\",\"retryable\":false}}}"
+          },
+          "expect": {
+            "outcome": "error",
+            "category": "remote",
+            "code": "CardDeclined",
+            "message": "card declined",
+            "details": {
+              "field": "amount",
+              "retryable": false
+            }
+          },
+          "declared": false
+        }
+      ]
+    },
+    {
+      "caller": "1.3.0",
+      "description": "The newer caller: refused on methods the 1.2.0 provider has",
+      "hops": {
+        "request": "Conformance@1.3.0",
+        "onward": "Conformance@1.2.0"
+      },
+      "refs": [],
+      "vectors": [
+        {
+          "id": "newer-ping",
+          "kind": "call",
+          "description": "A 1.3.0 caller calls ping, which 1.2.0 has: refused at Step 5",
+          "method": "ping",
+          "args": {},
+          "expect": {
+            "outcome": "error",
+            "category": "contract",
+            "status": 400,
+            "code": "interface-mismatch"
+          }
+        },
+        {
+          "id": "newer-echo-scalars",
+          "kind": "call",
+          "description": "A 1.3.0 caller calls echo_scalars: refused at Step 5",
+          "method": "echo_scalars",
+          "args": {
+            "s": "p",
+            "n": 1,
+            "f": 0.5,
+            "flag": true,
+            "maybe": null
+          },
+          "expect": {
+            "outcome": "error",
+            "category": "contract",
+            "status": 400,
+            "code": "interface-mismatch"
+          }
+        },
+        {
+          "id": "newer-async-echo-suffix",
+          "kind": "call",
+          "description": "A 1.3.0 caller passes async_echo's new suffix: refused at Step 5, before an argument is read",
+          "method": "async_echo",
+          "args": {
+            "text": "t",
+            "suffix": "!"
+          },
+          "expect": {
+            "outcome": "error",
+            "category": "contract",
+            "status": 400,
+            "code": "interface-mismatch"
+          }
+        }
+      ]
+    }
+  ]
+}

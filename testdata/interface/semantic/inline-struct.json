@@ -1,0 +1,28 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "search",
+      "params": [
+        {
+          "name": "filter",
+          "schema": {
+            "additionalProperties": false,
+            "properties": {
+              "limit": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

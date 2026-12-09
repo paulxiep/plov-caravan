@@ -1,0 +1,65 @@
+{
+  "$defs": {
+    "Book": {
+      "additionalProperties": false,
+      "properties": {
+        "subtitle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "Genre": {
+      "enum": [
+        "fiction",
+        "poetry"
+      ],
+      "type": "string"
+    }
+  },
+  "errors": {
+    "NotFound": {},
+    "Rejected": {
+      "details": {
+        "$ref": "#/$defs/Genre"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "NotFound",
+        "Rejected"
+      ],
+      "name": 1,
+      "params": [
+        {
+          "name": "id",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Book"
+      }
+    },
+    {
+      "name": "ping",
+      "params": []
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

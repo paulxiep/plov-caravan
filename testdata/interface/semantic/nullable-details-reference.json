@@ -1,0 +1,43 @@
+{
+  "$defs": {
+    "Decline": {
+      "additionalProperties": false,
+      "properties": {
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "retryable"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "CardDeclined": {
+      "details": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Decline"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "CardDeclined"
+      ],
+      "name": "charge",
+      "params": []
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

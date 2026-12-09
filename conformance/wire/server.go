@@ -10,10 +10,11 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/paulxiep/caravan/conformance/wire/description"
 )
 
 // AuthMode controls Step 2 bearer authentication behavior on a Server.
@@ -328,51 +329,41 @@ func checkBearerToken(authHeader, expected string, hasExpected bool) bool {
 	return hasProvided && hasExpected && eq
 }
 
+// checkInterfaceHeader is Step 5. A bare provider (no version) serves only
+// the bare name. A described provider serves "<Interface>@<M.n.p>" of the
+// same name and major with a minor not above its own; every refusal names
+// the provider's identity exactly once, as a space-delimited token, and none
+// repeats the caller's header (a valid caller version alone may appear).
 func checkInterfaceHeader(header, ifaceName, providerVersion string) error {
-	if header == "" {
-		return fmt.Errorf("missing %s header", HeaderInterface)
-	}
 	if providerVersion == "" {
+		if header == "" {
+			return fmt.Errorf("missing %s header", HeaderInterface)
+		}
 		if header != ifaceName {
 			return fmt.Errorf("expected %s: %s", HeaderInterface, ifaceName)
 		}
 		return nil
 	}
+	identity := ifaceName + "@" + providerVersion
+	if header == "" {
+		return fmt.Errorf("missing %s header; provider serves %s", HeaderInterface, identity)
+	}
+	provider, err := description.ParseVersion(providerVersion)
+	if err != nil {
+		return fmt.Errorf("provider version is not M.n.p; provider serves %s", identity)
+	}
 	callerIface, callerVer, hasAt := strings.Cut(header, "@")
 	if !hasAt || callerIface != ifaceName {
-		return fmt.Errorf("interface mismatch: provider serves %s@%s", ifaceName, providerVersion)
+		return fmt.Errorf("interface mismatch: provider serves %s", identity)
 	}
-	pMaj, pMin, _, err := parseSemver(providerVersion)
+	caller, err := description.ParseVersion(callerVer)
 	if err != nil {
-		return fmt.Errorf("invalid provider version %q", providerVersion)
+		return fmt.Errorf("caller version is not M.n.p; provider serves %s", identity)
 	}
-	cMaj, cMin, _, err := parseSemver(callerVer)
-	if err != nil {
-		return fmt.Errorf("invalid caller version %q; provider serves %s@%s", callerVer, ifaceName, providerVersion)
-	}
-	if cMaj != pMaj || cMin > pMin {
-		return fmt.Errorf("incompatible caller version %s; provider serves %s@%s", callerVer, ifaceName, providerVersion)
+	if !provider.Serves(caller) {
+		return fmt.Errorf("incompatible caller version %s; provider serves %s", caller, identity)
 	}
 	return nil
-}
-
-func parseSemver(v string) (int, int, int, error) {
-	parts := strings.Split(v, ".")
-	if len(parts) != 3 {
-		return 0, 0, 0, errors.New("expected M.n.p")
-	}
-	var components [3]int
-	for i, part := range parts {
-		if part == "" || part[0] < '0' || part[0] > '9' || (len(part) > 1 && part[0] == '0') {
-			return 0, 0, 0, errors.New("invalid version component")
-		}
-		n, err := strconv.Atoi(part)
-		if err != nil {
-			return 0, 0, 0, errors.New("invalid version component")
-		}
-		components[i] = n
-	}
-	return components[0], components[1], components[2], nil
 }
 
 func writeWireError(w http.ResponseWriter, status int, code, message string) {

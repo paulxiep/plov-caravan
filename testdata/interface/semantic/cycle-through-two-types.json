@@ -1,0 +1,41 @@
+{
+  "$defs": {
+    "Alpha": {
+      "additionalProperties": false,
+      "properties": {
+        "beta": {
+          "$ref": "#/$defs/Beta"
+        }
+      },
+      "required": [
+        "beta"
+      ],
+      "type": "object"
+    },
+    "Beta": {
+      "additionalProperties": false,
+      "properties": {
+        "alpha": {
+          "$ref": "#/$defs/Alpha"
+        }
+      },
+      "required": [
+        "alpha"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "get",
+      "params": [],
+      "result": {
+        "$ref": "#/$defs/Alpha"
+      }
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}
