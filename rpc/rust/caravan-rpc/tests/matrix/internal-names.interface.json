@@ -1,0 +1,318 @@
+{
+  "$defs": {
+    "Detail": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "type": "object"
+    },
+    "Kind": {
+      "enum": [
+        "args",
+        "client",
+        "construct_client",
+        "method",
+        "over",
+        "remote",
+        "wire_name"
+      ],
+      "type": "string"
+    },
+    "Method": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "type": "integer"
+        },
+        "client": {
+          "type": "integer"
+        },
+        "e": {
+          "type": "integer"
+        },
+        "method": {
+          "type": "integer"
+        },
+        "remote": {
+          "type": "integer"
+        },
+        "result": {
+          "type": "integer"
+        },
+        "this": {
+          "type": "integer"
+        },
+        "value": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "args",
+        "client",
+        "e",
+        "method",
+        "remote",
+        "result",
+        "this",
+        "value"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "Client": {},
+    "Remote": {
+      "details": {
+        "$ref": "#/$defs/Detail"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Client",
+        "Remote"
+      ],
+      "name": "args",
+      "params": [
+        {
+          "name": "args",
+          "schema": {
+            "$ref": "#/$defs/Kind"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Kind"
+      }
+    },
+    {
+      "name": "client",
+      "params": [],
+      "result": {
+        "$ref": "#/$defs/Method"
+      }
+    },
+    {
+      "name": "construct_client",
+      "params": []
+    },
+    {
+      "name": "method",
+      "params": [
+        {
+          "name": "method",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "args",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "client",
+          "schema": {
+            "$ref": "#/$defs/Method"
+          }
+        },
+        {
+          "default": 1,
+          "name": "remote",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": "wire_name",
+          "name": "over",
+          "schema": {
+            "$ref": "#/$defs/Kind"
+          }
+        },
+        {
+          "default": 2,
+          "name": "construct_client",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 3,
+          "name": "wire_name",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 4,
+          "name": "value",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 5,
+          "name": "result",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 6,
+          "name": "e",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 7,
+          "name": "err",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 8,
+          "name": "ok",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 9,
+          "name": "out",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 10,
+          "name": "inner",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 11,
+          "name": "request",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 12,
+          "name": "response",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 13,
+          "name": "this",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 14,
+          "name": "raw",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 15,
+          "name": "map",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 16,
+          "name": "target",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 17,
+          "name": "send",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "over",
+      "params": []
+    },
+    {
+      "name": "remote",
+      "params": [
+        {
+          "name": "remote",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "send",
+      "params": [
+        {
+          "default": 1,
+          "name": "send",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "value",
+      "params": [
+        {
+          "default": 1,
+          "name": "value",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "wire_name",
+      "params": []
+    }
+  ],
+  "name": "Names",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

@@ -28,11 +28,14 @@ import base64
 import binascii
 import collections
 import copy
+import dataclasses
 import enum
 import inspect
 import math
 import re
+import sys
 import threading
+import warnings
 import types
 import typing
 from collections.abc import Callable
@@ -47,8 +50,10 @@ from typing import (
 )
 
 from pydantic import BaseModel, RootModel, TypeAdapter
+from pydantic.dataclasses import is_pydantic_dataclass
 from pydantic_core import SchemaValidator, core_schema
 
+from . import _pinned
 from ._adapters import (
     LOCAL_FIELD_ALIAS_PREFIX,
     OMITTED,
@@ -2697,6 +2702,249 @@ def _hint_cache_key(hint: Any, _seen: frozenset[int] = frozenset()) -> Any:
     return ("type", type(hint), hint)
 
 
+# Deeply nested types.
+#
+# Pydantic builds a core schema with several Python frames per level of
+# ``list[...]``, ``dict[str, ...]`` and ``... | None``, so a type nested a few
+# hundred levels deep (an interface description allows about 250) would
+# exhaust the interpreter's recursion limit. For a hint that reaches a run of
+# such levels longer than ``_CHAIN_DEPTH`` anywhere (at its top, in a field of
+# a struct, inside ``Annotated``), Pydantic still builds the whole schema from
+# the author's declarations, with one difference: when it meets a long run,
+# the run's schema is built in a loop, from the innermost type outward, each
+# level built by Pydantic itself, at that point, for that level's own type
+# object (``_deep_generator_class``), and the complete schema is handed back
+# to Pydantic. Whatever Pydantic does next to the run (a validator for each item,
+# a ``GetPydanticSchema`` hook, an annotation, cleaning) sees its true shape:
+# at no moment does Pydantic see a stand-in for a run. Validators,
+# ``Annotated`` metadata, aliases, defaults, configuration and everything else
+# Pydantic derives from the declarations are therefore Pydantic's own. A hint
+# that reaches no long run takes ``TypeAdapter``'s schema unchanged.
+_CHAIN_DEPTH = 32
+_LIST, _DICT, _NULLABLE = "list", "dict", "nullable"
+# Metadata key marking the inside of one level while its schema is built.
+_HOLE = "caravan-deep-hole"
+
+
+def _chain(hint: Any) -> tuple[list[tuple[str, Any]], Any]:
+    """The run of list, ``dict[str, ...]`` and ``| None`` levels around ``hint``,
+    outermost first, each as its kind and the type object of that level, and the
+    type at the run's end. Nothing in ``hint`` is hashed or compared but with ``is``."""
+    levels: list[tuple[str, Any]] = []
+    while True:
+        origin = get_origin(hint)
+        args = get_args(hint)
+        if origin is list and len(args) == 1:
+            levels.append((_LIST, hint))
+            hint = args[0]
+        elif origin is dict and len(args) == 2 and args[0] is str:
+            levels.append((_DICT, hint))
+            hint = args[1]
+        elif (
+            (origin is Union or origin is types.UnionType)
+            and len(args) == 2
+            and any(a is type(None) for a in args)
+        ):
+            levels.append((_NULLABLE, hint))
+            hint = args[1] if args[0] is type(None) else args[0]
+        else:
+            return levels, hint
+
+
+def _reaches_long_run(hint: Any) -> bool:
+    """Whether a run longer than ``_CHAIN_DEPTH`` is reachable from ``hint``:
+    through type arguments, ``Annotated``, type aliases, ``NewType`` and the
+    fields of TypedDicts and standard-library dataclasses (a Pydantic model or
+    dataclass built its schema when it was defined). Objects are told apart by
+    identity only; none is hashed."""
+    seen: dict[int, Any] = {}
+    pending = [hint]
+    while pending:
+        node = pending.pop()
+        if id(node) in seen:
+            continue
+        seen[id(node)] = node  # held, so the id is not reused
+        levels, end = _chain(node)
+        if len(levels) > _CHAIN_DEPTH:
+            return True
+        if levels:
+            pending.append(end)
+            continue
+        if isinstance(node, typing.TypeAliasType):
+            pending.append(node.__value__)
+        elif isinstance(node, typing.NewType):
+            pending.append(node.__supertype__)
+        elif get_origin(node) is Annotated:
+            pending.append(get_args(node)[0])
+        elif _is_typeddict(node) or (
+            isinstance(node, type)
+            and dataclasses.is_dataclass(node)
+            and not is_pydantic_dataclass(node)
+        ):
+            pending.extend(_resolve_class_hints(node).values())
+        else:
+            origin = get_origin(node)
+            if isinstance(origin, type) and dataclasses.is_dataclass(origin) and not is_pydantic_dataclass(origin):
+                pending.append(origin)
+            elif isinstance(origin, typing.TypeAliasType):
+                pending.append(origin)
+            pending.extend(get_args(node))
+    return False
+
+
+class _Hole:
+    """Stands for the inside of one level while Pydantic builds that level."""
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source: Any, handler: Any) -> dict[str, Any]:
+        return core_schema.any_schema(metadata={_HOLE: True})
+
+
+def _find_marked(schema: Any, key: str) -> list[tuple[dict[str, Any], list[Any]]]:
+    """Every schema dict under ``schema`` whose metadata holds ``key``, with its path."""
+    found: list[tuple[dict[str, Any], list[Any]]] = []
+    seen: set[int] = set()
+    pending: list[tuple[Any, list[Any]]] = [(schema, [])]
+    while pending:
+        node, path = pending.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        if isinstance(node, dict):
+            metadata = node.get("metadata")
+            if isinstance(metadata, dict) and key in metadata:
+                found.append((node, path))
+            for name, value in node.items():
+                if name != "metadata" and isinstance(value, (dict, list, tuple)):
+                    pending.append((value, [*path, name]))
+        elif isinstance(node, (list, tuple)):
+            for index, value in enumerate(node):
+                if isinstance(value, (dict, list, tuple)):
+                    pending.append((value, [*path, index]))
+    return found
+
+
+def _set_at(container: Any, path: list[Any], value: Any) -> None:
+    for step in path[:-1]:
+        container = container[step]
+    container[path[-1]] = value
+
+
+def _deep_generator_class() -> type:
+    """A ``GenerateSchema`` that builds a long run in a loop (see above).
+
+    ``GenerateSchema`` is internal to Pydantic; every type it builds passes
+    through its ``_generate_schema_inner`` in the versions this SDK supports.
+    The subclass changes no class of Pydantic's or the author's. Pydantic warns
+    when it is subclassed; the warning is silenced for the one moment the
+    subclass is made, once per process, under the codec's lock.
+    """
+    with _cache_lock:
+        if _DEEP_GENERATOR:
+            return _DEEP_GENERATOR[0]
+        from pydantic._internal import _generate_schema
+
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="Subclassing `GenerateSchema`", category=UserWarning)
+
+            class _DeepGenerateSchema(_generate_schema.GenerateSchema):  # type: ignore[misc]
+                __slots__ = ("caravan_next",)
+
+                def __init__(self, *args: Any, **kwargs: Any) -> None:
+                    super().__init__(*args, **kwargs)
+                    # The level whose inside is already built: its type object,
+                    # its kind and the inside's schema.
+                    self.caravan_next: tuple[Any, str, dict[str, Any]] | None = None
+
+                def caravan_level(self, kind: str, inside: dict[str, Any]) -> dict[str, Any]:
+                    """What ``_generate_schema_inner`` builds for one level of ``kind``,
+                    built now (in the configuration in force), around ``inside``."""
+                    hint = {_LIST: list[_Hole], _DICT: dict[str, _Hole], _NULLABLE: _Hole | None}[kind]
+                    schema = super()._generate_schema_inner(hint)
+                    holes = _find_marked(schema, _HOLE)
+                    if len(holes) != 1:
+                        raise ContractBindingError(f"cannot build a {kind} level apart from its contents")
+                    _set_at(schema, holes[0][1], inside)
+                    return schema
+
+                def _generate_schema_inner(self, obj: Any, *args: Any, **kwargs: Any) -> Any:
+                    pending = self.caravan_next
+                    if pending is not None and pending[0] is obj:
+                        self.caravan_next = None
+                        return self.caravan_level(pending[1], pending[2])
+                    levels, end = _chain(obj)
+                    if len(levels) <= _CHAIN_DEPTH:
+                        return super()._generate_schema_inner(obj, *args, **kwargs)
+                    # The run is built in a loop, innermost first. Each inner level
+                    # goes through Pydantic's own entry point, generate_schema, with
+                    # the level's own type object, so everything Pydantic does
+                    # around _generate_schema_inner for a level happens for it, in
+                    # the configuration in force; inside that call this method
+                    # gives back the level around the inside already built. The
+                    # outermost level is returned to whichever Pydantic code asked
+                    # for it, which does those steps itself.
+                    schema = self.generate_schema(end)
+                    for kind, level in reversed(levels[1:]):
+                        self.caravan_next = (level, kind, schema)
+                        schema = self.generate_schema(level)
+                        if self.caravan_next is not None:
+                            self.caravan_next = None
+                            raise ContractBindingError(f"a {kind} level was built without its inside")
+                    return self.caravan_level(levels[0][0], schema)
+
+        _DEEP_GENERATOR.append(_DeepGenerateSchema)
+        return _DeepGenerateSchema
+
+
+_DEEP_GENERATOR: list[type] = []
+
+
+def _deep_core_schema(hint: Any) -> dict[str, Any]:
+    """The core schema of ``hint`` as ``TypeAdapter(hint)`` builds it, long runs built in a loop."""
+    from pydantic._internal import _config, _namespace_utils
+
+    # The namespaces TypeAdapter takes from the frame that builds it.
+    frame = sys._getframe(1)
+    globalns = frame.f_globals
+    localns = frame.f_locals if frame.f_locals is not globalns else {}
+    generator = _deep_generator_class()(
+        _config.ConfigWrapper(None),
+        ns_resolver=_namespace_utils.NsResolver(
+            namespaces_tuple=_namespace_utils.NamespacesTuple(locals=localns, globals=globalns),
+            parent_namespace=localns,
+        ),
+    )
+    return generator.clean_schema(generator.generate_schema(hint))
+
+
+def _raw_wire_schema(hint: Any) -> dict[str, Any]:
+    """``TypeAdapter``'s core schema of ``hint``; for a hint that reaches a run of
+    list, map and null levels longer than ``_CHAIN_DEPTH``, the same with the
+    run's levels built one at a time.
+
+    The level-by-level route leans on Pydantic internals. If it fails for any
+    reason (a Pydantic that reshaped them, or a declaration Pydantic cannot
+    build), the hint is built by ``TypeAdapter`` exactly as a shallow one is,
+    and what that raises is what the author sees: the worst case is the
+    behavior of a codec without the route, never another error.
+    """
+    try:
+        try:
+            if _reaches_long_run(hint):
+                return _deep_core_schema(hint)
+        except Exception:  # noqa: BLE001, S110 — TypeAdapter below gives the author's error, if any
+            pass
+        return TypeAdapter(hint).core_schema
+    except RecursionError:
+        raise ContractBindingError(
+            "a type nests too deeply to be bound, or the call stack is nearly exhausted: "
+            "lists, maps and '| None' nest as deep as a description allows when each level "
+            "is a plain list[...], dict[str, ...] or '| None'; a run broken by Annotated, a "
+            "tuple, a set or a union of two types at every few levels nests only as far as "
+            "Pydantic's own schema building reaches"
+        ) from None
+
+
 def _get_wire_validator(hint: Any) -> SchemaValidator:
     """Build and cache a single-pass Wire 2 ``SchemaValidator`` for ``hint``."""
     cache_key = _hint_cache_key(hint)
@@ -2705,7 +2953,7 @@ def _get_wire_validator(hint: Any) -> SchemaValidator:
             cached = _wire_validators.get(cache_key)
         if cached is not None:
             return cached
-    raw_schema = TypeAdapter(hint).core_schema
+    raw_schema = _raw_wire_schema(hint)
     extra_defs: dict[str, dict[str, Any] | None] = {}
     transformed = _transform_wire_schema(raw_schema, {}, extra_defs=extra_defs)
     resolved_extras = [v for v in extra_defs.values() if v is not None]
@@ -3270,7 +3518,7 @@ def encode_call(
     for name, value in bound.arguments.items():
         if name == "self":
             continue
-        encoded_args[name] = to_wire_json(
+        encoded_args[_pinned.wire_name(interface_cls, name)] = to_wire_json(
             value, name, hint=param_hints.get(name, inspect.Parameter.empty)
         )
     return {"args": encoded_args}

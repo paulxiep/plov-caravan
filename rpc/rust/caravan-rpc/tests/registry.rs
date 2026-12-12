@@ -34,10 +34,7 @@ fn provide_then_client_returns_registered_impl() {
     assert_eq!(g.greet("world".to_string()).unwrap(), "HELLO, WORLD!");
     assert_eq!(
         wagon_metadata("Greeter"),
-        Some(&WagonMetadata {
-            interface_name: "Greeter",
-            local_only: false,
-        })
+        Some(&WagonMetadata::__new("Greeter", false, None))
     );
 }
 
@@ -387,17 +384,11 @@ fn local_and_identity_wagons_register_metadata_and_run_inproc() {
 
     assert_eq!(
         wagon_metadata("LocalCounter"),
-        Some(&WagonMetadata {
-            interface_name: "LocalCounter",
-            local_only: true,
-        })
+        Some(&WagonMetadata::__new("LocalCounter", true, None))
     );
     assert_eq!(
         wagon_metadata("LegacyIdentitySeam"),
-        Some(&WagonMetadata {
-            interface_name: "LegacyIdentitySeam",
-            local_only: true,
-        })
+        Some(&WagonMetadata::__new("LegacyIdentitySeam", true, None))
     );
 }
 

@@ -53,6 +53,8 @@ use crate::codec::{
     PATH_PREFIX, WIRE_VERSION, decode_request_envelope, is_json_content_type,
 };
 use crate::errors::RpcRemoteError;
+use crate::interface::digest::sha256;
+use crate::interface::model::parse_version;
 use crate::startup::ServingOwner;
 use crate::trace::TraceContext;
 
@@ -204,12 +206,17 @@ impl RpcRouter {
     #[doc(hidden)]
     pub fn new(_sealed: crate::__macro_support::Sealed, interface: impl Into<String>) -> Self {
         let name = interface.into();
+        // A wagon declared with a description serves `<name>@<version>`; one
+        // without serves the bare name.
+        let version = crate::wagon_metadata(&name)
+            .and_then(|m| m.version)
+            .map(str::to_owned);
         let mut interfaces = HashMap::new();
         interfaces.insert(
             name.clone(),
             InterfaceEntry {
                 name: name.clone(),
-                version: None,
+                version,
                 token: None,
                 methods: HashMap::new(),
             },
@@ -531,12 +538,11 @@ async fn check_and_serve(
     };
 
     // Step 5: Interface version header (body unread).
-    let iface_hdr = parts
-        .headers
-        .get(HEADER_INTERFACE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    if let Err(msg) = check_interface_header(iface_hdr, &entry.name, entry.version.as_deref()) {
+    let iface_hdr = interface_header_text(
+        parts.headers.get(HEADER_INTERFACE),
+        entry.version.is_some(),
+    );
+    if let Err(msg) = check_interface_header(&iface_hdr, &entry.name, entry.version.as_deref()) {
         return (
             wire_error_close(StatusCode::BAD_REQUEST, CODE_INTERFACE_MISMATCH, &msg),
             Some(body),
@@ -732,63 +738,118 @@ impl<F: Future + Unpin> Future for CatchUnwindFuture<F> {
     }
 }
 
+/// The interface header's text. A value that is not visible ASCII is read
+/// byte for byte (a byte that is not UTF-8 becomes U+FFFD) by a provider with a
+/// version, so it is answered as the mismatch it is, as the other SDKs answer;
+/// a provider without a version keeps its long-standing reading of such a value
+/// as no header.
+fn interface_header_text(
+    value: Option<&HeaderValue>,
+    provider_has_version: bool,
+) -> std::borrow::Cow<'_, str> {
+    match value {
+        None => "".into(),
+        Some(v) => match v.to_str() {
+            Ok(text) => text.into(),
+            Err(_) if provider_has_version => String::from_utf8_lossy(v.as_bytes()),
+            Err(_) => "".into(),
+        },
+    }
+}
+
+/// Step 5: `Ok` when the header names an interface this provider serves, else
+/// the `interface-mismatch` message.
+///
+/// A provider with no version serves the bare name only. A provider at
+/// `M.n.p` serves `<name>@<M.k.q>` with the same name and major and `k <= n`;
+/// the patch is ignored. Every refusal by a provider with a version names its
+/// identity `<name>@<M.n.p>` exactly once, as a token, and none repeats the
+/// caller's header as a token of its own; a caller version that has already
+/// parsed may appear.
 fn check_interface_header(
     header: &str,
     iface_name: &str,
     provider_version: Option<&str>,
 ) -> Result<(), String> {
-    if header.is_empty() {
-        return match provider_version {
-            Some(pv) => Err(format!(
-                "missing {HEADER_INTERFACE} header; provider serves {iface_name}@{pv}"
-            )),
-            None => Err(format!("missing {HEADER_INTERFACE} header; expected {iface_name}")),
-        };
-    }
     let Some(prov_ver) = provider_version else {
+        if header.is_empty() {
+            return Err(format!("missing {HEADER_INTERFACE} header; expected {iface_name}"));
+        }
         if header != iface_name {
             return Err(format!("expected {HEADER_INTERFACE}: {iface_name}"));
         }
         return Ok(());
     };
-    let Some((caller_iface, caller_ver)) = header.split_once('@') else {
-        return Err(format!(
-            "interface mismatch: provider serves {iface_name}@{prov_ver}"
-        ));
+    let identity = format!("{iface_name}@{prov_ver}");
+    let message = if header.is_empty() {
+        format!("missing {HEADER_INTERFACE} header; provider serves {identity}")
+    } else if let Some((p_maj, p_min, _)) = parse_semver(prov_ver) {
+        match header.split_once('@') {
+            Some((caller_iface, caller_ver)) if caller_iface == iface_name => {
+                match parse_semver(caller_ver) {
+                    None => format!("caller version is not M.n.p; provider serves {identity}"),
+                    Some((c_maj, c_min, c_pat)) if c_maj != p_maj || c_min > p_min => format!(
+                        "incompatible caller version {c_maj}.{c_min}.{c_pat}; provider serves {identity}"
+                    ),
+                    Some(_) => return Ok(()),
+                }
+            }
+            _ => format!("interface mismatch: provider serves {identity}"),
+        }
+    } else {
+        format!("provider version is not M.n.p; provider serves {identity}")
     };
-    if caller_iface != iface_name {
-        return Err(format!(
-            "interface mismatch: provider serves {iface_name}@{prov_ver}"
-        ));
-    }
-    let (p_maj, p_min, _) =
-        parse_semver(prov_ver).ok_or_else(|| format!("invalid provider version {prov_ver:?}"))?;
-    let (c_maj, c_min, _) = parse_semver(caller_ver).ok_or_else(|| {
-        format!("invalid caller version {caller_ver:?}; provider serves {iface_name}@{prov_ver}")
-    })?;
-    if c_maj != p_maj || c_min > p_min {
-        return Err(format!(
-            "incompatible caller version {caller_ver}; provider serves {iface_name}@{prov_ver}"
-        ));
-    }
-    Ok(())
+    Err(without_echo(message, header, &identity))
 }
 
-fn parse_semver(v: &str) -> Option<(u64, u64, u64)> {
-    fn component(s: &str) -> Option<u64> {
-        if !s.as_bytes().first()?.is_ascii_digit() || (s.len() > 1 && s.starts_with('0')) {
-            return None;
-        }
-        s.parse().ok()
+/// `message`, unless it repeats the caller's `header` as a token of its own.
+///
+/// `named` (the provider's identity) is taken out before looking, so a header
+/// that contains it is not mistaken for an echo. A message whose prose happens
+/// to spell the header gives way to `named` alone.
+fn without_echo(message: String, header: &str, named: &str) -> String {
+    if header.is_empty() {
+        return message;
     }
-    let mut parts = v.split('.');
-    let maj = component(parts.next()?)?;
-    let min = component(parts.next()?)?;
-    let pat = component(parts.next()?)?;
-    if parts.next().is_some() {
+    let rest = match token_at(&message, named) {
+        Some(at) => format!("{} {}", &message[..at], &message[at + named.len()..]),
+        None => message.clone(),
+    };
+    if token_at(&rest, header).is_some() {
+        named.to_owned()
+    } else {
+        message
+    }
+}
+
+/// Whether `b` can be part of an interface identity (`Name@M.n.p`), so that a
+/// token is not preceded or followed by it.
+fn is_identity_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'@' | b'.' | b'_' | b'-' | b'+')
+}
+
+/// Byte offset of the first occurrence of `token` in `text` that stands on its
+/// own: at either end of `text`, or next to a byte outside the identity
+/// alphabet.
+fn token_at(text: &str, token: &str) -> Option<usize> {
+    let (text, token) = (text.as_bytes(), token.as_bytes());
+    if token.is_empty() || token.len() > text.len() {
         return None;
     }
-    Some((maj, min, pat))
+    (0..=text.len() - token.len()).find(|&at| {
+        let end = at + token.len();
+        text[at..end] == *token
+            && (at == 0 || !is_identity_byte(text[at - 1]))
+            && (end == text.len() || !is_identity_byte(text[end]))
+    })
+}
+
+/// `M.n.p`, read by the one version grammar of this crate
+/// ([`parse_version`]): three components of ASCII digits separated by `.`,
+/// nothing before or after, no leading zero on a component of more than one
+/// digit, each at most 2^53 - 1.
+fn parse_semver(v: &str) -> Option<(u64, u64, u64)> {
+    parse_version(v).ok().map(|[major, minor, patch]| (major, minor, patch))
 }
 
 fn wire_error(status: StatusCode, code: &str, message: &str) -> AxumResponse {
@@ -858,93 +919,6 @@ fn check_bearer_token(auth_header: &str, expected: Option<&str>) -> bool {
     has_provided && has_expected && diff == 0
 }
 
-fn sha256(data: &[u8]) -> [u8; 32] {
-    const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
-        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
-        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
-        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
-        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
-        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
-        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
-        0xc67178f2,
-    ];
-
-    let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
-        0x5be0cd19,
-    ];
-
-    let bit_len = (data.len() as u64).wrapping_mul(8);
-    let mut padded = Vec::with_capacity(data.len() + 72);
-    padded.extend_from_slice(data);
-    padded.push(0x80);
-    while (padded.len() % 64) != 56 {
-        padded.push(0);
-    }
-    padded.extend_from_slice(&bit_len.to_be_bytes());
-
-    for chunk in padded.chunks_exact(64) {
-        let mut w = [0u32; 64];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([
-                chunk[i * 4],
-                chunk[i * 4 + 1],
-                chunk[i * 4 + 2],
-                chunk[i * 4 + 3],
-            ]);
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
-        }
-
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ ((!e) & g);
-            let temp1 = hh
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(K[i])
-                .wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let temp2 = s0.wrapping_add(maj);
-
-            hh = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(temp1);
-            d = c;
-            c = b;
-            b = a;
-            a = temp1.wrapping_add(temp2);
-        }
-
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-        h[5] = h[5].wrapping_add(f);
-        h[6] = h[6].wrapping_add(g);
-        h[7] = h[7].wrapping_add(hh);
-    }
-
-    let mut out = [0u8; 32];
-    for (i, word) in h.iter().enumerate() {
-        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -960,20 +934,200 @@ mod tests {
         assert!(!check_bearer_token("Bearer secret", Some("")));
     }
 
-    #[test]
-    fn interface_header_undescribed_and_described() {
-        assert!(check_interface_header("Conformance", "Conformance", None).is_ok());
-        assert!(check_interface_header("Conformance@1.0.0", "Conformance", None).is_err());
-        assert!(check_interface_header("", "Conformance", None).is_err());
+    const IDENTITY: &str = "Conformance@1.2.0";
 
-        assert!(check_interface_header("Billing@1.1.0", "Billing", Some("1.2.0")).is_ok());
-        assert!(check_interface_header("Billing@1.2.0", "Billing", Some("1.2.0")).is_ok());
-        assert!(check_interface_header("Billing@1.3.0", "Billing", Some("1.2.0")).is_err());
-        assert!(check_interface_header("Billing@2.0.0", "Billing", Some("1.2.0")).is_err());
-        assert!(check_interface_header("Billing", "Billing", Some("1.2.0")).is_err());
-        for version in ["01.1.0", "1.01.0", "1.1.00", "+1.1.0", "1.1.+0", "1.1.1\u{0662}"] {
-            let header = format!("Billing@{version}");
-            assert!(check_interface_header(&header, "Billing", Some("1.2.0")).is_err(), "{header}");
+    /// How many times `identity` stands as a token in `message`.
+    fn token_count(message: &str, identity: &str) -> usize {
+        let mut count = 0;
+        let mut rest = message;
+        let mut offset = 0;
+        while let Some(at) = token_at(rest, identity) {
+            count += 1;
+            offset += at + identity.len();
+            rest = &message[offset..];
         }
+        count
+    }
+
+    fn described(header: &str) -> Result<(), String> {
+        check_interface_header(header, "Conformance", Some("1.2.0"))
+    }
+
+    #[test]
+    fn an_undescribed_provider_answers_in_its_own_words() {
+        let bare = |header: &str| check_interface_header(header, "Conformance", None);
+        assert_eq!(bare("Conformance"), Ok(()));
+        assert_eq!(
+            bare(""),
+            Err("missing X-Caravan-Rpc-Interface header; expected Conformance".to_owned())
+        );
+        for header in ["Conformance@1.0.0", "Conformance@1.2.0", "Other", "conformance", "Conformance@"] {
+            assert_eq!(
+                bare(header),
+                Err("expected X-Caravan-Rpc-Interface: Conformance".to_owned()),
+                "{header}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_described_provider_serves_its_major_up_to_its_minor() {
+        for header in [
+            "Conformance@1.2.0",
+            "Conformance@1.2.9",
+            "Conformance@1.2.9007199254740991",
+            "Conformance@1.1.0",
+            "Conformance@1.0.0",
+            "Conformance@1.0.7",
+        ] {
+            assert_eq!(described(header), Ok(()), "{header}");
+        }
+    }
+
+    #[test]
+    fn a_described_provider_refuses_with_the_answers_every_sdk_gives() {
+        let serves = format!("provider serves {IDENTITY}");
+        let cases: Vec<(&str, String)> = vec![
+            ("", format!("missing X-Caravan-Rpc-Interface header; {serves}")),
+            ("Conformance", format!("interface mismatch: {serves}")),
+            ("Other@1.2.0", format!("interface mismatch: {serves}")),
+            ("conformance@1.2.0", format!("interface mismatch: {serves}")),
+            ("@1.2.0", format!("interface mismatch: {serves}")),
+            ("Conformance@1.3.0", format!("incompatible caller version 1.3.0; {serves}")),
+            ("Conformance@2.0.0", format!("incompatible caller version 2.0.0; {serves}")),
+            ("Conformance@0.0.0", format!("incompatible caller version 0.0.0; {serves}")),
+            (
+                "Conformance@1.9007199254740991.0",
+                format!("incompatible caller version 1.9007199254740991.0; {serves}"),
+            ),
+            ("Conformance@1.2", format!("caller version is not M.n.p; {serves}")),
+            ("Conformance@", format!("caller version is not M.n.p; {serves}")),
+            ("Conformance@01.2.0", format!("caller version is not M.n.p; {serves}")),
+            ("Conformance@x", format!("caller version is not M.n.p; {serves}")),
+            ("Conformance@+1.2.0", format!("caller version is not M.n.p; {serves}")),
+            ("Conformance@1.2.0-rc1", format!("caller version is not M.n.p; {serves}")),
+            ("Conformance@1.2.0.0", format!("caller version is not M.n.p; {serves}")),
+            ("Conformance@1.2.0 ", format!("caller version is not M.n.p; {serves}")),
+            ("Conformance@1.2.\u{0662}", format!("caller version is not M.n.p; {serves}")),
+            (
+                "Conformance@Conformance@1.2.0",
+                format!("caller version is not M.n.p; {serves}"),
+            ),
+            (
+                "Conformance@1.2.9007199254740992",
+                format!("caller version is not M.n.p; {serves}"),
+            ),
+            (
+                "Conformance@99999999999999999999.0.0",
+                format!("caller version is not M.n.p; {serves}"),
+            ),
+        ];
+        for (header, message) in cases {
+            assert_eq!(described(header), Err(message.clone()), "{header:?}");
+            assert_eq!(token_count(&message, IDENTITY), 1, "{header:?}: {message}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_never_repeats_the_callers_header_as_a_token() {
+        // A header the answer's own words would spell gives way to the
+        // provider's identity alone.
+        for header in ["serves", "mismatch:", "provider", "interface"] {
+            let message = described(header).expect_err(header);
+            assert_eq!(message, IDENTITY, "{header}");
+        }
+        // The header may contain the identity: that is not an echo.
+        let message = described("Conformance@Conformance@1.2.0").unwrap_err();
+        assert!(!message.contains("@Conformance@"), "{message}");
+        // No answer holds the caller's own text, apart from a version that
+        // parsed.
+        for header in [
+            "Conformance@bad-version-text",
+            "Other@1.2.0",
+            "totally-unrelated-header",
+            "Conformance@1.2.0.0.0",
+        ] {
+            let message = described(header).unwrap_err();
+            assert!(!message.contains(header), "{header}: {message}");
+            assert!(
+                !message.contains("bad-version-text") && !message.contains("unrelated"),
+                "{header}: {message}"
+            );
+            assert_eq!(token_count(&message, IDENTITY), 1, "{header}: {message}");
+        }
+    }
+
+    #[test]
+    fn a_provider_with_a_version_that_is_not_one_says_so() {
+        for provider in ["1.2", "01.2.0", "1.2.9007199254740992", "x"] {
+            let expected = format!("provider version is not M.n.p; provider serves Conformance@{provider}");
+            for header in ["Conformance@1.2.0", "Conformance", "Other@1.0.0", "Conformance@x"] {
+                assert_eq!(
+                    check_interface_header(header, "Conformance", Some(provider)),
+                    Err(expected.clone()),
+                    "{provider:?} / {header}"
+                );
+            }
+            // A missing header is answered first, as for any described provider.
+            assert_eq!(
+                check_interface_header("", "Conformance", Some(provider)),
+                Err(format!(
+                    "missing X-Caravan-Rpc-Interface header; provider serves Conformance@{provider}"
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn a_version_is_three_ascii_components_each_within_two_to_the_53_minus_1() {
+        use crate::interface::model::version_table;
+        for (text, [major, minor, patch]) in version_table::READ {
+            assert_eq!(parse_semver(text), Some((*major, *minor, *patch)), "{text}");
+        }
+        for text in version_table::REFUSED {
+            assert_eq!(parse_semver(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_header_that_is_not_visible_ascii_is_read_byte_for_byte_by_a_described_provider() {
+        let serves = format!("provider serves {IDENTITY}");
+        let cases: [(&[u8], String); 5] = [
+            (b"\x80\xff", format!("interface mismatch: {serves}")),
+            (b"Conformance@1.2.0\x80", format!("caller version is not M.n.p; {serves}")),
+            (b"Conformance@1.\xe9.0", format!("caller version is not M.n.p; {serves}")),
+            (b"\xc3\xa9", format!("interface mismatch: {serves}")),
+            (b"Conformance\t@1.2.0", format!("interface mismatch: {serves}")),
+        ];
+        for (bytes, message) in cases {
+            let value = HeaderValue::from_bytes(bytes).unwrap();
+            let text = interface_header_text(Some(&value), true);
+            assert_eq!(described(&text), Err(message), "{bytes:?}");
+        }
+        // A provider without a version keeps reading such a value as no header.
+        let value = HeaderValue::from_bytes(b"\x80\xff").unwrap();
+        assert_eq!(interface_header_text(Some(&value), false), "");
+        assert_eq!(interface_header_text(None, true), "");
+        assert_eq!(
+            check_interface_header(&interface_header_text(Some(&value), false), "Conformance", None),
+            Err("missing X-Caravan-Rpc-Interface header; expected Conformance".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_identity_token_is_bounded_by_non_identity_characters() {
+        assert_eq!(token_at("provider serves A@1.0.0", "A@1.0.0"), Some(16));
+        assert_eq!(token_at("A@1.0.0", "A@1.0.0"), Some(0));
+        assert_eq!(token_at("xA@1.0.0", "A@1.0.0"), None);
+        assert_eq!(token_at("A@1.0.01", "A@1.0.0"), None);
+        assert_eq!(token_at("A@1.0.0.", "A@1.0.0"), None);
+        assert_eq!(token_at("A@1.0.0-x", "A@1.0.0"), None);
+        assert_eq!(token_at("A@1.0.0+x", "A@1.0.0"), None);
+        assert_eq!(token_at("A@1.0.0_x", "A@1.0.0"), None);
+        assert_eq!(token_at("A@1.0.0@", "A@1.0.0"), None);
+        assert_eq!(token_at("xA@1.0.0 A@1.0.0", "A@1.0.0"), Some(9));
+        assert_eq!(token_at("(A@1.0.0)", "A@1.0.0"), Some(1));
+        assert_eq!(token_at("", "A@1.0.0"), None);
+        assert_eq!(token_at("anything", ""), None);
     }
 }

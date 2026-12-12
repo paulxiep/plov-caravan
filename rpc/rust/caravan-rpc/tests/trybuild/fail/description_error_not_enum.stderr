@@ -1,0 +1,5 @@
+error: WagonError: a method's declared errors are an enum: one variant per declared error, and one catch-all variant holding RpcError, e.g. `Other(RpcError)`
+ --> tests/trybuild/fail/description_error_not_enum.rs:5:12
+  |
+5 | pub struct ChargeError {
+  |            ^^^^^^^^^^^

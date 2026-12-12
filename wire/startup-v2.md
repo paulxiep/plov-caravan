@@ -16,9 +16,9 @@
 | A host that starts a process (a compiler, Compose, a container platform, a function platform) | Settings (§3), roles (§5), binding (§6), authentication (§7), lifecycle and exit status (§9), refusal codes (§11). |
 | A caller with no SDK | Names (§2); the caller's settings in §3 (`CARAVAN_RPC_PEER_<S>`, `CARAVAN_RPC_TOKEN_<S>`, `CARAVAN_RPC_SHARED_SECRET`); the caller's token order (§7.2); the request address (§8); and the wire itself (`wire-v2.md`). |
 
-Not covered: interface descriptions and the interface version rule (`wire-v2.md` §2 and Step 5), and how a host provisions credentials.
+Not covered: the interface description format ([`interface.md`](interface.md)), the interface version rule (`wire-v2.md` §2 and Step 5), and how a host provisions credentials. How a description that is invalid or disagrees with the code refuses start-up is checks 17 and 18 (§4.3).
 
-**Status by SDK.** The Python and Rust SDKs follow this contract.
+**Status by SDK.** The Python and Rust SDKs follow this contract; the Rust SDK checks an interface description when the program is built, so checks 17 and 18 (§4.3) are Python's only.
 
 ---
 
@@ -127,8 +127,21 @@ The checks run in this order; the first that fails refuses. The refusal names ev
 | 14 | `token-missing` | serve | interfaces |
 | 15 | `token-invalid` | both | settings, or `token` for the explicit argument |
 | 16 | `type-unsupported` | serve (boot) | interfaces |
+| 17 | `description-invalid` | serve (boot) | interfaces |
+| 18 | `description-mismatch` | serve (boot) | interfaces |
 
 Checks 6–14 run only when something is served; a process with no role that serves nothing reads no serving setting. Check 15 applies the credential grammar (§7.4) to each selected, non-empty bearer credential: at the caller, the one each client being built would send, an explicit `token` argument included; at serve, each served interface's token, and the caller's for any explicit client. Check 16 is the SDK's type binding of every served interface and every split callee, run at boot after the resolver.
+
+Checks 17 and 18 belong to an SDK that compares code with its description when the process starts (Python). An SDK that makes that comparison when the program is built (Rust) reports a disagreement as a build error and never emits these two codes.
+
+They apply to every served interface and every split callee whose wagon names a committed interface description ([`interface.md`](interface.md)); a wagon with no description is not checked. They run at boot, after check 16 has bound the types and before a port opens, a mount is ready or a function adapter's handler is used:
+
+* **17, `description-invalid`**: the description file is missing, is not in the exact form (any diagnostic of [`interface.md`](interface.md) §13, an unused entry included), or describes another interface.
+* **18, `description-mismatch`**: the code disagrees with the file. The description derived from the code, written in the exact form, is compared with the file's bytes; any difference refuses.
+
+The stderr line names the interfaces, as for every refusal (§9.3), for example `caravan-rpc: refused: description-mismatch: Billing`; it never carries the fault itself. Where the refusal is raised to the application (a mount, the function adapter), the fault (the diagnostic, or the difference) comes with it (Python: the `StartupRefusal`'s cause).
+
+**A caller that never serves** is not refused. It makes the same comparison for a remote callee when it builds the client (`client(I)`), once per interface per process, and a failure there is a contract error carrying the same code (Python: `RpcContractError` with `status` `0` and `code` `description-invalid` or `description-mismatch`), not a refusal: the process keeps running and the client is not built. A local callee is not compared at the caller.
 
 ### 4.4 Snapshot
 
@@ -361,6 +374,8 @@ Mounting adds the wire routes to an application that owns its own listener.
 | `token-missing` | A bearer-served interface has no token. |
 | `token-invalid` | The selected, non-empty bearer credential is outside Caravan's grammar, the bytes `0x21`–`0x7E` (§7.4); a value that is not valid UTF-8 in the process environment is outside it. |
 | `type-unsupported` | A served or split interface uses a type the SDK cannot bind to the wire. |
+| `description-invalid` | A served or split interface's committed description is missing, not in the exact form, or for another interface. |
+| `description-mismatch` | A served or split interface's code disagrees with its committed description. |
 
 ---
 

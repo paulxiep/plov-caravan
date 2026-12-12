@@ -1,0 +1,5 @@
+error: ../../generate/invalid/compact.interface.json:1:2: layout: the whitespace here departs from the accepted layout: the file has "" before the next token where the accepted form has "\n  "; write "\n  \"format\""; a description formatter rewrites the whole file into the accepted form (expected "\n  \"format\""); the file is valid JSON but not in the byte form a provider's export writes, so it is not the provider's file as published; include_interface! generates code from the provider's description: use the .interface.json file the provider published, unchanged
+ --> tests/trybuild/fail/generate_file_form.rs:3:33
+  |
+3 | caravan_rpc::include_interface!("../../generate/invalid/compact.interface.json");
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

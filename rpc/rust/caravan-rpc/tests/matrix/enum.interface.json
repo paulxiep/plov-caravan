@@ -1,0 +1,484 @@
+{
+  "$defs": {
+    "Holder": {
+      "additionalProperties": false,
+      "properties": {
+        "a": {
+          "$ref": "#/$defs/Shade"
+        },
+        "b": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Shade"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "c": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Shade"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "d": {
+          "items": {
+            "$ref": "#/$defs/Shade"
+          },
+          "type": "array"
+        },
+        "e": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Shade"
+          },
+          "type": "object"
+        },
+        "f": {
+          "$ref": "#/$defs/Inner"
+        },
+        "g": {
+          "items": {
+            "$ref": "#/$defs/Inner"
+          },
+          "type": "array"
+        },
+        "h": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Inner"
+          },
+          "type": "object"
+        },
+        "i": {
+          "$ref": "#/$defs/Shade"
+        }
+      },
+      "required": [
+        "a",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "i"
+      ],
+      "type": "object"
+    },
+    "Inner": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "$ref": "#/$defs/Shade"
+        }
+      },
+      "required": [
+        "v"
+      ],
+      "type": "object"
+    },
+    "Shade": {
+      "enum": [
+        "dark_gray",
+        "light"
+      ],
+      "type": "string"
+    }
+  },
+  "errors": {
+    "Boxed": {
+      "details": {
+        "$ref": "#/$defs/Shade"
+      }
+    },
+    "Deep": {
+      "details": {
+        "items": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Shade"
+          },
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "Hash": {
+      "details": {
+        "additionalProperties": {
+          "$ref": "#/$defs/Shade"
+        },
+        "type": "object"
+      }
+    },
+    "List": {
+      "details": {
+        "items": {
+          "$ref": "#/$defs/Shade"
+        },
+        "type": "array"
+      }
+    },
+    "Plain": {
+      "details": {
+        "$ref": "#/$defs/Shade"
+      }
+    },
+    "Tree": {
+      "details": {
+        "additionalProperties": {
+          "$ref": "#/$defs/Shade"
+        },
+        "type": "object"
+      }
+    },
+    "Whole": {
+      "details": {
+        "$ref": "#/$defs/Holder"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "boxed",
+      "params": [
+        {
+          "default": "dark_gray",
+          "name": "v",
+          "schema": {
+            "$ref": "#/$defs/Shade"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Shade"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "deep",
+      "params": [
+        {
+          "default": [
+            {
+              "k": "dark_gray"
+            }
+          ],
+          "name": "v",
+          "schema": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/$defs/Shade"
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Shade"
+          },
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "fail",
+      "params": [
+        {
+          "name": "which",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "details",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "hash",
+      "params": [
+        {
+          "default": {
+            "k": "dark_gray"
+          },
+          "name": "v",
+          "schema": {
+            "additionalProperties": {
+              "$ref": "#/$defs/Shade"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "$ref": "#/$defs/Shade"
+        },
+        "type": "object"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "list",
+      "params": [
+        {
+          "default": [
+            "dark_gray"
+          ],
+          "name": "v",
+          "schema": {
+            "items": {
+              "$ref": "#/$defs/Shade"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "$ref": "#/$defs/Shade"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "opt",
+      "params": [
+        {
+          "default": "dark_gray",
+          "name": "v",
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Shade"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ],
+      "result": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Shade"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "opt_list",
+      "params": [
+        {
+          "default": [
+            "dark_gray"
+          ],
+          "name": "v",
+          "schema": {
+            "items": {
+              "$ref": "#/$defs/Shade"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "$ref": "#/$defs/Shade"
+        },
+        "type": [
+          "array",
+          "null"
+        ]
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "plain",
+      "params": [
+        {
+          "default": "dark_gray",
+          "name": "v",
+          "schema": {
+            "$ref": "#/$defs/Shade"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Shade"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "tree",
+      "params": [
+        {
+          "default": {
+            "k": "dark_gray"
+          },
+          "name": "v",
+          "schema": {
+            "additionalProperties": {
+              "$ref": "#/$defs/Shade"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "$ref": "#/$defs/Shade"
+        },
+        "type": "object"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "whole",
+      "params": [
+        {
+          "default": {
+            "a": "dark_gray",
+            "b": "dark_gray",
+            "c": "dark_gray",
+            "d": [
+              "dark_gray"
+            ],
+            "e": {
+              "k": "dark_gray"
+            },
+            "f": {
+              "v": "dark_gray"
+            },
+            "g": [
+              {
+                "v": "dark_gray"
+              }
+            ],
+            "h": {
+              "k": {
+                "v": "dark_gray"
+              }
+            },
+            "i": "dark_gray"
+          },
+          "name": "v",
+          "schema": {
+            "$ref": "#/$defs/Holder"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Holder"
+      }
+    }
+  ],
+  "name": "MatrixEnum",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

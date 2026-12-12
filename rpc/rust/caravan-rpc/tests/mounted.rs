@@ -12,7 +12,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::routing::get;
 use caravan_rpc::mount::Mount;
-use caravan_rpc::{RpcError, client, provide, wagon};
+use caravan_rpc::{BuildError, RpcError, client, provide, wagon};
 use tower::ServiceExt;
 
 #[wagon]
@@ -173,10 +173,46 @@ fn a_mount_owns_its_interfaces_until_discarded() {
 fn mounting_is_fail_closed() {
     if support::child("mounting_is_fail_closed") {
         provide::<dyn Billing>(Arc::new(Local));
-        let refusal = Mount::new().interface::<dyn Billing>().build().unwrap_err();
+        let refusal = Mount::new()
+            .interface::<dyn Billing>()
+            .build()
+            .unwrap_err()
+            .refusal()
+            .cloned()
+            .expect("a start-up refusal");
         assert_eq!(refusal.line(), "caravan-rpc: refused: token-missing: Billing");
         return;
     }
     let out = support::spawn("mounting_is_fail_closed", &[]);
+    support::assert_exit(&out, 0);
+}
+
+/// A start-up refusal comes back inside `BuildError::Refused` with its code,
+/// names and line unchanged, and `?` into `Box<dyn Error>` prints the same.
+#[test]
+fn a_mount_refusal_keeps_its_code_inside_the_build_error() {
+    const TEST: &str = "a_mount_refusal_keeps_its_code_inside_the_build_error";
+    if support::child(TEST) {
+        provide::<dyn Billing>(Arc::new(Local));
+        let error = Mount::new().interface::<dyn Billing>().build().unwrap_err();
+        let BuildError::Refused(refusal) = &error else {
+            panic!("expected a refusal, got {error:?}");
+        };
+        assert_eq!(refusal.code.as_str(), "token-missing");
+        assert_eq!(refusal.names, vec!["Billing".to_string()]);
+        let line = "caravan-rpc: refused: token-missing: Billing";
+        assert_eq!(refusal.line(), line);
+        assert_eq!(error.to_string(), line);
+        assert_eq!(error.refusal(), Some(refusal));
+        assert_eq!(BuildError::from(refusal.clone()), error);
+        fn mount() -> Result<(), Box<dyn std::error::Error>> {
+            Mount::new().interface::<dyn Billing>().build()?;
+            Ok(())
+        }
+        assert_eq!(mount().unwrap_err().to_string(), line);
+        assert_eq!(caravan_rpc::startup::__serving_now(), None, "nothing is served");
+        return;
+    }
+    let out = support::spawn(TEST, &[]);
     support::assert_exit(&out, 0);
 }

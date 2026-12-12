@@ -18,7 +18,10 @@ jobs:
   verify:
     name: Wire 2 Conformance & SDK Matrix
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # On a developer workstation the verifier, its image build included, has taken between 17 and 39 minutes from a
+    # cold start; the runs of 27 minutes and more shared the machine with a second job as heavy. The limit is more
+    # than twice the longest of those runs, leaving headroom for a slower runner, checkout and cleanup.
+    timeout-minutes: 90
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

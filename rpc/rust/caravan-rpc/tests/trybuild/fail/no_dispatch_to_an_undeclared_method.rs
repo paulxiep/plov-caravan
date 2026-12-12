@@ -19,7 +19,7 @@ fn dispatch_by_name(client: &LedgerHttpClient) {
 // A method the trait does not declare has no variant.
 fn dispatch_an_undeclared_method(client: &LedgerHttpClient) {
     let args = serde_json::Map::new();
-    let _ = client.__caravan_dispatch_sync(__caravan_ledger_wire_client::Method::refund, &args);
+    let _ = client.__caravan_dispatch_sync(__caravan_ledger_wire_client::__CaravanMethod::refund, &args);
 }
 
 fn main() {}

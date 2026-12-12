@@ -1,0 +1,5 @@
+error: cannot read interface description ../../generate/missing.interface.json ($DIR/tests/trybuild/fail/../../generate/missing.interface.json): No such file or directory (os error 2); include_interface! generates code from the provider's description: use the .interface.json file the provider published, unchanged
+ --> tests/trybuild/fail/generate_file_missing.rs:3:33
+  |
+3 | caravan_rpc::include_interface!("../../generate/missing.interface.json");
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

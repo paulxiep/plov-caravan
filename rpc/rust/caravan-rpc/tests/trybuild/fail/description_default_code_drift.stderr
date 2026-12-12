@@ -1,0 +1,5 @@
+error: ../descriptions/default-retries.interface.json: methods.run.params.retries has the default 3 in the file, but parameter `retries` defaults to 4 in Rust (`4`)
+ --> tests/trybuild/fail/description_default_code_drift.rs:6:31
+  |
+6 |     fn run(&self, #[default = 4] retries: i64) -> Result<String, caravan_rpc::RpcError>;
+  |                               ^

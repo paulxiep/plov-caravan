@@ -1,0 +1,59 @@
+{
+  "$defs": {
+    "Employee": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "team": {
+          "$ref": "#/$defs/Team"
+        }
+      },
+      "required": [
+        "name",
+        "team"
+      ],
+      "type": "object"
+    },
+    "Team": {
+      "additionalProperties": false,
+      "properties": {
+        "lead": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Employee"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "lead"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "get_employee",
+      "params": [
+        {
+          "name": "id",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Employee"
+      }
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

@@ -1,0 +1,246 @@
+{
+  "$defs": {
+    "Limits": {
+      "additionalProperties": false,
+      "properties": {
+        "max": {
+          "type": "integer"
+        },
+        "min": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "max",
+        "min"
+      ],
+      "type": "object"
+    },
+    "Mode": {
+      "enum": [
+        "fast",
+        "slow"
+      ],
+      "type": "string"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "configure",
+      "params": [
+        {
+          "default": 3,
+          "name": "retries",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 2.5,
+          "name": "timeout",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 1,
+          "name": "scale",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": false,
+          "name": "verbose",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "default": "plain",
+          "name": "label",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": "",
+          "name": "owner",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": null,
+          "name": "note",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": [],
+          "name": "tags",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": [
+            1,
+            2,
+            3
+          ],
+          "name": "levels",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": -5,
+          "name": "offset",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": "",
+          "name": "payload",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": "SGk=",
+          "name": "greeting_bytes",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": "fast",
+          "name": "mode",
+          "schema": {
+            "$ref": "#/$defs/Mode"
+          }
+        },
+        {
+          "default": {
+            "max": 10,
+            "min": 1
+          },
+          "name": "limits",
+          "schema": {
+            "$ref": "#/$defs/Limits"
+          }
+        },
+        {
+          "default": {
+            "a": 0.5,
+            "b": 1
+          },
+          "name": "weights",
+          "schema": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          }
+        },
+        {
+          "default": "Say \"hi\"\\ \n\t\u0001 é 日本語 😀",
+          "name": "title",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": 9007199254740991,
+          "name": "big",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": "hello",
+          "name": "owned",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": "bye",
+          "name": "converted",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": "from",
+          "name": "built",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": 7,
+          "name": "maybe",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": 1e+21,
+          "name": "huge",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": [
+            [
+              1
+            ],
+            []
+          ],
+          "name": "grid",
+          "schema": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "required_last",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Tuning",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

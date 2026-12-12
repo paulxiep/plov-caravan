@@ -1,0 +1,246 @@
+{
+  "$defs": {
+    "BTreeMap": {
+      "enum": [
+        "x"
+      ],
+      "type": "string"
+    },
+    "Box": {
+      "additionalProperties": false,
+      "properties": {
+        "inner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Box"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Bytes": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "contentEncoding": "base64",
+          "type": "string"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "type": "object"
+    },
+    "Debug": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "HashMap": {
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "type": "object"
+    },
+    "Option": {
+      "enum": [
+        "None",
+        "Some"
+      ],
+      "type": "string"
+    },
+    "Result": {
+      "enum": [
+        "Err",
+        "Ok"
+      ],
+      "type": "string"
+    },
+    "RpcError": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    },
+    "Self": {
+      "additionalProperties": false,
+      "properties": {
+        "box": {
+          "$ref": "#/$defs/Box"
+        },
+        "btree_map": {
+          "$ref": "#/$defs/BTreeMap"
+        },
+        "bytes": {
+          "$ref": "#/$defs/Bytes"
+        },
+        "crate": {
+          "type": "string"
+        },
+        "debug": {
+          "$ref": "#/$defs/Debug"
+        },
+        "hash_map": {
+          "$ref": "#/$defs/HashMap"
+        },
+        "option": {
+          "$ref": "#/$defs/Option"
+        },
+        "result": {
+          "$ref": "#/$defs/Result"
+        },
+        "rpc_error": {
+          "$ref": "#/$defs/RpcError"
+        },
+        "self": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Self"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "send": {
+          "$ref": "#/$defs/Send"
+        },
+        "some": {
+          "$ref": "#/$defs/Some"
+        },
+        "string": {
+          "$ref": "#/$defs/String"
+        },
+        "super": {
+          "type": "string"
+        },
+        "vec": {
+          "$ref": "#/$defs/Vec"
+        },
+        "wire_shape": {
+          "$ref": "#/$defs/WireShape"
+        }
+      },
+      "required": [
+        "box",
+        "btree_map",
+        "bytes",
+        "crate",
+        "debug",
+        "hash_map",
+        "option",
+        "result",
+        "rpc_error",
+        "send",
+        "some",
+        "string",
+        "super",
+        "vec",
+        "wire_shape"
+      ],
+      "type": "object"
+    },
+    "Send": {
+      "enum": [
+        "Sync"
+      ],
+      "type": "string"
+    },
+    "Some": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "String": {
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "type": "object"
+    },
+    "Vec": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "WireShape": {
+      "enum": [
+        "a"
+      ],
+      "type": "string"
+    }
+  },
+  "errors": {
+    "Other": {
+      "details": {
+        "$ref": "#/$defs/Result"
+      }
+    },
+    "Sized": {}
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Other"
+      ],
+      "name": "other",
+      "params": []
+    },
+    {
+      "errors": [
+        "Other",
+        "Sized"
+      ],
+      "name": "self",
+      "params": [
+        {
+          "name": "self",
+          "schema": {
+            "$ref": "#/$defs/Self"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Self"
+      }
+    }
+  ],
+  "name": "Self",
+  "schemaVersion": "0.1.0",
+  "version": "3.1.4"
+}

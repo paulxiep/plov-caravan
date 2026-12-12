@@ -1,0 +1,5 @@
+error: ../descriptions/default-filter.interface.json: methods.run.params.filter: the default of parameter `filter` is not a value of the parameter's type: the struct Filter has no field "zzz"
+  --> tests/trybuild/fail/description_default_unknown_field.rs:15:26
+   |
+15 |         #[default(json = "{\"active\":true,\"zzz\":1}")] filter: Filter,
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

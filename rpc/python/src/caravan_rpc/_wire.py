@@ -35,8 +35,9 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from . import _codec, _registry
-from ._errors import BadArgumentError, RpcRemoteError
+from . import _codec, _interface, _registry
+from ._description import Version
+from ._errors import BadArgumentError, RpcDeclaredError, RpcRemoteError
 from ._trace import trace_context
 
 WIRE_VERSION = "2"
@@ -69,7 +70,11 @@ CODE_INTERNAL = "internal"
 CODE_UNAVAILABLE = "unavailable"
 
 _DUMMY_TOKEN = "caravan-dummy-constant-time-token"
-_SEMVER_RE = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", re.ASCII)
+# What can belong to an identity: a token in a message is bounded on both
+# sides by the start or end of the message or a character outside this set.
+_IDENTITY_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@._-+"
+)
 # HTTP parameter values are tokens or quoted strings (RFC 9110 section 5.6.6).
 _HTTP_TOKEN = r"[A-Za-z0-9!#$%&'*+.^_`|~-]+"
 _HTTP_QUOTED_STRING = r'"(?:[\t !#-\[\]-~\x80-\xff]|\\[\t -~\x80-\xff])*"'
@@ -99,40 +104,91 @@ def dump_json_strict(obj: Any) -> bytes:
     return json.dumps(obj, allow_nan=False).encode("utf-8")
 
 
-def _parse_semver(ver: str) -> tuple[int, int, int] | None:
-    m = _SEMVER_RE.fullmatch(ver)
-    if m is None:
+def parse_version(text: str) -> Version | None:
+    """Parse an interface version ``M.n.p``, or return ``None`` if it is not one.
+
+    The description model's grammar (``wire/interface.md`` §8), the same for
+    a header as for a description file: three components of ASCII digits
+    separated by ``.``, nothing before or after, no leading zero on a
+    component of more than one digit, each at most 9007199254740991.
+    """
+    try:
+        return Version.parse(text)
+    except ValueError:
         return None
-    return int(m.group(1)), int(m.group(2)), int(m.group(3))
+
+
+def _token_at(text: str, token: str) -> int:
+    """Offset of the first occurrence of ``token`` in ``text`` that is a token
+    of its own (bounded by the ends of ``text`` or characters outside
+    ``_IDENTITY_CHARS``), or -1."""
+    start = 0
+    while token:
+        at = text.find(token, start)
+        if at < 0:
+            break
+        end = at + len(token)
+        if (at == 0 or text[at - 1] not in _IDENTITY_CHARS) and (
+            end == len(text) or text[end] not in _IDENTITY_CHARS
+        ):
+            return at
+        start = at + 1
+    return -1
+
+
+def _without_echo(message: str, header_val: str, named: str) -> str:
+    """``message``, unless it repeats the caller's header as a token of its own.
+
+    ``named`` is what the answer must name (the provider's identity, or the
+    bare provider's name); it is taken out before looking, so a header that it
+    contains is not mistaken for an echo. A message whose prose happens to spell
+    the header (a header ``serves``, say) gives way to ``named`` alone.
+    """
+    if not header_val:
+        return message
+    at = _token_at(message, named)
+    rest = message if at < 0 else message[:at] + " " + message[at + len(named) :]
+    return named if _token_at(rest, header_val) >= 0 else message
 
 
 def check_interface_header(
     header_val: str, iface_name: str, provider_version: str | None
 ) -> str | None:
-    """Validate ``X-Caravan-Rpc-Interface``; return error message or ``None`` if valid."""
-    if not header_val:
-        if provider_version:
-            return (
-                f"missing {HEADER_INTERFACE} header; "
-                f"provider serves {iface_name}@{provider_version}"
-            )
-        return f"missing {HEADER_INTERFACE} header; expected {iface_name}"
+    """Wire 2 Step 5: return the ``interface-mismatch`` message, or ``None`` when served.
 
+    A provider with no version serves the bare name only. A described provider
+    at ``M.n.p`` serves ``<name>@<M.k.q>`` with the same name and major and
+    ``k <= n``. Every refusal by a described provider names its identity
+    ``<name>@<M.n.p>`` exactly once, as a token; no such answer repeats the
+    caller's header as a token of its own (a compatible-looking caller version
+    alone may appear). A provider with no version answers in its long-standing
+    wording, which does quote the header.
+    """
     if not provider_version:
+        if not header_val:
+            return f"missing {HEADER_INTERFACE} header; expected {iface_name}"
         if header_val != iface_name:
             return f"interface mismatch: expected {iface_name!r}, got {header_val!r}"
         return None
 
-    if "@" not in header_val:
-        return f"provider serves {iface_name}@{provider_version}; got {header_val!r}"
-    hdr_iface, hdr_ver = header_val.split("@", 1)
-    if hdr_iface != iface_name:
-        return f"provider serves {iface_name}@{provider_version}; got {header_val!r}"
-    prov = _parse_semver(provider_version)
-    req = _parse_semver(hdr_ver)
-    if prov is None or req is None or req[0] != prov[0] or req[1] > prov[1]:
-        return f"provider serves {iface_name}@{provider_version}; incompatible client {header_val!r}"
-    return None
+    identity = f"{iface_name}@{provider_version}"
+    provider = parse_version(provider_version)
+    if not header_val:
+        message = f"missing {HEADER_INTERFACE} header; provider serves {identity}"
+    elif provider is None:
+        message = f"provider version is not M.n.p; provider serves {identity}"
+    else:
+        caller_name, at, caller_version = header_val.partition("@")
+        caller = parse_version(caller_version)
+        if not at or caller_name != iface_name:
+            message = f"interface mismatch: provider serves {identity}"
+        elif caller is None:
+            message = f"caller version is not M.n.p; provider serves {identity}"
+        elif provider.serves(caller):
+            return None
+        else:
+            message = f"incompatible caller version {caller}; provider serves {identity}"
+    return _without_echo(message, header_val, identity)
 
 
 def _check_bearer_token(auth_header: str, expected_token: str | None) -> bool:
@@ -453,9 +509,15 @@ class WireServer:
         interface at that moment, as a local client does; this is how the
         serving path registers every route. ``impl`` pins one object instead,
         for driving the wire core directly (tests).
+
+        ``version`` is the ``M.n.p`` of the interface's description: Step 5
+        then serves ``<name>@<M.k.q>`` callers it is compatible with. Without
+        it the route serves the bare name only.
         """
         if not getattr(interface_cls, "__caravan_wagon__", False):
             raise TypeError(f"{interface_cls.__name__} is not @wagon-decorated")
+        if version is not None and parse_version(version) is None:
+            raise ValueError(f"{interface_cls.__name__}: version {version!r} is not M.n.p")
         _codec.bind_interface(interface_cls)
         with self._lock:
             self._interfaces[interface_cls.__name__] = InterfaceEntry(
@@ -645,18 +707,29 @@ class WireServer:
         return fn, route.entry.interface_cls.__caravan_methods__[route.method_name]
 
     @staticmethod
-    def _remote_error(exc: RpcRemoteError) -> WireResponse:
+    def _remote_error(route: _Route, exc: RpcRemoteError) -> WireResponse:
+        declared = isinstance(exc, RpcDeclaredError)
+        if declared and not _interface.lists_error(
+            route.entry.interface_cls, route.method_name, type(exc)
+        ):
+            # A declared error the method does not list is the author's bug:
+            # it is answered as any other undeclared exception.
+            traceback.print_exc(file=sys.stderr)
+            return _error_response(200, type(exc).__name__, str(exc))
         if not isinstance(exc.code, str) or not exc.code or not isinstance(exc.message, str):
             return _error_response(
                 500, CODE_INTERNAL, "logical error requires a non-empty string code and a string message"
             )
         try:
+            details, has_details = (
+                _interface.wire_details(exc) if declared else (exc.details, exc.has_details)
+            )
             return _error_response(
                 200,
                 exc.code,
                 exc.message,
-                details=exc.details,
-                has_details=exc.has_details,
+                details=details,
+                has_details=has_details,
             )
         except Exception as enc_exc:
             return _error_response(500, CODE_INTERNAL, f"encode error details: {enc_exc}")
@@ -715,7 +788,7 @@ class WireServer:
                 route.headers.get(HEADER_TRACESTATE, ""),
             )
         except RpcRemoteError as exc:
-            return self._remote_error(exc)
+            return self._remote_error(route, exc)
         except Exception as exc:
             traceback.print_exc(file=sys.stderr)
             return _error_response(200, type(exc).__name__, str(exc))
@@ -764,7 +837,7 @@ class WireServer:
                 lease,
             )
         except RpcRemoteError as exc:
-            return self._remote_error(exc)
+            return self._remote_error(route, exc)
         except Exception as exc:
             traceback.print_exc(file=sys.stderr)
             return _error_response(200, type(exc).__name__, str(exc))

@@ -1,0 +1,11 @@
+error: ../descriptions/drift.interface.json: methods.relay.params[0] is "from", but parameter 1 of `relay` has the wire name "to"
+  --> tests/trybuild/fail/description_drift_params_swapped.rs:15:21
+   |
+15 |     fn relay(&self, to: String, from: String) -> Result<String, RelayError>;
+   |                     ^^
+
+error: ../descriptions/drift.interface.json: methods.relay.params[1] is "to", but parameter 2 of `relay` has the wire name "from"
+  --> tests/trybuild/fail/description_drift_params_swapped.rs:15:33
+   |
+15 |     fn relay(&self, to: String, from: String) -> Result<String, RelayError>;
+   |                                 ^^^^

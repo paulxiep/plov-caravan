@@ -20,6 +20,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -284,11 +285,13 @@ func runPairCase(providerCmd, callerCmd []string, pc PairCase, wait time.Duratio
 	if err != nil {
 		return err
 	}
-	ports, err := allocatePorts("{port}")
+	ports, release, err := allocatePorts("{port}")
 	if err != nil {
 		_ = relayLn.Close()
 		return err
 	}
+	// Deferred first, so it runs after both children have been stopped.
+	defer release()
 	providerURL := "http://127.0.0.1:" + ports["{port}"]
 	proxy := peer.NewRecordingProxy(providerURL)
 	relay := &httptest.Server{Listener: relayLn, Config: &http.Server{Handler: proxy}}
@@ -298,7 +301,11 @@ func runPairCase(providerCmd, callerCmd []string, pc PairCase, wait time.Duratio
 	subst := portSubstituter(ports)
 
 	providerOut := &lineLog{}
-	provider, err := startChild(providerCmd, childEnv(pc.Provider.Settings, subst), wait, false, providerOut.add)
+	announced := newAnnouncement()
+	provider, err := startChild(providerCmd, childEnv(pc.Provider.Settings, subst), wait, false, func(line string) {
+		providerOut.add(line)
+		announced.line(line)
+	})
 	if err != nil {
 		return fmt.Errorf("provider: %w", err)
 	}
@@ -320,8 +327,15 @@ func runPairCase(providerCmd, callerCmd []string, pc PairCase, wait time.Duratio
 		}
 	}()
 
-	// A provider that exits fails the case at once, not at the deadline.
-	if herr := waitHealthyUnless(providerURL, wait, provider.exited); herr != nil {
+	// Nothing connects to the provider's port before the provider has
+	// announced that it holds it (listening.go). A provider that exits fails
+	// the case at once, not at the deadline.
+	deadline := time.Now().Add(wait)
+	assigned, _ := strconv.Atoi(ports["{port}"])
+	if err := announced.wait("provider", assigned, deadline, provider.exited, provider.status); err != nil {
+		return err
+	}
+	if herr := waitHealthyUnless(providerURL, time.Until(deadline), provider.exited); herr != nil {
 		select {
 		case <-provider.exited:
 			return fmt.Errorf("provider exited with status %d before it was healthy", provider.exitCode)
@@ -348,7 +362,10 @@ func runPairCase(providerCmd, callerCmd []string, pc PairCase, wait time.Duratio
 	if err := checkRelayed(proxy.Exchanges(), pc.Expect.Observed); err != nil {
 		return err
 	}
-	return checkReported(got, pc.Expect.Reported)
+	if err := checkReported(got, pc.Expect.Reported); err != nil {
+		return err
+	}
+	return stillRunning("provider", provider.exited, provider.status)
 }
 
 // checkCallerLine checks that the caller exited 0 having written exactly one

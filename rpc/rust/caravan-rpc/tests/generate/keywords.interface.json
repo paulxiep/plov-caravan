@@ -1,0 +1,883 @@
+{
+  "$defs": {
+    "Keywords": {
+      "additionalProperties": false,
+      "properties": {
+        "abstract": {
+          "type": "boolean"
+        },
+        "as": {
+          "type": "boolean"
+        },
+        "async": {
+          "type": "boolean"
+        },
+        "auto": {
+          "type": "boolean"
+        },
+        "await": {
+          "type": "boolean"
+        },
+        "become": {
+          "type": "boolean"
+        },
+        "box": {
+          "type": "boolean"
+        },
+        "break": {
+          "type": "boolean"
+        },
+        "const": {
+          "type": "boolean"
+        },
+        "continue": {
+          "type": "boolean"
+        },
+        "crate": {
+          "type": "boolean"
+        },
+        "default": {
+          "type": "boolean"
+        },
+        "do": {
+          "type": "boolean"
+        },
+        "dyn": {
+          "type": "boolean"
+        },
+        "else": {
+          "type": "boolean"
+        },
+        "enum": {
+          "type": "boolean"
+        },
+        "extern": {
+          "type": "boolean"
+        },
+        "false": {
+          "type": "boolean"
+        },
+        "final": {
+          "type": "boolean"
+        },
+        "fn": {
+          "type": "boolean"
+        },
+        "for": {
+          "type": "boolean"
+        },
+        "gen": {
+          "type": "boolean"
+        },
+        "if": {
+          "type": "boolean"
+        },
+        "impl": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": "boolean"
+        },
+        "let": {
+          "type": "boolean"
+        },
+        "loop": {
+          "type": "boolean"
+        },
+        "macro": {
+          "type": "boolean"
+        },
+        "macro_rules": {
+          "type": "boolean"
+        },
+        "match": {
+          "type": "boolean"
+        },
+        "mod": {
+          "type": "boolean"
+        },
+        "move": {
+          "type": "boolean"
+        },
+        "mut": {
+          "type": "boolean"
+        },
+        "override": {
+          "type": "boolean"
+        },
+        "priv": {
+          "type": "boolean"
+        },
+        "pub": {
+          "type": "boolean"
+        },
+        "raw": {
+          "type": "boolean"
+        },
+        "ref": {
+          "type": "boolean"
+        },
+        "return": {
+          "type": "boolean"
+        },
+        "safe": {
+          "type": "boolean"
+        },
+        "self": {
+          "type": "boolean"
+        },
+        "static": {
+          "type": "boolean"
+        },
+        "struct": {
+          "type": "boolean"
+        },
+        "super": {
+          "type": "boolean"
+        },
+        "trait": {
+          "type": "boolean"
+        },
+        "true": {
+          "type": "boolean"
+        },
+        "try": {
+          "type": "boolean"
+        },
+        "type": {
+          "$ref": "#/$defs/Kw"
+        },
+        "typeof": {
+          "type": "boolean"
+        },
+        "union": {
+          "type": "boolean"
+        },
+        "unsafe": {
+          "type": "boolean"
+        },
+        "unsized": {
+          "type": "boolean"
+        },
+        "use": {
+          "type": "boolean"
+        },
+        "virtual": {
+          "type": "boolean"
+        },
+        "where": {
+          "type": "boolean"
+        },
+        "while": {
+          "type": "boolean"
+        },
+        "yield": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "abstract",
+        "as",
+        "async",
+        "auto",
+        "await",
+        "become",
+        "box",
+        "break",
+        "const",
+        "continue",
+        "crate",
+        "default",
+        "do",
+        "dyn",
+        "else",
+        "enum",
+        "extern",
+        "false",
+        "final",
+        "fn",
+        "for",
+        "gen",
+        "if",
+        "impl",
+        "in",
+        "let",
+        "loop",
+        "macro",
+        "macro_rules",
+        "match",
+        "mod",
+        "move",
+        "mut",
+        "override",
+        "priv",
+        "pub",
+        "raw",
+        "ref",
+        "return",
+        "safe",
+        "self",
+        "static",
+        "struct",
+        "super",
+        "trait",
+        "true",
+        "try",
+        "type",
+        "typeof",
+        "union",
+        "unsafe",
+        "unsized",
+        "use",
+        "virtual",
+        "where",
+        "while",
+        "yield"
+      ],
+      "type": "object"
+    },
+    "Kw": {
+      "enum": [
+        "Self",
+        "abstract",
+        "as",
+        "async",
+        "auto",
+        "await",
+        "become",
+        "box",
+        "break",
+        "const",
+        "continue",
+        "crate",
+        "default",
+        "do",
+        "dyn",
+        "else",
+        "enum",
+        "extern",
+        "false",
+        "final",
+        "fn",
+        "for",
+        "gen",
+        "if",
+        "impl",
+        "in",
+        "let",
+        "loop",
+        "macro",
+        "macro_rules",
+        "match",
+        "mod",
+        "move",
+        "mut",
+        "override",
+        "priv",
+        "pub",
+        "raw",
+        "ref",
+        "return",
+        "safe",
+        "self",
+        "static",
+        "struct",
+        "super",
+        "trait",
+        "true",
+        "try",
+        "type",
+        "typeof",
+        "union",
+        "unsafe",
+        "unsized",
+        "use",
+        "virtual",
+        "where",
+        "while",
+        "yield"
+      ],
+      "type": "string"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "abstract",
+      "params": []
+    },
+    {
+      "name": "as",
+      "params": []
+    },
+    {
+      "name": "async",
+      "params": []
+    },
+    {
+      "name": "auto",
+      "params": []
+    },
+    {
+      "name": "await",
+      "params": []
+    },
+    {
+      "name": "become",
+      "params": []
+    },
+    {
+      "name": "box",
+      "params": []
+    },
+    {
+      "name": "break",
+      "params": []
+    },
+    {
+      "name": "const",
+      "params": []
+    },
+    {
+      "name": "continue",
+      "params": []
+    },
+    {
+      "name": "crate",
+      "params": []
+    },
+    {
+      "name": "default",
+      "params": []
+    },
+    {
+      "name": "do",
+      "params": []
+    },
+    {
+      "name": "dyn",
+      "params": []
+    },
+    {
+      "name": "else",
+      "params": []
+    },
+    {
+      "name": "enum",
+      "params": []
+    },
+    {
+      "name": "extern",
+      "params": []
+    },
+    {
+      "name": "false",
+      "params": []
+    },
+    {
+      "name": "final",
+      "params": []
+    },
+    {
+      "name": "fn",
+      "params": [
+        {
+          "name": "abstract",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "as",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "async",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "auto",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "await",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "become",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "box",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "break",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "const",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "continue",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "crate",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "default",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "do",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "dyn",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "else",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "enum",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "extern",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "false",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "final",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "fn",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "for",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "gen",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "if",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "impl",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "in",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "let",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "loop",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "macro",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "macro_rules",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "match",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "mod",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "move",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "mut",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "override",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "priv",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "pub",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "raw",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "ref",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "return",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "safe",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "self",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "static",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "struct",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "super",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "trait",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "true",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "try",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "type",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "typeof",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "union",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "unsafe",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "unsized",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "use",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "virtual",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "where",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "while",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "yield",
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Keywords"
+      }
+    },
+    {
+      "name": "for",
+      "params": []
+    },
+    {
+      "name": "gen",
+      "params": []
+    },
+    {
+      "name": "if",
+      "params": []
+    },
+    {
+      "name": "impl",
+      "params": []
+    },
+    {
+      "name": "in",
+      "params": []
+    },
+    {
+      "name": "let",
+      "params": []
+    },
+    {
+      "name": "loop",
+      "params": []
+    },
+    {
+      "name": "macro",
+      "params": []
+    },
+    {
+      "name": "macro_rules",
+      "params": []
+    },
+    {
+      "name": "match",
+      "params": []
+    },
+    {
+      "name": "mod",
+      "params": []
+    },
+    {
+      "name": "move",
+      "params": []
+    },
+    {
+      "name": "mut",
+      "params": []
+    },
+    {
+      "name": "override",
+      "params": []
+    },
+    {
+      "name": "priv",
+      "params": []
+    },
+    {
+      "name": "pub",
+      "params": []
+    },
+    {
+      "name": "raw",
+      "params": []
+    },
+    {
+      "name": "ref",
+      "params": []
+    },
+    {
+      "name": "return",
+      "params": []
+    },
+    {
+      "name": "safe",
+      "params": []
+    },
+    {
+      "name": "self",
+      "params": []
+    },
+    {
+      "name": "static",
+      "params": []
+    },
+    {
+      "name": "struct",
+      "params": []
+    },
+    {
+      "name": "super",
+      "params": []
+    },
+    {
+      "name": "trait",
+      "params": []
+    },
+    {
+      "name": "true",
+      "params": []
+    },
+    {
+      "name": "try",
+      "params": []
+    },
+    {
+      "name": "type",
+      "params": []
+    },
+    {
+      "name": "typeof",
+      "params": []
+    },
+    {
+      "name": "union",
+      "params": []
+    },
+    {
+      "name": "unsafe",
+      "params": []
+    },
+    {
+      "name": "unsized",
+      "params": []
+    },
+    {
+      "name": "use",
+      "params": []
+    },
+    {
+      "name": "virtual",
+      "params": []
+    },
+    {
+      "name": "where",
+      "params": []
+    },
+    {
+      "name": "while",
+      "params": []
+    },
+    {
+      "name": "yield",
+      "params": []
+    }
+  ],
+  "name": "Keywords",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

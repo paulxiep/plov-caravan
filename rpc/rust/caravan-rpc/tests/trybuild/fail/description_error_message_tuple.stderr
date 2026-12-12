@@ -1,0 +1,5 @@
+error: WagonError: declared error `CardDeclined` carries the provider's message in a named field; write `CardDeclined { message: String }`
+  --> tests/trybuild/fail/description_error_message_tuple.rs:17:5
+   |
+17 |     CardDeclined(CardDeclinedDetails),
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

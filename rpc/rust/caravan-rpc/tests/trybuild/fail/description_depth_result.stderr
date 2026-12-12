@@ -1,0 +1,5 @@
+error: ../../../../../../conformance/wire/testdata/canonical/accept/nesting-type-limit.interface.json: method `get`, result: the type nests 252 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+ --> tests/trybuild/fail/description_depth_result.rs:9:29
+  |
+9 |     fn get(&self) -> Result<Vec<String>, caravan_rpc::RpcError>;
+  |                             ^^^

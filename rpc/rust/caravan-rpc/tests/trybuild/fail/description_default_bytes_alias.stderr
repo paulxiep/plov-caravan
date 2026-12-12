@@ -1,0 +1,5 @@
+error: ../descriptions/bytes-spelled.interface.json: methods.run.params.c has the default "SGk=" in the file, but parameter `c` defaults to "SG8=" in Rust (`b"Ho"`)
+  --> tests/trybuild/fail/description_default_bytes_alias.rs:14:21
+   |
+14 |         #[default = b"Ho"] c: B,
+   |                     ^^^^^

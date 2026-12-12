@@ -1,0 +1,153 @@
+{
+  "$defs": {
+    "Comment": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "edited_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "parent_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "replies": {
+          "items": {
+            "$ref": "#/$defs/Comment"
+          },
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        }
+      },
+      "required": [
+        "body",
+        "id",
+        "parent_id",
+        "replies",
+        "status"
+      ],
+      "type": "object"
+    },
+    "RetryAfter": {
+      "additionalProperties": false,
+      "properties": {
+        "wait_ms": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "wait_ms"
+      ],
+      "type": "object"
+    },
+    "Status": {
+      "enum": [
+        "hidden",
+        "visible"
+      ],
+      "type": "string"
+    }
+  },
+  "errors": {
+    "NotFound": {},
+    "RateLimited": {
+      "details": {
+        "$ref": "#/$defs/RetryAfter"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "get_thread",
+      "params": [
+        {
+          "name": "id",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": 3,
+          "name": "depth",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Comment"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    {
+      "errors": [
+        "NotFound"
+      ],
+      "name": "delete_comment",
+      "params": [
+        {
+          "name": "id",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    {
+      "errors": [
+        "NotFound",
+        "RateLimited"
+      ],
+      "name": "post_comment",
+      "params": [
+        {
+          "name": "body",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "parent_id",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": "visible",
+          "name": "status",
+          "schema": {
+            "$ref": "#/$defs/Status"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Comment"
+      }
+    }
+  ],
+  "name": "Comments",
+  "schemaVersion": "0.1.0",
+  "version": "1.4.0"
+}

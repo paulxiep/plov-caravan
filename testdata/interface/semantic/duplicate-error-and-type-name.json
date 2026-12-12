@@ -1,0 +1,39 @@
+{
+  "$defs": {
+    "Card": {
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "Card": {}
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Card"
+      ],
+      "name": "charge",
+      "params": [
+        {
+          "name": "card",
+          "schema": {
+            "$ref": "#/$defs/Card"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

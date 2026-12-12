@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: ../descriptions/errors-extra.interface.json: methods.charge.errors lists "Frozen", but `ChargeError` has no variant with that name
+  --> tests/trybuild/fail/description_error_file_extra.rs:29:60
+   |
+29 |     fn charge(&self, amount_cents: i64) -> Result<Receipt, ChargeError>;
+   |                                                            ^^^^^^^^^^^ evaluation of `_::_` failed here

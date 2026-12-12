@@ -1,0 +1,107 @@
+{
+  "$defs": {
+    "CardDeclinedDetails": {
+      "additionalProperties": false,
+      "properties": {
+        "attempts": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "attempts",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "OverdrawnDetails": {
+      "additionalProperties": false,
+      "properties": {
+        "balance": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "balance"
+      ],
+      "type": "object"
+    },
+    "Receipt": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "CardDeclined": {
+      "details": {
+        "$ref": "#/$defs/CardDeclinedDetails"
+      }
+    },
+    "LimitExceeded": {},
+    "Other": {},
+    "Overdrawn": {
+      "details": {
+        "$ref": "#/$defs/OverdrawnDetails"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Overdrawn"
+      ],
+      "name": "balance",
+      "params": [
+        {
+          "name": "account",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "errors": [
+        "CardDeclined",
+        "LimitExceeded",
+        "Other"
+      ],
+      "name": "charge",
+      "params": [
+        {
+          "name": "amount_cents",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Receipt"
+      }
+    },
+    {
+      "errors": [
+        "LimitExceeded"
+      ],
+      "name": "ping",
+      "params": []
+    }
+  ],
+  "name": "Ledger",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

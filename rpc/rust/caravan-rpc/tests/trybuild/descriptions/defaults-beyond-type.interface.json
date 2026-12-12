@@ -1,0 +1,259 @@
+{
+  "$defs": {
+    "Plan": {
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "steps"
+      ],
+      "type": "object"
+    },
+    "Policy": {
+      "additionalProperties": false,
+      "properties": {
+        "retries": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "retries"
+      ],
+      "type": "object"
+    },
+    "Step": {
+      "additionalProperties": false,
+      "properties": {
+        "n": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "deep",
+      "params": [
+        {
+          "default": {
+            "steps": [
+              {
+                "n": 1
+              },
+              {
+                "n": 999
+              }
+            ]
+          },
+          "name": "v",
+          "schema": {
+            "$ref": "#/$defs/Plan"
+          }
+        }
+      ]
+    },
+    {
+      "name": "edges",
+      "params": [
+        {
+          "default": 255,
+          "name": "a",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": -128,
+          "name": "b",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": [
+            65535
+          ],
+          "name": "c",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": 0.5,
+          "name": "d",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 9007199254740991,
+          "name": "e",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": -9007199254740991,
+          "name": "f",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "field",
+      "params": [
+        {
+          "default": {
+            "retries": 300
+          },
+          "name": "v",
+          "schema": {
+            "$ref": "#/$defs/Policy"
+          }
+        }
+      ]
+    },
+    {
+      "name": "list",
+      "params": [
+        {
+          "default": [
+            1,
+            70000
+          ],
+          "name": "v",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ]
+    },
+    {
+      "name": "map",
+      "params": [
+        {
+          "default": {
+            "a": 1,
+            "b": -129
+          },
+          "name": "v",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ]
+    },
+    {
+      "name": "negative",
+      "params": [
+        {
+          "default": -1,
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "option",
+      "params": [
+        {
+          "default": 256,
+          "name": "v",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "overflow",
+      "params": [
+        {
+          "default": 1e+40,
+          "name": "v",
+          "schema": {
+            "type": "number"
+          }
+        }
+      ]
+    },
+    {
+      "name": "plain",
+      "params": [
+        {
+          "default": 300,
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "rounded",
+      "params": [
+        {
+          "default": 0.1,
+          "name": "v",
+          "schema": {
+            "type": "number"
+          }
+        }
+      ]
+    },
+    {
+      "name": "unsigned",
+      "params": [
+        {
+          "default": -1,
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "wide",
+      "params": [
+        {
+          "default": -2147483649,
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Runner",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

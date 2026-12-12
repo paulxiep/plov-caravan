@@ -1,0 +1,79 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "bytes",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "list",
+      "params": [
+        {
+          "default": [
+            1,
+            2
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "opt",
+      "params": [
+        {
+          "default": [
+            1,
+            2
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": [
+          "array",
+          "null"
+        ]
+      }
+    }
+  ],
+  "name": "ShadowVec",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

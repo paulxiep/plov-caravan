@@ -1,0 +1,71 @@
+{
+  "$defs": {
+    "Shortfall": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "type": "integer"
+        },
+        "item": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "available",
+        "item"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "Insufficient": {
+      "details": {
+        "$ref": "#/$defs/Shortfall"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "stock",
+      "params": [
+        {
+          "name": "item",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "errors": [
+        "Insufficient"
+      ],
+      "name": "take",
+      "params": [
+        {
+          "name": "item",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": 1,
+          "name": "count",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    }
+  ],
+  "name": "Tally",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

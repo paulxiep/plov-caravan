@@ -1,0 +1,5 @@
+error: a #[wagon] method cannot be bounded `where Self: Sized`: the provider is served as `dyn Trait`, on which such a method cannot be called; mark local-only traits with #[wagon(local)]
+ --> tests/trybuild/fail/wagon_method_where_clause.rs:9:9
+  |
+9 |         Self: Sized;
+  |         ^^^^^^^^^^^

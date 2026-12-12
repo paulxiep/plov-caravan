@@ -1,0 +1,127 @@
+# The version an export given no version keeps from the bytes of the file it
+# writes over, by the one rule both Rust crates read it with: one case a
+# line, the version kept (or - for none), a tab, and the file's bytes, written
+# with the escapes \\, \n, \r, \t and \xHH (a line with no tab: an empty
+# file). Read by the tests of caravan-rpc (the export) and of
+# caravan-rpc-macros (the build that offers the export).
+1.2.3	{"version": "1.2.3"}
+1.2.3	\xEF\xBB\xBF{"version": "1.2.3"}
+1.2.3	\xEF\xBB\xBF\n {"version": "1.2.3"}
+-	\xEF\xBB\xBF\xEF\xBB\xBF{"version": "1.2.3"}
+-	{"version": "1.2.3"}\xEF\xBB\xBF
+-	\xFE\xFF{"version": "1.2.3"}
+-	\xEF\xBB{"version": "1.2.3"}
+-	\xEF\xBB\xBF
+-
+2.0.0	\xEF\xBB\xBF{\n  "format": "build.caravanserai.interface",\n  "methods": [],\n  "name": "Sample",\n  "schemaVersion": "0.1.0",\n  "version": "2.0.0"\n}\n
+0.3.1	\xEF\xBB\xBF{\n  "format": "build.caravanserai.interface",\n  "methods": [],\n  "name": "Sample",\n  "schemaVersion": "0.1.0",\n  "version": "0.3.1"\n}\n
+0.3.1	{\r\n  "version": "0.3.1"\r\n}\r\n
+0.3.1	{\n    "version": "0.3.1"\n}
+0.3.1	\t {"version"\t:\r"0.3.1"} \n
+2.0.0	{"version": "\\u0032.0.0"}
+2.0.0	{"\\u0076ersion": "2.0.0"}
+2.0.0	{"version": "2\\u002e0.0"}
+2.0.0	{"a": {"version": "9.9.9"}, "b": [{"version": "8.8.8"}], "version": "2.0.0"}
+-	{"a": {"version": "9.9.9"}}
+-	[{"version": "1.0.0"}]
+-	"1.0.0"
+-	{}
+-	{"version": 3}
+-	{"version": null}
+-	{"version": true}
+-	{"version": ["1.0.0"]}
+-	{"version": {"v": "1.0.0"}}
+-	{"version": "1.0.0", "version": "1.0.0"}
+-	{"version": "1.0.0", "version": 1}
+-	{"Version": "1.0.0"}
+1.0.0	{"x": 1, "x": 2, "version": "1.0.0"}
+-	{"version": "1.2"}
+-	{"version": "01.2.3"}
+-	{"version": "1.2.3-rc1"}
+-	{"version": "1.2.3+build"}
+-	{"version": "v1.2.3"}
+-	{"version": " 1.2.3"}
+-	{"version": "1.2.9007199254740992"}
+9007199254740991.0.0	{"version": "9007199254740991.0.0"}
+0.0.0	{"version": "0.0.0"}
+-	{"version": "1.\\ud800.3"}
+-	{"version": "\\u0661.2.3"}
+-	{"version": "1.0.0\\u0000"}
+-	{"version": "1.0.0\x00"}
+1.0.0	{"x": "\\ud800", "version": "1.0.0"}
+1.0.0	{"x": "\\udc00\\ud800x", "version": "1.0.0"}
+1.0.0	{"x": "\\ud83d\\ude00\\"\\\\\\/\\b\\f\\n\\r\\t", "version": "1.0.0"}
+1.0.0	{"x": -0.5e+300, "y": 1e400, "z": [true, false, null, 0, -0, 1E-2], "version": "1.0.0"}
+-	{"x": 01, "version": "1.0.0"}
+-	{"x": 1., "version": "1.0.0"}
+-	{"x": .5, "version": "1.0.0"}
+-	{"x": +1, "version": "1.0.0"}
+-	{"x": 1e, "version": "1.0.0"}
+-	{"x": -, "version": "1.0.0"}
+-	{"x": nul, "version": "1.0.0"}
+-	{"x": True, "version": "1.0.0"}
+-	{"x": "a\tb", "version": "1.0.0"}
+-	{"x": "\\q", "version": "1.0.0"}
+-	{"x": "\\u12", "version": "1.0.0"}
+-	{"version": "1.0.0",}
+-	{"version": "1.0.0", }
+-	{,"version": "1.0.0"}
+-	{"x": [1,], "version": "1.0.0"}
+-	{"version": "1.0.0"
+-	{"version": "1.0.0
+-	{"version": "1.0.0"} x
+-	{"version": "1.0.0"}{}
+-	{"version" "1.0.0"}
+-	{"version": "1.0.0"]
+-	{'version': '1.0.0'}
+-	{version: "1.0.0"}
+-	{"version": "1.0.0"} // a comment
+-	\xFF{"version": "1.0.0"}
+-	{"x": "\xC3\x28", "version": "1.0.0"}
+-	{"x": "\xED\xA0\x80", "version": "1.0.0"}
+1.0.0	{"x": "\xC3\xA9", "y": "\xF0\x9F\x98\x80", "version": "1.0.0"}
+-	{"version": "1.0.0"}\x0C
+-	\x0B{"version": "1.0.0"}
+# Two version members, in each order, and beside a nested one or one in a
+# string: the reader refuses the first two as duplicate-key, and an export
+# keeps no version from them.
+-	{"version": "2.0.0", "version": "3.0.0"}
+-	{"version": "3.0.0", "version": "2.0.0"}
+-	{\n  "version": "2.0.0",\n  "version": "2.0.0"\n}\n
+-	{"\\u0076ersion": "2.0.0", "version": "3.0.0"}
+2.0.0	{"a": {"version": "3.0.0"}, "version": "2.0.0"}
+2.0.0	{"a": "\\"version\\": \\"3.0.0\\"", "version": "2.0.0"}
+-	{"a": "\\"version\\": \\"3.0.0\\""}
+-	{"version": "2.0"}
+-	{"version": "02.0.0"}
+-	{"version": "2.0.0-rc.1"}
+-	{"version": 2}
+-	{"version": 2.0}
+-	{"format": "build.caravanserai.interface", "name": "Sample"}
+-	{"version": "2.0.0"
+-	{"version": "2.0.
+-	{"version": "2.0.0"},
+# A published description with each fault of the byte form: the version is
+# kept. The faults: a byte-order mark, CRLF, no final newline, two final
+# newlines, four-space indentation, a space before a colon, two members on
+# one line, an escaped string, a number spelled otherwise, keys out of order,
+# a list out of order, a nullable pair out of order, an empty member, and a
+# void result.
+2.0.0	\xEF\xBB\xBF{\n  "format": "build.caravanserai.interface",\n  "methods": [],\n  "name": "Sample",\n  "schemaVersion": "0.1.0",\n  "version": "2.0.0"\n}\n
+2.0.0	{\r\n  "format": "build.caravanserai.interface",\r\n  "methods": [],\r\n  "name": "Sample",\r\n  "schemaVersion": "0.1.0",\r\n  "version": "2.0.0"\r\n}\r\n
+2.0.0	{\n  "format": "build.caravanserai.interface",\n  "methods": [],\n  "name": "Sample",\n  "schemaVersion": "0.1.0",\n  "version": "2.0.0"\n}
+2.0.0	{\n  "format": "build.caravanserai.interface",\n  "methods": [],\n  "name": "Sample",\n  "schemaVersion": "0.1.0",\n  "version": "2.0.0"\n}\n\n
+2.0.0	{\n    "format": "build.caravanserai.interface",\n    "methods": [],\n    "name": "Sample",\n    "schemaVersion": "0.1.0",\n    "version": "2.0.0"\n}\n
+2.0.0	{\n  "format": "build.caravanserai.interface",\n  "methods": [],\n  "name": "Sample",\n  "schemaVersion": "0.1.0",\n  "version" : "2.0.0"\n}\n
+2.0.0	{\n  "format": "build.caravanserai.interface",\n  "methods": [],\n  "name": "Sample",\n  "schemaVersion": "0.1.0", "version": "2.0.0"\n}\n
+2.0.0	{\n  "format": "build.caravanserai.interface",\n  "methods": [],\n  "name": "\\u0053ample",\n  "schemaVersion": "0.1.0",\n  "version": "2.0.0"\n}\n
+2.0.0	{\n  "format": "build.caravanserai.interface",\n  "methods": [\n    {\n      "name": "f",\n      "params": [\n        {\n          "default": 1.0,\n          "name": "x",\n          "schema": {\n            "type": "number"\n          }\n        }\n      ]\n    }\n  ],\n  "name": "Sample",\n  "schemaVersion": "0.1.0",\n  "version": "2.0.0"\n}\n
+2.0.0	{\n  "version": "2.0.0",\n  "format": "build.caravanserai.interface",\n  "methods": [],\n  "name": "Sample",\n  "schemaVersion": "0.1.0"\n}\n
+2.0.0	{\n  "$defs": {\n    "Tint": {\n      "enum": [\n        "red",\n        "blue"\n      ],\n      "type": "string"\n    }\n  },\n  "format": "build.caravanserai.interface",\n  "methods": [],\n  "name": "Sample",\n  "schemaVersion": "0.1.0",\n  "version": "2.0.0"\n}\n
+2.0.0	{\n  "format": "build.caravanserai.interface",\n  "methods": [\n    {\n      "name": "f",\n      "params": [\n        {\n          "name": "x",\n          "schema": {\n            "type": [\n              "null",\n              "string"\n            ]\n          }\n        }\n      ]\n    }\n  ],\n  "name": "Sample",\n  "schemaVersion": "0.1.0",\n  "version": "2.0.0"\n}\n
+2.0.0	{\n  "format": "build.caravanserai.interface",\n  "methods": [\n    {\n      "errors": [],\n      "name": "f",\n      "params": []\n    }\n  ],\n  "name": "Sample",\n  "schemaVersion": "0.1.0",\n  "version": "2.0.0"\n}\n
+2.0.0	{\n  "format": "build.caravanserai.interface",\n  "methods": [\n    {\n      "name": "f",\n      "params": [],\n      "result": {\n        "type": "null"\n      }\n    }\n  ],\n  "name": "Sample",\n  "schemaVersion": "0.1.0",\n  "version": "2.0.0"\n}\n
+# The same faults with two version members: no version is kept.
+-	\xEF\xBB\xBF{\n  "version": "2.0.0",\n  "version": "3.0.0"\n}\n
+-	{\r\n  "version": "2.0.0",\r\n  "version": "3.0.0"\r\n}\r\n
+-	{\n    "version": "2.0.0",\n    "version": "3.0.0"\n}

@@ -18,6 +18,18 @@ path = "src/bin/client_driver.rs"
 name = "conformance-rust-startup"
 path = "src/bin/startup_fixture.rs"
 
+[[bin]]
+name = "conformance-rust-described-server"
+path = "src/bin/described_server.rs"
+
+[[bin]]
+name = "conformance-rust-described-client"
+path = "src/bin/described_client_driver.rs"
+
+[[bin]]
+name = "conformance-rust-unsent-body"
+path = "src/bin/unsent_body.rs"
+
 [dependencies]
 caravan-rpc = { path = "../../../rpc/rust/caravan-rpc" }
 async-trait = "0.1"

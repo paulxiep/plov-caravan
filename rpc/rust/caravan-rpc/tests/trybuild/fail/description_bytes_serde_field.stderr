@@ -1,0 +1,59 @@
+error: WireShape: `spelled` is Vec<u8>, which Serde writes as a list of integers; write `#[serde(with = "caravan_rpc::codec::base64_bytes")]` on it, with that full path, or `caravan_rpc::Bytes` as its type, to send bytes
+  --> tests/trybuild/fail/description_bytes_serde_field.rs:29:18
+   |
+29 |     pub spelled: Vec<core::primitive::u8>,
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: WireShape: #[serde(with = ...)] is refused except for the SDK's base64 adapters on a field whose type is written `Vec<u8>` or `Option<Vec<u8>>` (not through a type alias, which the derive cannot see into)
+  --> tests/trybuild/fail/description_bytes_serde_field.rs:34:20
+   |
+34 |     #[serde(with = "caravan_rpc::codec::base64_bytes")]
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: WireShape: `data` is Vec<u8>, which Serde writes as a list of integers; write `#[serde(with = "caravan_rpc::codec::base64_bytes")]` on it, with that full path, or `caravan_rpc::Bytes` as its type, to send bytes
+  --> tests/trybuild/fail/description_bytes_serde_field.rs:47:15
+   |
+47 |     pub data: Vec<u8>,
+   |               ^^^^^^^
+
+error[E0080]: evaluation panicked: WireShape: field `list` of `Note` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there
+  --> tests/trybuild/fail/description_bytes_serde_field.rs:18:15
+   |
+18 |     pub list: Vec<Vec<u8>>,
+   |               ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: WireShape: field `maybe_list` of `Note` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there
+  --> tests/trybuild/fail/description_bytes_serde_field.rs:19:21
+   |
+19 |     pub maybe_list: Option<Vec<Vec<u8>>>,
+   |                     ^^^^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: WireShape: field `map` of `Note` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there
+  --> tests/trybuild/fail/description_bytes_serde_field.rs:20:14
+   |
+20 |     pub map: HashMap<String, Vec<u8>>,
+   |              ^^^^^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: WireShape: field `tree` of `Note` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there
+  --> tests/trybuild/fail/description_bytes_serde_field.rs:21:15
+   |
+21 |     pub tree: BTreeMap<String, Vec<u8>>,
+   |               ^^^^^^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: WireShape: field `boxed` of `Note` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there
+  --> tests/trybuild/fail/description_bytes_serde_field.rs:22:16
+   |
+22 |     pub boxed: Box<Vec<u8>>,
+   |                ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: WireShape: field `alias` of `Note` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there
+  --> tests/trybuild/fail/description_bytes_serde_field.rs:23:16
+   |
+23 |     pub alias: Raw,
+   |                ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: WireShape: field `deep` of `Note` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there
+  --> tests/trybuild/fail/description_bytes_serde_field.rs:24:15
+   |
+24 |     pub deep: Vec<HashMap<String, Option<Vec<u8>>>>,
+   |               ^^^ evaluation of `_::_` failed here

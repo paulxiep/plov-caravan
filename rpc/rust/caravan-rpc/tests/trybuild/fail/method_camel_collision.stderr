@@ -1,0 +1,5 @@
+error: methods `item_2` and `item2` have one camelCase form, `item2`, from which the code this trait generates is named (`TItem2Call`); rename one
+ --> tests/trybuild/fail/method_camel_collision.rs:9:8
+  |
+9 |     fn item2(&self) -> Result<String, caravan_rpc::RpcError>;
+  |        ^^^^^

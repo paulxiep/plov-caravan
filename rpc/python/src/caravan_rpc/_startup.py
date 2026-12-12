@@ -28,8 +28,8 @@ from dataclasses import dataclass
 from http.server import ThreadingHTTPServer
 from typing import Any, NoReturn
 
-from . import _codec, _registry, _resolve
-from ._errors import ContractBindingError
+from . import _codec, _interface, _registry, _resolve
+from ._errors import ContractBindingError, RpcContractError
 from ._wire import AUTH_BEARER, WireServer
 
 _lock = threading.RLock()
@@ -188,12 +188,13 @@ def _release_serving(names: Sequence[str], epoch: int | None = None) -> None:
 
 
 def _reset_for_tests() -> None:
-    """Forget the settings snapshot and serving state, as a new process would. Tests only."""
+    """Forget the settings snapshot, serving state and description verdicts, as a new process would. Tests only."""
     global _settings, _serving, _serving_epoch
     with _lock:
         _settings = None
         _serving = None
         _serving_epoch += 1
+    _interface._forget_verdicts()
 
 
 def _refusal_or(result: _resolve.Snapshot | _resolve.Refusal) -> _resolve.Snapshot:
@@ -207,6 +208,57 @@ def refuse_and_exit(exc: StartupRefusal) -> NoReturn:
     sys.stderr.write(exc.line + "\n")
     sys.stderr.flush()
     raise SystemExit(2)
+
+
+# --------------------------------------------------------------------------- #
+# Interface descriptions: checks 17 and 18
+# --------------------------------------------------------------------------- #
+
+
+def description_verdicts(classes: Sequence[type]) -> tuple[_resolve.DescriptionVerdict, ...]:
+    """The verdict of each wagon in ``classes`` that has a committed description.
+
+    This is where the comparison of a wagon's code with its description file
+    is made; a wagon with no description has no verdict. Both the serving
+    checks and a caller's ``client(I)`` ask here, and the verdict is kept for
+    the process. A wagon that agrees with its file is registered at the file's
+    version.
+    """
+    return _interface.verdicts(classes)
+
+
+def description_contract_error(verdict: _resolve.DescriptionVerdict) -> RpcContractError | None:
+    """What a caller raises for ``verdict``: a contract error with the verdict's code.
+
+    A process that only calls is not refused; its ``client(I)`` raises this
+    (status 0, as for an error found before any request is sent). ``None``
+    when the code agrees with the description.
+    """
+    if verdict.code is None:
+        return None
+    message = f"{verdict.interface}: {verdict.detail}" if verdict.detail else verdict.interface
+    return RpcContractError(status=0, code=verdict.code, message=message)
+
+
+def refuse_descriptions(verdicts: Sequence[_resolve.DescriptionVerdict]) -> None:
+    """Checks 17 and 18: raise :class:`StartupRefusal` if any verdict fails.
+
+    The refusal line names the interfaces only; the first failing verdict's
+    contract error, which carries the detail, is the refusal's cause.
+    """
+    refusal = _resolve.description_refusal(verdicts)
+    if refusal is None:
+        return
+    first = next(v for v in verdicts if v.code == refusal.code)
+    raise StartupRefusal(refusal) from description_contract_error(first)
+
+
+def check_caller_description(interface_cls: type) -> None:
+    """A caller's check of a remote callee's description: raise its contract error."""
+    for verdict in description_verdicts([interface_cls]):
+        error = description_contract_error(verdict)
+        if error is not None:
+            raise error
 
 
 # --------------------------------------------------------------------------- #
@@ -312,7 +364,8 @@ def prepare(
     first_error: Exception | None = None
     split = {n for n, c in snapshot.callees.items() if c.remote}
     split_classes = [c for c in _registry.wagon_classes() if c.__name__ in split]
-    for cls in [*by_name.values(), *split_classes]:
+    bound = [*by_name.values(), *split_classes]
+    for cls in bound:
         try:
             _codec.bind_interface(cls)
         except (ContractBindingError, TypeError) as exc:
@@ -322,6 +375,10 @@ def prepare(
         raise StartupRefusal(
             _resolve.Refusal("type-unsupported", tuple(sorted(set(unsupported))))
         ) from first_error
+
+    # Checks 17 and 18: each bound wagon's code against its committed
+    # description, before a port opens, a mount is ready or a handler is used.
+    refuse_descriptions(description_verdicts(bound))
 
     wire_server: WireServer | None = None
     if snapshot.served:
@@ -347,7 +404,13 @@ def prepare(
             # No provider is bound here: a route looks up the provider registered
             # for its interface at each call, as a local client does, so both
             # call the same one. The serving checks above required one now.
-            wire_server.register(by_name[name], token=per_interface)
+            # A described wagon's route serves its identity (Step 5); an
+            # undescribed one's, its bare name.
+            wire_server.register(
+                by_name[name],
+                token=per_interface,
+                version=_registry.version_of(by_name[name]),
+            )
     return ServingPlan(snapshot=snapshot, classes=by_name, wire_server=wire_server)
 
 

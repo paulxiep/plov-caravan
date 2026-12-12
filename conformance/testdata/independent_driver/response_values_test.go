@@ -31,7 +31,7 @@ func TestResponseValues(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := &http.Client{Transport: responseBody(tc.body)}
-			got := executeCall(client, "http://fixture", "", vector{Method: "ping"})
+			got := executeCall(client, "http://fixture", "", "Conformance", vector{Method: "ping"})
 			if got.Outcome != "error" || got.Category != "transport" || got.Status != http.StatusOK {
 				t.Fatalf("expected transport error with HTTP 200, got %+v", got)
 			}
@@ -40,7 +40,7 @@ func TestResponseValues(t *testing.T) {
 
 	const result = `{"readings":[1.000e18,9007199254740991]}`
 	client := &http.Client{Transport: responseBody(`{"ok":true,"result":` + result + `}`)}
-	got := executeCall(client, "http://fixture", "", vector{Method: "echo"})
+	got := executeCall(client, "http://fixture", "", "Conformance", vector{Method: "echo"})
 	if got.Outcome != "ok" || string(got.Result) != result {
 		t.Fatalf("expected original finite result, got %+v", got)
 	}

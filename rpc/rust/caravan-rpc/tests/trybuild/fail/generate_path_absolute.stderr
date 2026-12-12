@@ -1,0 +1,5 @@
+error: include_interface! takes a path relative to the source file that holds the call, not an absolute path
+ --> tests/trybuild/fail/generate_path_absolute.rs:3:33
+  |
+3 | caravan_rpc::include_interface!("/calls.interface.json");
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^

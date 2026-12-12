@@ -1,0 +1,213 @@
+{
+  "$defs": {
+    "Genre": {
+      "enum": [
+        "fiction",
+        "poetry"
+      ],
+      "type": "string"
+    },
+    "Opts": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "configure",
+      "params": [
+        {
+          "default": true,
+          "name": "flag",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "default": 0,
+          "name": "count",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": -5,
+          "name": "negative",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 9007199254740991,
+          "name": "largest",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 0.1,
+          "name": "ratio",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": "",
+          "name": "text",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": "aGk=",
+          "name": "blob",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": [],
+          "name": "names",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": [
+            "a",
+            "b"
+          ],
+          "name": "more",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": {},
+          "name": "scores",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        },
+        {
+          "default": {
+            "k": 1
+          },
+          "name": "scored",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        },
+        {
+          "default": "poetry",
+          "name": "genre",
+          "schema": {
+            "$ref": "#/$defs/Genre"
+          }
+        },
+        {
+          "default": {
+            "name": "x"
+          },
+          "name": "opts",
+          "schema": {
+            "$ref": "#/$defs/Opts"
+          }
+        },
+        {
+          "default": null,
+          "name": "maybe",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": null,
+          "name": "maybe_opts",
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Opts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "default": "t",
+          "name": "maybe_text",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mixed",
+      "params": [
+        {
+          "name": "first",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": 1,
+          "name": "second",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": null,
+          "name": "third",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: ../descriptions/pairs.interface.json: $defs.B.tag is string, but `B.tag` is integer
+  --> tests/trybuild/fail/description_recursion_drift.rs:35:23
+   |
+35 |     fn pair(&self, a: shapes::A) -> Result<shapes::A, RpcError>;
+   |                       ^^^^^^ evaluation of `_::_` failed here

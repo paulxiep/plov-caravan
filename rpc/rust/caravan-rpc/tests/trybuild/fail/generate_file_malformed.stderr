@@ -1,0 +1,5 @@
+error: ../../generate/invalid/truncated.interface.json:4:1: json-syntax: the file is not one JSON value: the file ends where a value belongs; correct the JSON syntax (expected "JSON"); the file is not a valid interface description; include_interface! generates code from the provider's description: use the .interface.json file the provider published, unchanged
+ --> tests/trybuild/fail/generate_file_malformed.rs:3:33
+  |
+3 | caravan_rpc::include_interface!("../../generate/invalid/truncated.interface.json");
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

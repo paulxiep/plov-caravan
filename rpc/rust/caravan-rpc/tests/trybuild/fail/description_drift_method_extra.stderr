@@ -1,0 +1,5 @@
+error: ../descriptions/drift.interface.json: method `stop` (wire name "stop") is not described
+  --> tests/trybuild/fail/description_drift_method_extra.rs:15:8
+   |
+15 |     fn stop(&self) -> Result<(), RpcError>;
+   |        ^^^^

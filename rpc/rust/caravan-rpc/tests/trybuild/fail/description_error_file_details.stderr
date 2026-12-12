@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: ../descriptions/errors-details-added.interface.json: errors.LimitExceeded is declared with details, but `ChargeError::LimitExceeded` has no `details` field
+  --> tests/trybuild/fail/description_error_file_details.rs:29:60
+   |
+29 |     fn charge(&self, amount_cents: i64) -> Result<Receipt, ChargeError>;
+   |                                                            ^^^^^^^^^^^ evaluation of `_::_` failed here

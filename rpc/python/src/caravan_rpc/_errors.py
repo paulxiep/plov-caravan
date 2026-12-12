@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
+import typing
+from typing import Any, ClassVar, TypeVar
 
 
 class RpcError(RuntimeError):
@@ -28,6 +29,46 @@ class RpcRemoteError(RpcError):
             self.has_details = details is not None
         else:
             self.has_details = has_details
+
+
+class RpcDeclaredError[D](RpcRemoteError):
+    """Base of an error a method declares, which a caller can catch by its type.
+
+    Subclass it once per error; the class name is the error's name on the wire
+    (``error.code``) and in an interface description. Parameterize it with
+    the type of its details, or leave it bare for an error that has none::
+
+        class CardDeclined(RpcDeclaredError[CardDeclinedDetails]): ...
+        class LimitExceeded(RpcDeclaredError): ...
+
+        raise CardDeclined("card declined", details=CardDeclinedDetails(...))
+
+    A method lists what it may raise with ``@raises(...)``. The message given
+    here is the wire ``message``. A declared error is a :class:`RpcRemoteError`,
+    so code that catches the remote error catches it too.
+    """
+
+    details: D | None
+    # The details type, or ``None`` for an error declared without details.
+    __caravan_details__: ClassVar[Any] = None
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        for base in cls.__dict__.get("__orig_bases__", ()):
+            if typing.get_origin(base) is RpcDeclaredError:
+                (arg,) = typing.get_args(base)
+                none = arg is None or arg is type(None) or isinstance(arg, TypeVar)
+                cls.__caravan_details__ = None if none else arg
+
+    def __init__(self, message: str = "", *, details: D | None = None) -> None:
+        if details is not None and type(self).details_type() is None:
+            raise TypeError(f"{type(self).__name__} is declared without details")
+        super().__init__(type(self).__name__, message, details=details, has_details=details is not None)
+
+    @classmethod
+    def details_type(cls) -> Any:
+        """The declared type of the details, or ``None`` when the error has none."""
+        return cls.__caravan_details__
 
 
 class RpcContractError(RpcError):

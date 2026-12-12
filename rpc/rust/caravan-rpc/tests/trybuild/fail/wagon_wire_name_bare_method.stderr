@@ -1,0 +1,7 @@
+error: cannot find attribute `wire` in this scope
+ --> tests/trybuild/fail/wagon_wire_name_bare_method.rs:8:7
+  |
+8 |     #[wire(name = "renamed")]
+  |       ^^^^
+  |
+  = note: `wire` is an attribute that can be used by the derive macros `WagonError` and `WireShape`, you might be missing a `derive` attribute

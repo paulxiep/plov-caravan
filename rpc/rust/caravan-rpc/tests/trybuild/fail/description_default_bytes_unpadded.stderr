@@ -1,0 +1,11 @@
+error: ../descriptions/bytes-spelled.interface.json: methods.run.params.a: the default of parameter `a` is not a value of the parameter's type: "QQ", bytes that are not padded standard base64 with zero unused bits
+  --> tests/trybuild/fail/description_default_bytes_unpadded.rs:10:26
+   |
+10 |         #[default(json = "\"QQ\"")] a: caravan_rpc::Bytes,
+   |                          ^^^^^^^^
+
+error: ../descriptions/bytes-spelled.interface.json: methods.run.params.b: the default of parameter `b` is not a value of the parameter's type: "-_8=", bytes that are not padded standard base64 with zero unused bits
+  --> tests/trybuild/fail/description_default_bytes_unpadded.rs:11:26
+   |
+11 |         #[default(json = "\"-_8=\"")] b: caravan_rpc::Bytes,
+   |                          ^^^^^^^^^^

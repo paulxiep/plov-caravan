@@ -51,8 +51,11 @@ caravan-rpc-macros = { version = "=0.1.1", path = "../caravan-rpc-macros" }
 serde = { version = "1.0", features = ["derive"] }
 # preserve_order keeps JSON map field order matching insertion order, which
 # matches Python's `json.dumps` (insertion-ordered dicts). Cross-language
-# wire parity tested at M9.
-serde_json = { version = "1.0", features = ["preserve_order", "raw_value"] }
+# wire parity tested at M9. float_roundtrip makes every decimal-to-double
+# parse correctly rounded (as `str::parse::<f64>` is): without it serde_json
+# reads a decimal approximately and may land one double away, which changes an
+# argument, a result, a default and the spelling an export writes.
+serde_json = { version = "1.0", features = ["preserve_order", "raw_value", "float_roundtrip"] }
 thiserror = "1.0"
 
 # Distributed-slice registration: the proc-macro emits `inventory::submit!`

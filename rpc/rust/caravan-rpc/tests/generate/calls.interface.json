@@ -1,0 +1,220 @@
+{
+  "$defs": {
+    "Filter": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limit": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "limit"
+      ],
+      "type": "object"
+    },
+    "Mode": {
+      "enum": [
+        "fast",
+        "safe"
+      ],
+      "type": "string"
+    },
+    "Presence": {
+      "additionalProperties": false,
+      "properties": {
+        "nested": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Presence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "opt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "req": {
+          "type": "string"
+        },
+        "req_null": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "req",
+        "req_null"
+      ],
+      "type": "object"
+    },
+    "Reason": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "field",
+        "retryable"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "Declined": {
+      "details": {
+        "$ref": "#/$defs/Reason"
+      }
+    },
+    "Plain": {}
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "bytes",
+      "params": [
+        {
+          "name": "data",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "defaults",
+      "params": [
+        {
+          "name": "text",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": 7,
+          "name": "count",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": null,
+          "name": "label",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": "safe",
+          "name": "mode",
+          "schema": {
+            "$ref": "#/$defs/Mode"
+          }
+        },
+        {
+          "default": {
+            "limit": 10
+          },
+          "name": "filter",
+          "schema": {
+            "$ref": "#/$defs/Filter"
+          }
+        },
+        {
+          "default": "QQ==",
+          "name": "blob",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": [
+            "a",
+            "b"
+          ],
+          "name": "tags",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "after",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "echo",
+      "params": [
+        {
+          "name": "value",
+          "schema": {
+            "$ref": "#/$defs/Presence"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Presence"
+      }
+    },
+    {
+      "errors": [
+        "Declined",
+        "Plain"
+      ],
+      "name": "fail",
+      "params": [
+        {
+          "name": "code",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "ping",
+      "params": []
+    }
+  ],
+  "name": "Calls",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

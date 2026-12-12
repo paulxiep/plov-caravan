@@ -1,0 +1,11 @@
+{
+  "name": "caravan-schema-check",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "ajv": "8.20.0",
+    "typescript": "7.0.2"
+  }
+}

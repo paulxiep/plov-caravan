@@ -1,0 +1,71 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "borrowed",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "none",
+      "params": [
+        {
+          "default": null,
+          "name": "p",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "owned",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    }
+  ],
+  "name": "ShadowSome",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

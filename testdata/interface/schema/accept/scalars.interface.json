@@ -1,0 +1,90 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "maybe_result",
+      "params": [],
+      "result": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "scalars",
+      "params": [
+        {
+          "name": "flag",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "count",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "ratio",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "name": "text",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "maybe_flag",
+          "schema": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "maybe_count",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "maybe_ratio",
+          "schema": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "maybe_text",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "void_call",
+      "params": []
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

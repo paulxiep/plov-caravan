@@ -1,0 +1,145 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "tune",
+      "params": [
+        {
+          "default": 1000000000000000.25,
+          "name": "tie",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": -1000000000000000.2,
+          "name": "tie_negative",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 1000000000000014.8,
+          "name": "tie_upper",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 100000000000000.12,
+          "name": "tie_cents",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 1.0000076293945312,
+          "name": "tie_small",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 999999999999999900000,
+          "name": "below_e21",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 1e+21,
+          "name": "e21",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 0.000001,
+          "name": "micro",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 9.999999999999997e-7,
+          "name": "below_micro",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 1e-7,
+          "name": "e_minus_7",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 9007199254740991,
+          "name": "safe",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 9007199254740992,
+          "name": "above_safe",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 5e-324,
+          "name": "smallest",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 1.7976931348623157e+308,
+          "name": "largest",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 0.1,
+          "name": "tenth",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": [
+            1000000000000000.2,
+            100000000000000.12,
+            0.1
+          ],
+          "name": "ties",
+          "schema": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": {
+            "a": 1000000000000000.2,
+            "b": 1e+21
+          },
+          "name": "weights",
+          "schema": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Numbers",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

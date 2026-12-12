@@ -1,0 +1,11 @@
+error: ../descriptions/published.interface.json: the file describes the interface "Published", and this trait's interface name is "Stock"; with `name = "Published"` in its `#[wagon(...)]`, this trait is that interface; its methods and parameters agree with the file's, and the Rust types they name are compared with the file's by the checks this build makes beside this error
+  --> tests/trybuild/fail/description_drift_name_and_type.rs:10:11
+   |
+10 | pub trait Stock: Send + Sync {
+   |           ^^^^^
+
+error[E0080]: evaluation panicked: ../descriptions/published.interface.json: methods.restock.params.quantity is integer, but parameter `quantity` of `restock` is string
+  --> tests/trybuild/fail/description_drift_name_and_type.rs:11:33
+   |
+11 |     fn restock(&self, quantity: Units) -> Result<(), RpcError>;
+   |                                 ^^^^^ evaluation of `_::_` failed here

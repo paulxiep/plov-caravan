@@ -1,0 +1,64 @@
+{
+  "$defs": {
+    "CardDeclinedDetails": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "type": "object"
+    },
+    "Receipt": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "CardDeclined": {
+      "details": {
+        "$ref": "#/$defs/CardDeclinedDetails"
+      }
+    },
+    "LimitExceeded": {
+      "details": {
+        "$ref": "#/$defs/Receipt"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "CardDeclined",
+        "LimitExceeded"
+      ],
+      "name": "charge",
+      "params": [
+        {
+          "name": "amount_cents",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Receipt"
+      }
+    }
+  ],
+  "name": "Charges",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

@@ -1,0 +1,129 @@
+{
+  "$defs": {
+    "Details": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "additionalProperties": {
+                        "additionalProperties": {
+                          "additionalProperties": {
+                            "additionalProperties": {
+                              "additionalProperties": {
+                                "additionalProperties": {
+                                  "additionalProperties": {
+                                    "additionalProperties": {
+                                      "additionalProperties": {
+                                        "additionalProperties": {
+                                          "additionalProperties": {
+                                            "additionalProperties": {
+                                              "additionalProperties": {
+                                                "additionalProperties": {
+                                                  "additionalProperties": {
+                                                    "additionalProperties": {
+                                                      "additionalProperties": {
+                                                        "additionalProperties": {
+                                                          "additionalProperties": {
+                                                            "additionalProperties": {
+                                                              "additionalProperties": {
+                                                                "additionalProperties": {
+                                                                  "additionalProperties": {
+                                                                    "additionalProperties": {
+                                                                      "type": "integer"
+                                                                    },
+                                                                    "type": "object"
+                                                                  },
+                                                                  "type": "object"
+                                                                },
+                                                                "type": "object"
+                                                              },
+                                                              "type": "object"
+                                                            },
+                                                            "type": "object"
+                                                          },
+                                                          "type": "object"
+                                                        },
+                                                        "type": "object"
+                                                      },
+                                                      "type": "object"
+                                                    },
+                                                    "type": "object"
+                                                  },
+                                                  "type": "object"
+                                                },
+                                                "type": "object"
+                                              },
+                                              "type": "object"
+                                            },
+                                            "type": "object"
+                                          },
+                                          "type": "object"
+                                        },
+                                        "type": "object"
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "object"
+                              },
+                              "type": "object"
+                            },
+                            "type": "object"
+                          },
+                          "type": "object"
+                        },
+                        "type": "object"
+                      },
+                      "type": "object"
+                    },
+                    "type": "object"
+                  },
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "Deep": {
+      "details": {
+        "$ref": "#/$defs/Details"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Deep"
+      ],
+      "name": "fail",
+      "params": [],
+      "result": {
+        "type": "integer"
+      }
+    }
+  ],
+  "name": "DeepDetails",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

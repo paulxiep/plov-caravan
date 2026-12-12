@@ -1,0 +1,5 @@
+error: WagonError: an error enum has one catch-all variant, where an error code this caller does not know, or details that do not fit, arrive, and this one has none; write `Other(caravan_rpc::RpcError)` as a variant
+  --> tests/trybuild/fail/description_error_message_no_catch_all.rs:16:10
+   |
+16 | pub enum ChargeError {
+   |          ^^^^^^^^^^^
