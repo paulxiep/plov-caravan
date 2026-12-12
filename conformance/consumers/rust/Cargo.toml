@@ -1,0 +1,24 @@
+# An application crate that uses the Rust SDK the way an SDK user does: from
+# its own directory, outside the SDK's workspace, with the SDK as an ordinary
+# dependency. It holds a described wagon written by hand (`Orchard`, checked
+# against `src/orchard.interface.json` at every build), a caller and provider
+# generated from a provider's description (`Tally`, from
+# `src/tally.interface.json`), the export example an author runs, and the
+# binaries `scenario.sh` drives.
+[package]
+name = "caravan-consumer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "An application crate built on caravan-rpc with described wagons."
+license = "Apache-2.0"
+# The build reads both descriptions, so the package must carry them.
+include = ["src/**/*.rs", "src/*.interface.json", "examples/*.rs"]
+
+[workspace]
+
+[dependencies]
+caravan-rpc = { version = "0.1.1", path = "../../../rpc/rust/caravan-rpc" }
+async-trait = "0.1"
+serde = { version = "1.0", features = ["derive"] }
+tokio = { version = "1.48", features = ["rt-multi-thread", "macros"] }

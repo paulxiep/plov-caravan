@@ -15,7 +15,12 @@
 //!   `^[a-z][a-z0-9_]*$`; undeclared fields and positional arrays are rejected.
 //! - Enums are JSON strings matching a declared unit variant.
 //! - Maps require string keys (`map<string, T>`).
+//!
+//! A described wagon's arguments and results are also decoded against their
+//! description, in the same pass: a struct must carry every field the
+//! description lists as required (see `interface::presence`).
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::ops::Deref;
@@ -32,6 +37,7 @@ use serde_json::{Map, Number, Value};
 use thiserror::Error;
 
 use crate::errors::RpcRemoteError;
+use crate::interface::presence::{self, Node};
 
 /// Wire 2 protocol version header value.
 pub const WIRE_VERSION: &str = "2";
@@ -820,14 +826,237 @@ impl ser::SerializeStruct for WireStructSerializer {
 /// canonical field names, string unit enums, string-only map keys, and no
 /// trailing tokens.
 pub fn from_wire_str<T: DeserializeOwned>(raw: &str) -> Result<T, CodecError> {
+    decode_str(raw, None)
+}
+
+/// [`from_wire_str`], also refusing a struct at a place `root` describes that
+/// lacks a required field (see [`crate::interface::presence`]).
+pub(crate) fn from_wire_str_described<T: DeserializeOwned>(
+    raw: &str,
+    root: &'static Node,
+) -> Result<T, CodecError> {
+    decode_str(raw, Some(root))
+}
+
+fn decode_str<T: DeserializeOwned>(raw: &str, root: Option<&'static Node>) -> Result<T, CodecError> {
+    let _minus_zero = MinusZero::enter(has_minus_zero_integer(raw));
+    let refusal = Refusal::default();
+    let at = root.and_then(Node::live).map(|node| At {
+        node,
+        path: None,
+        refusal: &refusal,
+    });
     let mut de = serde_json::Deserializer::from_str(raw);
-    let value = T::deserialize(WireDeserializer(&mut de))?;
+    let value = match T::deserialize(WireDeserializer { de: &mut de, at }) {
+        Ok(value) => value,
+        // The refusal is reported as it was made: on its way out, the error
+        // passed through every enclosing level, which added positions.
+        Err(e) => return Err(refusal.take().map_or(e, CodecError::InvalidValue)),
+    };
     de.end()
         .map_err(|e| CodecError::InvalidValue(format!("trailing JSON tokens: {e}")))?;
     Ok(value)
 }
 
-struct WireDeserializer<D>(D);
+// ---------------------------------------------------------------------------
+// The integer token `-0`
+// ---------------------------------------------------------------------------
+//
+// `wire/wire-v2.md`: an integer token has no fraction or exponent, so `-0` is
+// an integer token, the integer 0, while `-0.0` and `-0e0` are not. serde_json
+// reads all three as the float negative zero, so their values cannot tell them
+// apart; their text can. A decoding whose text holds the token `-0` (which
+// [`has_minus_zero_integer`] finds) reads each integer position through its
+// token's text ([`integer_token`]); every other decoding, nearly all of them,
+// reads integers exactly as before.
+
+thread_local! {
+    /// Whether the text being decoded on this thread holds the token `-0`.
+    static MINUS_ZERO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// For the length of one decoding: whether its text holds the token `-0`.
+/// The previous state is restored on drop, so a decoding nested in another
+/// (a `Deserialize` that decodes text of its own) leaves the outer one's.
+struct MinusZero(bool);
+
+impl MinusZero {
+    fn enter(present: bool) -> Self {
+        MinusZero(MINUS_ZERO.with(|flag| flag.replace(present)))
+    }
+}
+
+impl Drop for MinusZero {
+    fn drop(&mut self) {
+        let previous = self.0;
+        MINUS_ZERO.with(|flag| flag.set(previous));
+    }
+}
+
+/// Whether the JSON text `raw` holds the number token `-0` (not `-0.0`, not
+/// `-0e0`) outside a string. Text that is not JSON may give either answer:
+/// the decoder refuses it either way.
+fn has_minus_zero_integer(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    let mut in_string = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            match b {
+                b'\\' => i += 1,
+                b'"' => in_string = false,
+                _ => {}
+            }
+        } else if b == b'"' {
+            in_string = true;
+        } else if b == b'-'
+            && bytes.get(i + 1) == Some(&b'0')
+            && !matches!(bytes.get(i + 2), Some(b'.' | b'e' | b'E' | b'0'..=b'9'))
+        {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Read an integer position of a decoding whose text holds the token `-0`:
+/// the token `-0` is the integer 0; any other token is read by `read`, the
+/// same serde_json call as always, from the token's own text.
+fn integer_token<'de, D, V>(
+    de: D,
+    visitor: V,
+    read: impl FnOnce(
+        &mut serde_json::Deserializer<serde_json::de::StrRead<'de>>,
+        SafeIntVisitor<V>,
+    ) -> Result<V::Value, serde_json::Error>,
+) -> Result<V::Value, CodecError>
+where
+    D: Deserializer<'de>,
+    V: Visitor<'de>,
+{
+    let token = <&'de RawValue>::deserialize(de).map_err(map_de_err)?;
+    if token.get() == "-0" {
+        return SafeIntVisitor(visitor).visit_u64(0);
+    }
+    let mut own = serde_json::Deserializer::from_str(token.get());
+    read(&mut own, SafeIntVisitor(visitor)).map_err(map_de_err)
+}
+
+// ---------------------------------------------------------------------------
+// Required fields of a described value
+// ---------------------------------------------------------------------------
+
+/// Where the decoder is in a described value: the node of the value being
+/// decoded and the path to it. Each wrapper below carries an `Option<At>`,
+/// `None` for a value no description reaches: a wagon with no description, a
+/// place that holds no struct with a required field, or a value whose shape
+/// differs from its node (left to the type's own decoding).
+#[derive(Clone, Copy)]
+struct At<'p> {
+    node: &'static Node,
+    path: Option<&'p Step<'p>>,
+    refusal: &'p Refusal,
+}
+
+/// One step of the path from the decoded value to the current place, kept on
+/// the stack of the call that decodes the place.
+struct Step<'p> {
+    parent: Option<&'p Step<'p>>,
+    seg: Seg<'p>,
+}
+
+enum Seg<'p> {
+    Field(&'static str),
+    Index(usize),
+    Key(&'p str),
+}
+
+/// The first refusal of a decoding, kept so that it is reported as made.
+#[derive(Default)]
+struct Refusal(RefCell<Option<String>>);
+
+impl Refusal {
+    fn set(&self, message: &str) {
+        let mut slot = self.0.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(message.to_owned());
+        }
+    }
+
+    fn take(&self) -> Option<String> {
+        self.0.borrow_mut().take()
+    }
+}
+
+/// `at`, moved to `node` by `step`.
+fn enter<'q>(at: At<'q>, node: &'static Node, step: &'q Step<'q>) -> At<'q> {
+    At {
+        node,
+        path: Some(step),
+        refusal: at.refusal,
+    }
+}
+
+/// The path to a place, as `field.list[2]["key"]`; empty for the value
+/// itself.
+fn render_path(path: Option<&Step<'_>>) -> String {
+    let mut segs = Vec::new();
+    let mut current = path;
+    while let Some(step) = current {
+        segs.push(&step.seg);
+        current = step.parent;
+    }
+    let mut out = String::new();
+    for seg in segs.into_iter().rev() {
+        match seg {
+            Seg::Field(name) => {
+                if !out.is_empty() {
+                    out.push('.');
+                }
+                out.push_str(name);
+            }
+            Seg::Index(i) => {
+                out.push('[');
+                out.push_str(&i.to_string());
+                out.push(']');
+            }
+            Seg::Key(key) => {
+                out.push('[');
+                out.push_str(&Value::from(*key).to_string());
+                out.push(']');
+            }
+        }
+    }
+    out
+}
+
+/// The first required field of described struct `s` at `at` that `seen`
+/// lacks, as a refusal message.
+fn missing_required(
+    at: &At<'_>,
+    s: &presence::Struct,
+    seen: &HashSet<String>,
+) -> Option<String> {
+    let field = s.fields.iter().find(|f| f.required && !seen.contains(f.wire))?;
+    let mut message = format!("missing required field {:?} of {}", field.wire, s.name);
+    let path = render_path(at.path);
+    if !path.is_empty() {
+        message.push_str(" at ");
+        message.push_str(&path);
+    }
+    Some(message)
+}
+
+// ---------------------------------------------------------------------------
+// The wrappers
+// ---------------------------------------------------------------------------
+
+struct WireDeserializer<'p, D> {
+    de: D,
+    at: Option<At<'p>>,
+}
 
 fn map_de_err<E: fmt::Display>(e: E) -> CodecError {
     CodecError::InvalidValue(e.to_string())
@@ -931,8 +1160,13 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for FiniteFloatVisitor<V> {
     }
 
     fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
-        if !v.is_finite() || (self.is_f32 && !(v as f32).is_finite()) {
+        if !v.is_finite() {
             return Err(E::custom("non-finite float is not allowed in Wire 2"));
+        }
+        if self.is_f32 && !(v as f32).is_finite() {
+            return Err(E::custom(format_args!(
+                "the number {v:e} is outside the range of f32 (about ±3.4e38)"
+            )));
         }
         self.inner.visit_f64(v)
     }
@@ -958,21 +1192,24 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for StrictBase64Visitor<V> {
     }
 }
 
-struct WireSeed<T>(T);
+struct WireSeed<'p, T>(T, Option<At<'p>>);
 
-impl<'de, T: DeserializeSeed<'de>> DeserializeSeed<'de> for WireSeed<T> {
+impl<'de, T: DeserializeSeed<'de>> DeserializeSeed<'de> for WireSeed<'_, T> {
     type Value = T::Value;
 
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
         self.0
-            .deserialize(WireDeserializer(deserializer))
+            .deserialize(WireDeserializer {
+                de: deserializer,
+                at: self.1,
+            })
             .map_err(de::Error::custom)
     }
 }
 
-struct WireOptionVisitor<V>(V);
+struct WireOptionVisitor<'p, V>(V, Option<At<'p>>);
 
-impl<'de, V: Visitor<'de>> Visitor<'de> for WireOptionVisitor<V> {
+impl<'de, V: Visitor<'de>> Visitor<'de> for WireOptionVisitor<'_, V> {
     type Value = V::Value;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -989,14 +1226,17 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for WireOptionVisitor<V> {
 
     fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
         self.0
-            .visit_some(WireDeserializer(deserializer))
+            .visit_some(WireDeserializer {
+                de: deserializer,
+                at: self.1,
+            })
             .map_err(de::Error::custom)
     }
 }
 
-struct WireNewtypeVisitor<V>(V);
+struct WireNewtypeVisitor<'p, V>(V, Option<At<'p>>);
 
-impl<'de, V: Visitor<'de>> Visitor<'de> for WireNewtypeVisitor<V> {
+impl<'de, V: Visitor<'de>> Visitor<'de> for WireNewtypeVisitor<'_, V> {
     type Value = V::Value;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -1008,14 +1248,17 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for WireNewtypeVisitor<V> {
         deserializer: D,
     ) -> Result<Self::Value, D::Error> {
         self.0
-            .visit_newtype_struct(WireDeserializer(deserializer))
+            .visit_newtype_struct(WireDeserializer {
+                de: deserializer,
+                at: self.1,
+            })
             .map_err(de::Error::custom)
     }
 }
 
-struct WireSeqVisitor<V>(V);
+struct WireSeqVisitor<'p, V>(V, Option<At<'p>>);
 
-impl<'de, V: Visitor<'de>> Visitor<'de> for WireSeqVisitor<V> {
+impl<'de, V: Visitor<'de>> Visitor<'de> for WireSeqVisitor<'_, V> {
     type Value = V::Value;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -1023,30 +1266,64 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for WireSeqVisitor<V> {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
-        self.0.visit_seq(WireSeqAccess(seq))
+        self.0.visit_seq(WireSeqAccess::new(seq, self.1))
     }
 }
 
-struct WireSeqAccess<A>(A);
+struct WireSeqAccess<'p, A> {
+    inner: A,
+    /// The list's place, when it is a described list.
+    at: Option<At<'p>>,
+    /// The element node of a described list.
+    elem: Option<&'static Node>,
+    index: usize,
+}
 
-impl<'de, A: SeqAccess<'de>> SeqAccess<'de> for WireSeqAccess<A> {
+impl<'p, A> WireSeqAccess<'p, A> {
+    fn new(inner: A, at: Option<At<'p>>) -> Self {
+        let elem = match at {
+            Some(At {
+                node: Node::List(elem),
+                ..
+            }) => elem.live(),
+            _ => None,
+        };
+        WireSeqAccess {
+            inner,
+            at: at.filter(|_| elem.is_some()),
+            elem,
+            index: 0,
+        }
+    }
+}
+
+impl<'de, A: SeqAccess<'de>> SeqAccess<'de> for WireSeqAccess<'_, A> {
     type Error = A::Error;
 
     fn next_element_seed<T: DeserializeSeed<'de>>(
         &mut self,
         seed: T,
     ) -> Result<Option<T::Value>, Self::Error> {
-        self.0.next_element_seed(WireSeed(seed))
+        let (Some(at), Some(elem)) = (self.at, self.elem) else {
+            return self.inner.next_element_seed(WireSeed(seed, None));
+        };
+        let step = Step {
+            parent: at.path,
+            seg: Seg::Index(self.index),
+        };
+        self.index += 1;
+        self.inner
+            .next_element_seed(WireSeed(seed, Some(enter(at, elem, &step))))
     }
 
     fn size_hint(&self) -> Option<usize> {
-        self.0.size_hint()
+        self.inner.size_hint()
     }
 }
 
-struct WireMapVisitor<V>(V);
+struct WireMapVisitor<'p, V>(V, Option<At<'p>>);
 
-impl<'de, V: Visitor<'de>> Visitor<'de> for WireMapVisitor<V> {
+impl<'de, V: Visitor<'de>> Visitor<'de> for WireMapVisitor<'_, V> {
     type Value = V::Value;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -1054,19 +1331,41 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for WireMapVisitor<V> {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-        self.0.visit_map(WireMapAccess {
-            inner: map,
-            seen: HashSet::new(),
-        })
+        self.0.visit_map(WireMapAccess::new(map, self.1))
     }
 }
 
-struct WireMapAccess<A> {
+struct WireMapAccess<'p, A> {
     inner: A,
     seen: HashSet<String>,
+    /// The map's place, when it is a described map.
+    at: Option<At<'p>>,
+    /// The value node of a described map.
+    value: Option<&'static Node>,
+    /// The key of the entry being decoded, in a described map.
+    key: String,
 }
 
-impl<'de, A: MapAccess<'de>> MapAccess<'de> for WireMapAccess<A> {
+impl<'p, A> WireMapAccess<'p, A> {
+    fn new(inner: A, at: Option<At<'p>>) -> Self {
+        let value = match at {
+            Some(At {
+                node: Node::Map(value),
+                ..
+            }) => value.live(),
+            _ => None,
+        };
+        WireMapAccess {
+            inner,
+            seen: HashSet::new(),
+            at: at.filter(|_| value.is_some()),
+            value,
+            key: String::new(),
+        }
+    }
+}
+
+impl<'de, A: MapAccess<'de>> MapAccess<'de> for WireMapAccess<'_, A> {
     type Error = A::Error;
 
     fn next_key_seed<K: DeserializeSeed<'de>>(
@@ -1081,6 +1380,9 @@ impl<'de, A: MapAccess<'de>> MapAccess<'de> for WireMapAccess<A> {
                 "duplicate JSON object key {key_str:?}"
             )));
         }
+        if self.at.is_some() {
+            self.key.clone_from(&key_str);
+        }
         seed.deserialize(StringKeyOnlyDeserializer(key_str))
             .map(Some)
             .map_err(de::Error::custom)
@@ -1090,7 +1392,15 @@ impl<'de, A: MapAccess<'de>> MapAccess<'de> for WireMapAccess<A> {
         &mut self,
         seed: V,
     ) -> Result<V::Value, Self::Error> {
-        self.inner.next_value_seed(WireSeed(seed))
+        let (Some(at), Some(value)) = (self.at, self.value) else {
+            return self.inner.next_value_seed(WireSeed(seed, None));
+        };
+        let step = Step {
+            parent: at.path,
+            seg: Seg::Key(&self.key),
+        };
+        self.inner
+            .next_value_seed(WireSeed(seed, Some(enter(at, value, &step))))
     }
 
     fn size_hint(&self) -> Option<usize> {
@@ -1129,13 +1439,15 @@ impl<'de> Deserializer<'de> for StringKeyOnlyDeserializer {
     }
 }
 
-struct ClosedStructVisitor<V> {
+struct ClosedStructVisitor<'p, V> {
     struct_name: &'static str,
     allowed_fields: &'static [&'static str],
     inner: V,
+    /// The struct's place and description, when it is a described struct.
+    described: Option<(At<'p>, &'static presence::Struct)>,
 }
 
-impl<'de, V: Visitor<'de>> Visitor<'de> for ClosedStructVisitor<V> {
+impl<'de, V: Visitor<'de>> Visitor<'de> for ClosedStructVisitor<'_, V> {
     type Value = V::Value;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -1148,18 +1460,23 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for ClosedStructVisitor<V> {
             allowed_fields: self.allowed_fields,
             inner: map,
             seen: HashSet::new(),
+            described: self.described,
+            field: None,
         })
     }
 }
 
-struct ClosedStructMapAccess<A> {
+struct ClosedStructMapAccess<'p, A> {
     struct_name: &'static str,
     allowed_fields: &'static [&'static str],
     inner: A,
     seen: HashSet<String>,
+    described: Option<(At<'p>, &'static presence::Struct)>,
+    /// The described field whose value comes next.
+    field: Option<&'static presence::Field>,
 }
 
-impl<'de, A: MapAccess<'de>> MapAccess<'de> for ClosedStructMapAccess<A> {
+impl<'de, A: MapAccess<'de>> MapAccess<'de> for ClosedStructMapAccess<'_, A> {
     type Error = A::Error;
 
     fn next_key_seed<K: DeserializeSeed<'de>>(
@@ -1167,6 +1484,13 @@ impl<'de, A: MapAccess<'de>> MapAccess<'de> for ClosedStructMapAccess<A> {
         seed: K,
     ) -> Result<Option<K::Value>, Self::Error> {
         let Some(key_str) = self.inner.next_key::<String>()? else {
+            // The closing brace: every required field must have been seen.
+            if let Some((at, s)) = &self.described
+                && let Some(message) = missing_required(at, s, &self.seen)
+            {
+                at.refusal.set(&message);
+                return Err(de::Error::custom(message));
+            }
             return Ok(None);
         };
         if !self.seen.insert(key_str.clone()) {
@@ -1181,6 +1505,9 @@ impl<'de, A: MapAccess<'de>> MapAccess<'de> for ClosedStructMapAccess<A> {
                 self.struct_name
             )));
         };
+        if let Some((_, s)) = &self.described {
+            self.field = s.field(canonical);
+        }
         seed.deserialize(canonical.into_deserializer()).map(Some)
     }
 
@@ -1188,7 +1515,19 @@ impl<'de, A: MapAccess<'de>> MapAccess<'de> for ClosedStructMapAccess<A> {
         &mut self,
         seed: V,
     ) -> Result<V::Value, Self::Error> {
-        self.inner.next_value_seed(WireSeed(seed))
+        let field = self.field.take();
+        let (Some((at, _)), Some(field)) = (self.described, field) else {
+            return self.inner.next_value_seed(WireSeed(seed, None));
+        };
+        let Some(value) = field.value.and_then(Node::live) else {
+            return self.inner.next_value_seed(WireSeed(seed, None));
+        };
+        let step = Step {
+            parent: at.path,
+            seg: Seg::Field(field.wire),
+        };
+        self.inner
+            .next_value_seed(WireSeed(seed, Some(enter(at, value, &step))))
     }
 
     fn size_hint(&self) -> Option<usize> {
@@ -1288,9 +1627,9 @@ impl<'de> de::VariantAccess<'de> for UnitOnlyVariantAccess {
     }
 }
 
-struct SafeAnyVisitor<V>(V);
+struct SafeAnyVisitor<'p, V>(V, Option<At<'p>>);
 
-impl<'de, V: Visitor<'de>> Visitor<'de> for SafeAnyVisitor<V> {
+impl<'de, V: Visitor<'de>> Visitor<'de> for SafeAnyVisitor<'_, V> {
     type Value = V::Value;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -1409,7 +1748,10 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for SafeAnyVisitor<V> {
 
     fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
         self.0
-            .visit_some(WireDeserializer(deserializer))
+            .visit_some(WireDeserializer {
+                de: deserializer,
+                at: self.1,
+            })
             .map_err(de::Error::custom)
     }
 
@@ -1422,97 +1764,67 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for SafeAnyVisitor<V> {
         deserializer: D,
     ) -> Result<Self::Value, D::Error> {
         self.0
-            .visit_newtype_struct(WireDeserializer(deserializer))
+            .visit_newtype_struct(WireDeserializer {
+                de: deserializer,
+                at: self.1,
+            })
             .map_err(de::Error::custom)
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
-        self.0.visit_seq(WireSeqAccess(seq))
+        self.0.visit_seq(WireSeqAccess::new(seq, self.1))
     }
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-        self.0.visit_map(WireMapAccess {
-            inner: map,
-            seen: HashSet::new(),
-        })
+        self.0.visit_map(WireMapAccess::new(map, self.1))
     }
 }
 
-impl<'de, D: Deserializer<'de>> Deserializer<'de> for WireDeserializer<D> {
+/// The integer positions of [`WireDeserializer`]: within the wire's safe
+/// range, and the token `-0` read as the integer 0 (see [`integer_token`]).
+macro_rules! integer_positions {
+    ($($method:ident),*) => {
+        $(
+            fn $method<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
+                if MINUS_ZERO.with(std::cell::Cell::get) {
+                    return integer_token(self.de, visitor, |de, v| de.$method(v));
+                }
+                self.de
+                    .$method(SafeIntVisitor(visitor))
+                    .map_err(map_de_err)
+            }
+        )*
+    };
+}
+
+impl<'de, D: Deserializer<'de>> Deserializer<'de> for WireDeserializer<'_, D> {
     type Error = CodecError;
 
     fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_any(SafeAnyVisitor(visitor))
+        self.de
+            .deserialize_any(SafeAnyVisitor(visitor, self.at))
             .map_err(map_de_err)
     }
 
     fn deserialize_bool<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0.deserialize_bool(visitor).map_err(map_de_err)
+        self.de.deserialize_bool(visitor).map_err(map_de_err)
     }
 
-    fn deserialize_i8<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_i8(SafeIntVisitor(visitor))
-            .map_err(map_de_err)
-    }
-
-    fn deserialize_i16<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_i16(SafeIntVisitor(visitor))
-            .map_err(map_de_err)
-    }
-
-    fn deserialize_i32<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_i32(SafeIntVisitor(visitor))
-            .map_err(map_de_err)
-    }
-
-    fn deserialize_i64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_i64(SafeIntVisitor(visitor))
-            .map_err(map_de_err)
-    }
-
-    fn deserialize_i128<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_i128(SafeIntVisitor(visitor))
-            .map_err(map_de_err)
-    }
-
-    fn deserialize_u8<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_u8(SafeIntVisitor(visitor))
-            .map_err(map_de_err)
-    }
-
-    fn deserialize_u16<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_u16(SafeIntVisitor(visitor))
-            .map_err(map_de_err)
-    }
-
-    fn deserialize_u32<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_u32(SafeIntVisitor(visitor))
-            .map_err(map_de_err)
-    }
-
-    fn deserialize_u64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_u64(SafeIntVisitor(visitor))
-            .map_err(map_de_err)
-    }
-
-    fn deserialize_u128<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_u128(SafeIntVisitor(visitor))
-            .map_err(map_de_err)
-    }
+    integer_positions!(
+        deserialize_i8,
+        deserialize_i16,
+        deserialize_i32,
+        deserialize_i64,
+        deserialize_i128,
+        deserialize_u8,
+        deserialize_u16,
+        deserialize_u32,
+        deserialize_u64,
+        deserialize_u128
+    );
 
     fn deserialize_f32<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
+        self.de
             .deserialize_f64(FiniteFloatVisitor {
                 inner: visitor,
                 is_f32: true,
@@ -1521,7 +1833,7 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for WireDeserializer<D> {
     }
 
     fn deserialize_f64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
+        self.de
             .deserialize_f64(FiniteFloatVisitor {
                 inner: visitor,
                 is_f32: false,
@@ -1530,37 +1842,37 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for WireDeserializer<D> {
     }
 
     fn deserialize_char<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0.deserialize_char(visitor).map_err(map_de_err)
+        self.de.deserialize_char(visitor).map_err(map_de_err)
     }
 
     fn deserialize_str<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0.deserialize_str(visitor).map_err(map_de_err)
+        self.de.deserialize_str(visitor).map_err(map_de_err)
     }
 
     fn deserialize_string<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0.deserialize_string(visitor).map_err(map_de_err)
+        self.de.deserialize_string(visitor).map_err(map_de_err)
     }
 
     fn deserialize_bytes<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
+        self.de
             .deserialize_str(StrictBase64Visitor(visitor))
             .map_err(map_de_err)
     }
 
     fn deserialize_byte_buf<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
+        self.de
             .deserialize_str(StrictBase64Visitor(visitor))
             .map_err(map_de_err)
     }
 
     fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_option(WireOptionVisitor(visitor))
+        self.de
+            .deserialize_option(WireOptionVisitor(visitor, self.at))
             .map_err(map_de_err)
     }
 
     fn deserialize_unit<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0.deserialize_unit(visitor).map_err(map_de_err)
+        self.de.deserialize_unit(visitor).map_err(map_de_err)
     }
 
     fn deserialize_unit_struct<V: Visitor<'de>>(
@@ -1568,7 +1880,7 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for WireDeserializer<D> {
         name: &'static str,
         visitor: V,
     ) -> Result<V::Value, CodecError> {
-        self.0
+        self.de
             .deserialize_unit_struct(name, visitor)
             .map_err(map_de_err)
     }
@@ -1578,14 +1890,14 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for WireDeserializer<D> {
         name: &'static str,
         visitor: V,
     ) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_newtype_struct(name, WireNewtypeVisitor(visitor))
+        self.de
+            .deserialize_newtype_struct(name, WireNewtypeVisitor(visitor, self.at))
             .map_err(map_de_err)
     }
 
     fn deserialize_seq<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_seq(WireSeqVisitor(visitor))
+        self.de
+            .deserialize_seq(WireSeqVisitor(visitor, self.at))
             .map_err(map_de_err)
     }
 
@@ -1594,8 +1906,8 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for WireDeserializer<D> {
         len: usize,
         visitor: V,
     ) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_tuple(len, WireSeqVisitor(visitor))
+        self.de
+            .deserialize_tuple(len, WireSeqVisitor(visitor, self.at))
             .map_err(map_de_err)
     }
 
@@ -1605,14 +1917,14 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for WireDeserializer<D> {
         len: usize,
         visitor: V,
     ) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_tuple_struct(name, len, WireSeqVisitor(visitor))
+        self.de
+            .deserialize_tuple_struct(name, len, WireSeqVisitor(visitor, self.at))
             .map_err(map_de_err)
     }
 
     fn deserialize_map<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0
-            .deserialize_map(WireMapVisitor(visitor))
+        self.de
+            .deserialize_map(WireMapVisitor(visitor, self.at))
             .map_err(map_de_err)
     }
 
@@ -1629,11 +1941,21 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for WireDeserializer<D> {
                 )));
             }
         }
-        self.0
+        let described = match self.at {
+            Some(at) => match at.node {
+                Node::Struct(s) => Some((at, *s)),
+                // A place's node is always followed past `Defer` and `Leaf`
+                // (`Node::live`) before it is entered.
+                Node::Leaf | Node::Defer(_) | Node::List(_) | Node::Map(_) => None,
+            },
+            None => None,
+        };
+        self.de
             .deserialize_map(ClosedStructVisitor {
                 struct_name: name,
                 allowed_fields: fields,
                 inner: visitor,
+                described,
             })
             .map_err(map_de_err)
     }
@@ -1644,7 +1966,7 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for WireDeserializer<D> {
         variants: &'static [&'static str],
         visitor: V,
     ) -> Result<V::Value, CodecError> {
-        self.0
+        self.de
             .deserialize_str(StringEnumVisitor {
                 enum_name: name,
                 allowed_variants: variants,
@@ -1654,11 +1976,11 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for WireDeserializer<D> {
     }
 
     fn deserialize_identifier<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0.deserialize_identifier(visitor).map_err(map_de_err)
+        self.de.deserialize_identifier(visitor).map_err(map_de_err)
     }
 
     fn deserialize_ignored_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
-        self.0.deserialize_ignored_any(visitor).map_err(map_de_err)
+        self.de.deserialize_ignored_any(visitor).map_err(map_de_err)
     }
 }
 
@@ -1746,6 +2068,28 @@ pub enum ParsedOkEnvelope {
 /// Validate a strict HTTP `200` Wire 2 response envelope. Any violation
 /// returns `Err(msg)` so the client maps it to `RpcError::Transport` (`200`).
 pub fn parse_ok_response_envelope(raw: &[u8]) -> Result<ParsedOkEnvelope, String> {
+    Ok(match parse_response_envelope(raw)? {
+        ResponseEnvelope::Result(raw) => ParsedOkEnvelope::ResultRaw(raw),
+        ResponseEnvelope::Error(error, _) => ParsedOkEnvelope::LogicalError(error),
+    })
+}
+
+/// A strict HTTP `200` Wire 2 response envelope, as a wire client reads it.
+pub(crate) enum ResponseEnvelope {
+    /// The result's JSON text.
+    Result(Box<RawValue>),
+    /// A logical error, and its details' JSON text as it arrived: the
+    /// error's `serde_json::Value` cannot keep every number's token (`-0` is
+    /// read as the float negative zero), and a declared error's typed details
+    /// are decoded from the text. Only a wire client reads the text.
+    Error(
+        RpcRemoteError,
+        #[cfg_attr(not(feature = "client"), allow(dead_code))] Option<Box<RawValue>>,
+    ),
+}
+
+/// [`parse_ok_response_envelope`], keeping a logical error's details' text.
+pub(crate) fn parse_response_envelope(raw: &[u8]) -> Result<ResponseEnvelope, String> {
     let mut top = decode_strict_raw_object(raw)?;
     let Some(ok_raw) = top.remove("ok") else {
         return Err(r#"200 response missing "ok" field"#.to_string());
@@ -1760,7 +2104,7 @@ pub fn parse_ok_response_envelope(raw: &[u8]) -> Result<ParsedOkEnvelope, String
                 return Err(r#"200 ok:true response missing "result" field"#.to_string());
             };
             validate_raw_json_value(res_raw.get())?;
-            Ok(ParsedOkEnvelope::ResultRaw(res_raw))
+            Ok(ResponseEnvelope::Result(res_raw))
         }
         "false" => {
             if top.len() != 1 {
@@ -1769,14 +2113,17 @@ pub fn parse_ok_response_envelope(raw: &[u8]) -> Result<ParsedOkEnvelope, String
             let Some(err_raw) = top.remove("error") else {
                 return Err(r#"200 ok:false response missing "error" field"#.to_string());
             };
-            let rem = parse_strict_error_body(err_raw.get().as_bytes())?;
-            Ok(ParsedOkEnvelope::LogicalError(rem))
+            let (rem, details) = parse_strict_error_body(err_raw.get().as_bytes())?;
+            Ok(ResponseEnvelope::Error(rem, details))
         }
         _ => Err(r#"200 response "ok" field must be boolean true or false"#.to_string()),
     }
 }
 
-fn parse_strict_error_body(raw: &[u8]) -> Result<RpcRemoteError, String> {
+/// The error object of a response: the error, and its details' JSON text.
+fn parse_strict_error_body(
+    raw: &[u8],
+) -> Result<(RpcRemoteError, Option<Box<RawValue>>), String> {
     let mut fields = decode_strict_raw_object(raw).map_err(|e| format!("error field: {e}"))?;
     for k in fields.keys() {
         if k != "code" && k != "message" && k != "details" {
@@ -1798,28 +2145,31 @@ fn parse_strict_error_body(raw: &[u8]) -> Result<RpcRemoteError, String> {
     let message: String = serde_json::from_str(msg_raw.get())
         .map_err(|_| r#"error.message must be a string"#.to_string())?;
 
-    let details = match fields.remove("details") {
+    let (details, text) = match fields.remove("details") {
         Some(d_raw) => {
             let val: Value = serde_json::from_str(d_raw.get())
                 .map_err(|e| format!("invalid error.details: {e}"))?;
-            Some(val)
+            (Some(val), Some(d_raw))
         }
-        None => None,
+        None => (None, None),
     };
 
-    Ok(RpcRemoteError {
-        code,
-        message,
-        details,
-    })
+    Ok((
+        RpcRemoteError {
+            code,
+            message,
+            details,
+        },
+        text,
+    ))
 }
 
 /// Best-effort strict Wire 2 error-envelope extraction for non-`200` HTTP
 /// responses. Returns `Some((code, message))` when the body is a valid Wire 2
 /// error envelope.
 pub fn parse_error_envelope(raw: &[u8]) -> Option<(String, String)> {
-    match parse_ok_response_envelope(raw) {
-        Ok(ParsedOkEnvelope::LogicalError(rem)) => Some((rem.code, rem.message)),
+    match parse_response_envelope(raw) {
+        Ok(ResponseEnvelope::Error(rem, _)) => Some((rem.code, rem.message)),
         _ => None,
     }
 }

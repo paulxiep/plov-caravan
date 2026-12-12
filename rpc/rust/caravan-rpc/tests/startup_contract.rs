@@ -606,7 +606,13 @@ fn a_local_only_wagon_is_refused_as_caller() {
 fn a_local_only_wagon_is_refused_as_server() {
     if support::child("a_local_only_wagon_is_refused_as_server") {
         provide::<dyn Ledger>(Arc::new(LedgerImpl));
-        let refusal = Mount::new().interface::<dyn Ledger>().build().unwrap_err();
+        let refusal = Mount::new()
+            .interface::<dyn Ledger>()
+            .build()
+            .unwrap_err()
+            .refusal()
+            .cloned()
+            .expect("a start-up refusal");
         assert_eq!(refusal.line(), "caravan-rpc: refused: local-only: Ledger");
         support::runtime().block_on(Serve::new().interface::<dyn Ledger>().port(0).run()).unwrap();
         unreachable!("a refusal exits");
@@ -910,11 +916,11 @@ fn a_known_setting_that_is_not_utf8_is_refused_as_invalid() {
         ("CARAVAN_RPC_PEER_BETA", Some("peers-invalid: CARAVAN_RPC_PEER_BETA")),
         ("SOME_APPLICATION_SETTING", None),
     ] {
-        let out = support::command(TEST, &[("CARAVAN_RPC_SHARED_SECRET", "s")])
-            .env(name, not_utf8)
-            .stdin(std::process::Stdio::null())
-            .output()
-            .expect("run the test binary again");
+        let out = support::output(
+            support::command(TEST, &[("CARAVAN_RPC_SHARED_SECRET", "s")])
+                .env(name, not_utf8)
+                .stdin(std::process::Stdio::null()),
+        );
         match refusal {
             Some(refusal) => {
                 support::assert_exit(&out, 2);
@@ -1030,7 +1036,13 @@ fn a_provider_of_another_trait_with_the_same_name_is_not_a_provider() {
     const TEST: &str = "a_provider_of_another_trait_with_the_same_name_is_not_a_provider";
     if support::child(TEST) {
         provide::<dyn plain::Shadow>(Arc::new(PlainShadow));
-        let refusal = Mount::new().interface::<dyn Shadow>().build().unwrap_err();
+        let refusal = Mount::new()
+            .interface::<dyn Shadow>()
+            .build()
+            .unwrap_err()
+            .refusal()
+            .cloned()
+            .expect("a start-up refusal");
         assert_eq!(refusal.line(), "caravan-rpc: refused: no-provider: Shadow");
         println!("mount refused");
         support::runtime()
@@ -1098,11 +1110,11 @@ fn a_selected_token_that_is_not_utf8_is_refused_as_token_invalid() {
     let run = |mode: &str, valid: &[(&str, &str)], invalid: &str| {
         let mut settings = vec![("TEST_MODE", mode)];
         settings.extend_from_slice(valid);
-        let out = support::command(TEST, &settings)
-            .env(invalid, bad)
-            .stdin(std::process::Stdio::null())
-            .output()
-            .expect("run the test binary again");
+        let out = support::output(
+            support::command(TEST, &settings)
+                .env(invalid, bad)
+                .stdin(std::process::Stdio::null()),
+        );
         // The refusal names the setting, never its value.
         assert!(!out.stderr.windows(4).any(|w| w == b"\xffret"), "{out:?}");
         assert!(!out.stdout.windows(4).any(|w| w == b"\xffret"), "{out:?}");
@@ -1293,11 +1305,11 @@ probe: {interface} {} {status} {body}", token.unwrap_or("-"));
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
-        let out = support::command(TEST, &[("CARAVAN_RPC_TOKEN_ALPHA", "t")])
-            .env("CARAVAN_RPC_SHARED_SECRET", std::ffi::OsStr::from_bytes(b"sec\xffret"))
-            .stdin(std::process::Stdio::null())
-            .output()
-            .expect("run the test binary again");
+        let out = support::output(
+            support::command(TEST, &[("CARAVAN_RPC_TOKEN_ALPHA", "t")])
+                .env("CARAVAN_RPC_SHARED_SECRET", std::ffi::OsStr::from_bytes(b"sec\xffret"))
+                .stdin(std::process::Stdio::null()),
+        );
         check(out);
     }
 }

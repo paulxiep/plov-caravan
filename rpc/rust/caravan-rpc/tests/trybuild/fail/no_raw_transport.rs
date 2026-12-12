@@ -1,5 +1,5 @@
 // The module that declares a wagon cannot reach its wire client's transport:
-// the `remote` field is private to the client's own generated module, and the
+// the `__caravan_remote` field is private to the client's own generated module, and the
 // transport sends a call only to the interface it was bound to, the one whose
 // caller checks it passed (a dispatch names no interface).
 use caravan_rpc::__macro_support::{Remote, serde_json};
@@ -18,8 +18,8 @@ pub trait Vault: Send + Sync {
 // Field access and a dispatch to another interface, from the declaring module.
 fn borrow_the_transport(client: &LedgerHttpClient) {
     let args = serde_json::Map::new();
-    let _ = &client.remote;
-    let _ = client.remote.dispatch_sync("Vault", "open", &args);
+    let _ = &client.__caravan_remote;
+    let _ = client.__caravan_remote.dispatch_sync("Vault", "open", &args);
 }
 
 // A transport takes no interface name.

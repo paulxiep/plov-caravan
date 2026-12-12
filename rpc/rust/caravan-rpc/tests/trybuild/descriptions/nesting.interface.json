@@ -1,0 +1,72 @@
+{
+  "$defs": {
+    "Node": {
+      "additionalProperties": false,
+      "properties": {
+        "kids": {
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kids"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "Deep": {
+      "details": {
+        "$ref": "#/$defs/Node"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Deep"
+      ],
+      "name": "echo",
+      "params": [
+        {
+          "name": "node",
+          "schema": {
+            "$ref": "#/$defs/Node"
+          }
+        }
+      ]
+    },
+    {
+      "errors": [
+        "Deep"
+      ],
+      "name": "make",
+      "params": [
+        {
+          "name": "depth",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "fail",
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Node"
+      }
+    }
+  ],
+  "name": "Nesting",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

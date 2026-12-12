@@ -431,6 +431,26 @@
     "digest": "sha256:3da5e6eb62a0abd6275c833458403bd8de90f01523bec51e923d755c4701543f",
     "verdict": "accept"
   },
+  "number-ties-spelled-1000000000000000_25.json": {
+    "column": 22,
+    "expected": "1000000000000000.2",
+    "formatted": "number-ties.interface.json",
+    "line": 8,
+    "rule": "number-spelling",
+    "verdict": "reject"
+  },
+  "number-ties-spelled-1000000000000000_3.json": {
+    "column": 22,
+    "expected": "1000000000000000.2",
+    "formatted": "number-ties.interface.json",
+    "line": 8,
+    "rule": "number-spelling",
+    "verdict": "reject"
+  },
+  "number-ties.interface.json": {
+    "digest": "sha256:afff372e81d8e7e68a1e9bf5879093a58ae506ee4e2f7e77c6cbc74ade484733",
+    "verdict": "accept"
+  },
   "optional-fields.interface.json": {
     "digest": "sha256:a9179a798c70f6e6b6350982a5667f0a39e6e428c260e5638b92986202601778",
     "verdict": "accept"

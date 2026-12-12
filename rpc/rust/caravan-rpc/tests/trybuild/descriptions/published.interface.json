@@ -1,0 +1,19 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "restock",
+      "params": [
+        {
+          "name": "quantity",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Published",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

@@ -20,9 +20,19 @@ testdata/interface/** text eol=lf
 # with what the generator writes, which is LF only.
 conformance/drivers/python/described/callers/**/*_caller.py text eol=lf
 
+# Callers kept as an earlier generator wrote them. A test relies on each having
+# exactly the size of the caller generated over it, so a checkout must not add
+# a carriage return to any line.
+rpc/python/tests/callers_before_the_entry_check/** text eol=lf
+
 # The format document shows a worked description that a test compares byte for
 # byte with its file, so the document itself must keep LF on every checkout.
 wire/interface.md text eol=lf
+
+# The consuming crate's scenario script edits these files one line at a time
+# (a manifest line, a field's type, a default) and checks that each edit took,
+# so a checkout must not add a carriage return to any of them.
+conformance/consumers/rust/** text eol=lf
 
 # The rejected vectors include files whose only fault is a CR LF, a byte-order
 # mark or a missing final newline: Git must never normalize, convert or merge

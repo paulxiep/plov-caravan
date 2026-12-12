@@ -7,7 +7,11 @@ description beside it. The generated interface class carries the literals as
 remote callee, the shipped file's digest is compared with the literal; any
 difference is ``description-mismatch``, a missing file ``description-invalid``.
 The version the caller sends is the literal one: a file that agrees with the
-literal states it, and a file that does not stops the client.
+literal states it, and a file that does not stops the client. Before any of
+that, a caller class declared in a namespace that did not come in through the
+entry check every generated module begins with (:mod:`caravan_rpc._generated`)
+is refused with ``description-mismatch``: its code was written by an older
+generator.
 
 A generated caller also spells a method or parameter whose wire name is a
 reserved word with a trailing underscore (``from`` is ``from_``); the SDK
@@ -19,7 +23,9 @@ names travel exactly as written.
 
 from __future__ import annotations
 
+import importlib.machinery
 import keyword
+import os
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -67,6 +73,75 @@ def wire_name(interface_cls: type, python_name: str) -> str:
     return python_name
 
 
+def _not_entered(interface_cls: type, module: str, identity: str, path: str) -> Comparison | None:
+    """``description-mismatch`` for a generated caller class not declared through the entry check.
+
+    Every caller the current generator writes begins with the entry check
+    (:mod:`caravan_rpc._generated`), which runs the module's body; ``@wagon``
+    records on the class whether it was declared during such a run, with its
+    namespace's source and cached file. Code an older generator wrote (its
+    source file, or bytecode cached for the file before it was generated
+    again) is declared outside one, and so is a class whose pin was set some
+    other way. The refusal is built from what the SDK finds now: it reads the
+    source file and says whether it is in the current format, and names every
+    bytecode file this interpreter would load for the module from its cache
+    directory, whoever wrote it; then it gives the one step for that state, a
+    one-time migration.
+    """
+    from ._generated import Entry, find
+    from ._interface import Comparison
+    from ._resolve import DESCRIPTION_MISMATCH
+
+    entry = interface_cls.__dict__.get("__caravan_entry__")
+    if isinstance(entry, Entry) and entry.entered:
+        return None
+    if not isinstance(entry, Entry):
+        entry = Entry(False, None, None, None, None)
+    found = find(entry)
+    file = entry.source
+    command = "`python -m caravan_rpc.describe generate <file>.interface.json --out <directory>`"
+    who = f"the loader {entry.loader_name}" if entry.loader_name else "the loader that ran it"
+    # Where the source came from, said truly: the file itself, or what a loader gives for it (an archive).
+    its = f"Its source file {file}" if found.where == "file" else f"Its source, as {who} gives it for {file},"
+    if found.state == "older":
+        state = f"{its} is in the older format."
+        put = "" if found.where == "file" else " and put the result where the module is loaded from"
+        if found.bytecode:
+            step = f"generate the caller again ({command}){put} and remove " + ", ".join(found.bytecode)
+        else:
+            step = (
+                f"generate the caller again ({command}){put}, which gives the module a later modification time, so a "
+                "cache that checks the source is out of date"
+            )
+    elif found.state == "current" and found.bytecode:
+        state = f"{its} is in the current format, but Python ran bytecode cached for an earlier one."
+        step = "remove " + ", ".join(found.bytecode)
+    elif found.state == "current":
+        state = f"{its} is in the current format, but the code that ran came from somewhere the SDK cannot see ({who})."
+        step = (
+            f"clear the cache {who} keeps for {file} (generating the caller again does not help: its text is "
+            "unchanged, so generate leaves the file as it is)"
+        )
+    else:
+        if file is None:
+            state = "It was not loaded from a file."
+        elif found.state == "unreadable":
+            state = f"The source of {file} cannot be read ({found.reason})."
+        elif os.path.splitext(file)[1] in importlib.machinery.SOURCE_SUFFIXES:
+            state = f"Its source file {file} is not there, and {who} gives no source for it."
+        else:
+            state = f"It was loaded from {file}, which is not a source file."
+        step = f"generate the caller again from its description ({command})"
+    return Comparison(
+        interface_cls.__name__,
+        path,
+        DESCRIPTION_MISMATCH,
+        f"the caller {module} ({identity}) was not declared through the check every generated caller begins with, "
+        f"so it is refused before any request is sent. {state} This is a one-time migration step: {step}, then "
+        "restart the process. Until that is done, the caller is refused.",
+    )
+
+
 def compare(interface_cls: type, path: str) -> Comparison:
     """The check of a generated caller: the shipped file's digest against the literal."""
     from ._description import Diagnostic, digest_of, read
@@ -82,6 +157,9 @@ def compare(interface_cls: type, path: str) -> Comparison:
         "Generate the caller again from the description it calls: "
         "`python -m caravan_rpc.describe generate <file>.interface.json --out <directory>`."
     )
+    refused = _not_entered(interface_cls, module, identity, path)
+    if refused is not None:
+        return refused
     try:
         with open(path, "rb") as handle:
             data = handle.read()

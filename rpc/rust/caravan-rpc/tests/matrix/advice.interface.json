@@ -1,0 +1,221 @@
+{
+  "$defs": {
+    "Empty": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "Mode": {
+      "enum": [
+        "fast"
+      ],
+      "type": "string"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "alias",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "aliased",
+      "params": [
+        {
+          "default": 5,
+          "name": "p",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "boxed",
+      "params": [
+        {
+          "default": 5,
+          "name": "p",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "digits",
+      "params": [
+        {
+          "default": 3,
+          "name": "p",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "empty",
+      "params": [
+        {
+          "default": {},
+          "name": "p",
+          "schema": {
+            "$ref": "#/$defs/Empty"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Empty"
+      }
+    },
+    {
+      "name": "mode",
+      "params": [
+        {
+          "default": "fast",
+          "name": "p",
+          "schema": {
+            "$ref": "#/$defs/Mode"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Mode"
+      }
+    },
+    {
+      "name": "plain",
+      "params": [
+        {
+          "default": 5,
+          "name": "p",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "some",
+      "params": [
+        {
+          "default": 1,
+          "name": "p",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "suffixed",
+      "params": [
+        {
+          "default": 5,
+          "name": "p",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "wide",
+      "params": [
+        {
+          "default": 9007199254740992,
+          "name": "p",
+          "schema": {
+            "type": "number"
+          }
+        }
+      ],
+      "result": {
+        "type": "number"
+      }
+    },
+    {
+      "name": "zero",
+      "params": [
+        {
+          "default": 0,
+          "name": "p",
+          "schema": {
+            "type": "number"
+          }
+        }
+      ],
+      "result": {
+        "type": "number"
+      }
+    },
+    {
+      "name": "zero_json",
+      "params": [
+        {
+          "default": 0,
+          "name": "p",
+          "schema": {
+            "type": "number"
+          }
+        }
+      ],
+      "result": {
+        "type": "number"
+      }
+    }
+  ],
+  "name": "Advice",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

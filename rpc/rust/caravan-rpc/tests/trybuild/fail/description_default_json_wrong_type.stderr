@@ -1,0 +1,5 @@
+error: ../descriptions/default-limits.interface.json: methods.run.params.limits: the default of parameter `limits` is not a value of the parameter's type: a string where the struct Limits belongs
+  --> tests/trybuild/fail/description_default_json_wrong_type.rs:14:36
+   |
+14 |     fn run(&self, #[default(json = "\"x\"")] limits: Limits) -> Result<String, caravan_rpc::RpcError>;
+   |                                    ^^^^^^^

@@ -1,0 +1,82 @@
+{
+  "$defs": {
+    "A": {
+      "additionalProperties": false,
+      "properties": {
+        "b": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/B"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "b",
+        "name"
+      ],
+      "type": "object"
+    },
+    "B": {
+      "additionalProperties": false,
+      "properties": {
+        "a": {
+          "items": {
+            "$ref": "#/$defs/A"
+          },
+          "type": "array"
+        },
+        "leaf": {
+          "$ref": "#/$defs/Leaf"
+        },
+        "tag": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "a",
+        "leaf",
+        "tag"
+      ],
+      "type": "object"
+    },
+    "Leaf": {
+      "additionalProperties": false,
+      "properties": {
+        "weight": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "weight"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "pair",
+      "params": [
+        {
+          "name": "a",
+          "schema": {
+            "$ref": "#/$defs/A"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/A"
+      }
+    }
+  ],
+  "name": "Pairs",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

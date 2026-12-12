@@ -39,7 +39,7 @@ use axum::Router;
 
 use crate::resolve::{Runtime, ServeArgs};
 use crate::server::{ServerHandle, ServerState};
-use crate::startup::{StartupRefusal, prepare};
+use crate::startup::{BuildError, prepare};
 
 /// Which interfaces to mount; [`Mount::build`] runs the serving checks.
 #[derive(Debug, Default, Clone)]
@@ -67,9 +67,14 @@ impl Mount {
     }
 
     /// Run the serving checks against the registrations made by now, reading
-    /// the settings if nothing has read them yet. A refusal is returned, not
-    /// printed: the application owns the process.
-    pub fn build(self) -> Result<Mounted, StartupRefusal> {
+    /// the settings if nothing has read them yet. A refusal is returned as
+    /// [`BuildError::Refused`], not printed: the application owns the process.
+    ///
+    /// An executable that contains a wagon compiled in an export build (one
+    /// that only writes the interface description) returns
+    /// [`BuildError::ExportBuild`] before anything is read or prepared.
+    pub fn build(self) -> Result<Mounted, BuildError> {
+        BuildError::check_export_build()?;
         let args = ServeArgs {
             mounted: true,
             interfaces: self.interfaces,

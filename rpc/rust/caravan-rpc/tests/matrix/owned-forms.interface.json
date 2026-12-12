@@ -1,0 +1,450 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "d_box",
+      "params": [
+        {
+          "default": 5,
+          "name": "p",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "d_box_vec",
+      "params": [
+        {
+          "default": [
+            1,
+            2
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "d_opt_box",
+      "params": [
+        {
+          "default": 5,
+          "name": "p",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "o_bytes_bstr",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "o_bytes_vec",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "o_f32",
+      "params": [
+        {
+          "default": 0.5,
+          "name": "p",
+          "schema": {
+            "type": "number"
+          }
+        }
+      ],
+      "result": {
+        "type": "number"
+      }
+    },
+    {
+      "name": "o_f64_exp",
+      "params": [
+        {
+          "default": 100,
+          "name": "p",
+          "schema": {
+            "type": "number"
+          }
+        }
+      ],
+      "result": {
+        "type": "number"
+      }
+    },
+    {
+      "name": "o_f64_int",
+      "params": [
+        {
+          "default": 10000000000000000,
+          "name": "p",
+          "schema": {
+            "type": "number"
+          }
+        }
+      ],
+      "result": {
+        "type": "number"
+      }
+    },
+    {
+      "name": "o_f64_spelled",
+      "params": [
+        {
+          "default": 1.5,
+          "name": "p",
+          "schema": {
+            "type": "number"
+          }
+        }
+      ],
+      "result": {
+        "type": "number"
+      }
+    },
+    {
+      "name": "o_map_new",
+      "params": [
+        {
+          "default": {},
+          "name": "p",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    },
+    {
+      "name": "o_opt_string_lit",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "o_opt_vecu8",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "o_string_lit",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "o_tree_new",
+      "params": [
+        {
+          "default": {},
+          "name": "p",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    },
+    {
+      "name": "o_vec_array",
+      "params": [
+        {
+          "default": [
+            1,
+            2
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "o_vec_opt",
+      "params": [
+        {
+          "default": [
+            "a",
+            null
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "o_vec_ref",
+      "params": [
+        {
+          "default": [
+            1,
+            2
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "o_vec_strs",
+      "params": [
+        {
+          "default": [
+            "a",
+            "b"
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "o_vecu8_bstr",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "o_vecu8_ref",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "o_vecvec",
+      "params": [
+        {
+          "default": [
+            "SGk=",
+            ""
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "contentEncoding": "base64",
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "o_vecvec_bstr",
+      "params": [
+        {
+          "default": [
+            "SGk="
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "contentEncoding": "base64",
+          "type": "string"
+        },
+        "type": "array"
+      }
+    }
+  ],
+  "name": "Owned",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

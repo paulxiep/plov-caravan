@@ -1,0 +1,5 @@
+error: WagonError: `Other` is a tuple variant whose field is not written `RpcError`: the catch-all is the one tuple variant whose one field is written `RpcError` or a path ending in `RpcError` (a type alias of it is not seen as one), and a declared error is a variant with named fields, `message: String` and, when the description declares details, `details`
+  --> tests/trybuild/fail/description_error_catch_all_alias.rs:12:5
+   |
+12 |     Other(Rpc),
+   |     ^^^^^^^^^^

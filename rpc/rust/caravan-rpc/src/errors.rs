@@ -205,6 +205,126 @@ impl WireError for RpcError {
     }
 }
 
+/// A call's failure as a wire client receives it: the [`RpcError`], and for a
+/// remote error that carries details, the details' JSON text as it arrived.
+///
+/// [`RpcRemoteError::details`] holds the details as a `serde_json::Value`,
+/// which cannot keep every token: the integer token `-0` becomes the float
+/// negative zero there, as `-0.0` does. A declared error's typed details are
+/// decoded from the text, as a result is, so that details a conforming peer
+/// sends as `-0` for an integer reach the declared error.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct CallFailure {
+    error: RpcError,
+    details: Option<Box<serde_json::value::RawValue>>,
+}
+
+impl CallFailure {
+    /// A remote error and the text of its details.
+    #[cfg(feature = "client")]
+    pub(crate) fn remote(
+        error: RpcRemoteError,
+        details: Option<Box<serde_json::value::RawValue>>,
+    ) -> Self {
+        Self {
+            error: RpcError::Remote(error),
+            details,
+        }
+    }
+
+    /// The error, without the text of its details.
+    pub fn into_error(self) -> RpcError {
+        self.error
+    }
+
+    /// The error, and the text of a remote error's details when the call
+    /// received some.
+    pub fn into_parts(self) -> (RpcError, Option<Box<serde_json::value::RawValue>>) {
+        (self.error, self.details)
+    }
+}
+
+impl From<RpcError> for CallFailure {
+    fn from(error: RpcError) -> Self {
+        Self {
+            error,
+            details: None,
+        }
+    }
+}
+
+impl From<RpcTransportError> for CallFailure {
+    fn from(error: RpcTransportError) -> Self {
+        RpcError::from(error).into()
+    }
+}
+
+impl From<RpcContractError> for CallFailure {
+    fn from(error: RpcContractError) -> Self {
+        RpcError::from(error).into()
+    }
+}
+
+impl From<RpcAuthError> for CallFailure {
+    fn from(error: RpcAuthError) -> Self {
+        RpcError::from(error).into()
+    }
+}
+
+/// An error type that decodes a declared error's details from their text:
+/// `#[derive(WagonError)]` implements it beside `From<RpcError>`.
+#[doc(hidden)]
+pub trait FromCallFailure: Sized {
+    fn from_call_failure(failure: CallFailure) -> Self;
+}
+
+/// How a wire client turns a [`CallFailure`] into a method's error type:
+/// through [`FromCallFailure`] when the type has it, else through
+/// `From<RpcError>`. Generated code calls
+/// `(&&Convert::<E>::new()).__caravan_convert(failure)` with both traits in
+/// scope: the choice needs method syntax, and the prefixed name keeps a trait
+/// of the author's in scope from answering it.
+#[doc(hidden)]
+pub struct Convert<E>(std::marker::PhantomData<fn() -> E>);
+
+impl<E> Convert<E> {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self(std::marker::PhantomData)
+    }
+}
+
+#[doc(hidden)]
+pub trait ConvertTyped<E> {
+    fn __caravan_convert(&self, failure: CallFailure) -> E;
+}
+
+impl<E: FromCallFailure> ConvertTyped<E> for &Convert<E> {
+    fn __caravan_convert(&self, failure: CallFailure) -> E {
+        E::from_call_failure(failure)
+    }
+}
+
+/// The fallback, for every error type: its bound is on the method, so an
+/// error type without `From<RpcError>` is refused with that bound alone, the
+/// one the wagon states.
+#[doc(hidden)]
+pub trait ConvertPlain<E> {
+    fn __caravan_convert(&self, failure: CallFailure) -> E
+    where
+        E: From<RpcError>;
+}
+
+impl<E> ConvertPlain<E> for Convert<E> {
+    fn __caravan_convert(&self, failure: CallFailure) -> E
+    where
+        E: From<RpcError>,
+    {
+        E::from(failure.into_error())
+    }
+}
+
 /// Return the unqualified Rust type name of `T` (stripping module paths and
 /// generic parameter lists).
 pub fn short_type_name<T: ?Sized>() -> String {
@@ -225,11 +345,11 @@ pub struct WireErrorEncoder<'a, E>(pub &'a E);
 
 #[doc(hidden)]
 pub trait EncodeStructuredWireError {
-    fn encode_wire_error(&self) -> RpcRemoteError;
+    fn __caravan_encode_wire_error(&self) -> RpcRemoteError;
 }
 
 impl<E: WireError> EncodeStructuredWireError for &WireErrorEncoder<'_, E> {
-    fn encode_wire_error(&self) -> RpcRemoteError {
+    fn __caravan_encode_wire_error(&self) -> RpcRemoteError {
         RpcRemoteError {
             code: self.0.wire_code(),
             message: self.0.wire_message(),
@@ -240,11 +360,11 @@ impl<E: WireError> EncodeStructuredWireError for &WireErrorEncoder<'_, E> {
 
 #[doc(hidden)]
 pub trait EncodeDisplayWireError {
-    fn encode_wire_error(&self) -> RpcRemoteError;
+    fn __caravan_encode_wire_error(&self) -> RpcRemoteError;
 }
 
 impl<E: std::fmt::Display> EncodeDisplayWireError for WireErrorEncoder<'_, E> {
-    fn encode_wire_error(&self) -> RpcRemoteError {
+    fn __caravan_encode_wire_error(&self) -> RpcRemoteError {
         RpcRemoteError {
             code: short_type_name::<E>(),
             message: self.0.to_string(),
@@ -283,7 +403,7 @@ mod tests {
     #[test]
     fn autoref_encodes_plain_display_error() {
         let e = PlainErr("bad input".into());
-        let encoded = (&&WireErrorEncoder(&e)).encode_wire_error();
+        let encoded = (&&WireErrorEncoder(&e)).__caravan_encode_wire_error();
         assert_eq!(encoded.code, "PlainErr");
         assert_eq!(encoded.message, "plain failure: bad input");
         assert_eq!(encoded.details, None);
@@ -292,7 +412,7 @@ mod tests {
     #[test]
     fn autoref_encodes_structured_wire_error() {
         let e = StructuredErr;
-        let encoded = (&&WireErrorEncoder(&e)).encode_wire_error();
+        let encoded = (&&WireErrorEncoder(&e)).__caravan_encode_wire_error();
         assert_eq!(encoded.code, "CardDeclined");
         assert_eq!(encoded.message, "insufficient funds");
         assert_eq!(encoded.details, Some(json!({"retryable": false})));
@@ -305,7 +425,7 @@ mod tests {
             "invalid amount",
             json!({"field": "amount"}),
         ));
-        let encoded = (&&WireErrorEncoder(&e)).encode_wire_error();
+        let encoded = (&&WireErrorEncoder(&e)).__caravan_encode_wire_error();
         assert_eq!(encoded.code, "ValidationFailed");
         assert_eq!(encoded.message, "invalid amount");
         assert_eq!(encoded.details, Some(json!({"field": "amount"})));
@@ -314,6 +434,6 @@ mod tests {
     #[test]
     fn structured_empty_code_reaches_server_validation() {
         let e = RpcError::Remote(RpcRemoteError::new("", "invalid code"));
-        assert!((&&WireErrorEncoder(&e)).encode_wire_error().code.is_empty());
+        assert!((&&WireErrorEncoder(&e)).__caravan_encode_wire_error().code.is_empty());
     }
 }

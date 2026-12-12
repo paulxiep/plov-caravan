@@ -340,6 +340,174 @@
       }
     },
     {
+      "id": "refused-prose-word-interface",
+      "description": "A header that is the whole word \"interface\", which a refusal's own prose may contain, is refused without being repeated",
+      "method": "ping",
+      "header": "interface",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-prose-word-mismatch",
+      "description": "A header that is the whole word \"mismatch\", which a refusal's own prose may contain, is refused without being repeated",
+      "method": "ping",
+      "header": "mismatch",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-prose-word-provider",
+      "description": "A header that is the whole word \"provider\", which a refusal's own prose may contain, is refused without being repeated",
+      "method": "ping",
+      "header": "provider",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-prose-word-serves",
+      "description": "A header that is the whole word \"serves\", which a refusal's own prose may contain, is refused without being repeated",
+      "method": "ping",
+      "header": "serves",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-prose-word-missing",
+      "description": "A header that is the whole word \"missing\", which a refusal's own prose may contain, is refused without being repeated",
+      "method": "ping",
+      "header": "missing",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-prose-word-header",
+      "description": "A header that is the whole word \"header\", which a refusal's own prose may contain, is refused without being repeated",
+      "method": "ping",
+      "header": "header",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-prose-word-is",
+      "description": "A header that is the whole word \"is\", which a refusal's own prose may contain, is refused without being repeated",
+      "method": "ping",
+      "header": "is",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-prose-word-not",
+      "description": "A header that is the whole word \"not\", which a refusal's own prose may contain, is refused without being repeated",
+      "method": "ping",
+      "header": "not",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-prose-word-caller",
+      "description": "A header that is the whole word \"caller\", which a refusal's own prose may contain, is refused without being repeated",
+      "method": "ping",
+      "header": "caller",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-prose-word-version",
+      "description": "A header that is the whole word \"version\", which a refusal's own prose may contain, is refused without being repeated",
+      "method": "ping",
+      "header": "version",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-prose-word-incompatible",
+      "description": "A header that is the whole word \"incompatible\", which a refusal's own prose may contain, is refused without being repeated",
+      "method": "ping",
+      "header": "incompatible",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-prose-word-expected",
+      "description": "A header that is the whole word \"expected\", which a refusal's own prose may contain, is refused without being repeated",
+      "method": "ping",
+      "header": "expected",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-prose-word-version-format",
+      "description": "A header that is the text \"M.n.p\", which a refusal's own prose may contain, is refused without being repeated",
+      "method": "ping",
+      "header": "M.n.p",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
+      "id": "refused-prose-word-header-name",
+      "description": "A header that is the name of the header itself, which a refusal's own prose may contain, is refused without being repeated",
+      "method": "ping",
+      "header": "X-Caravan-Rpc-Interface",
+      "args": {},
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "interface-mismatch"
+      }
+    },
+    {
       "id": "order-mismatch-beats-body-limit",
       "description": "Step 5 before Step 6: an oversized body with a newer-minor header answers 400 interface-mismatch, not 413",
       "method": "ping",

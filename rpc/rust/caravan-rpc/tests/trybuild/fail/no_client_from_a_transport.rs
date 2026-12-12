@@ -9,7 +9,7 @@ pub trait Ledger: Send + Sync {
 }
 
 fn build_a_client(remote: Remote) -> LedgerHttpClient {
-    LedgerHttpClient { remote }
+    LedgerHttpClient { __caravan_remote: remote }
 }
 
 fn main() {}

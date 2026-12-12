@@ -1,0 +1,11 @@
+error: WagonError: #[wire(name = "...")] goes on a variant, to name the declared error it stands for
+ --> tests/trybuild/fail/description_error_wire_name_misplaced.rs:6:1
+  |
+6 | #[wire(name = "Charge")]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: WagonError: #[wire(name = "...")] goes on a variant, not on a field
+  --> tests/trybuild/fail/description_error_wire_name_misplaced.rs:15:9
+   |
+15 |         #[wire(name = "msg")]
+   |         ^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,44 @@
+{
+  "$defs": {
+    "Limits": {
+      "additionalProperties": false,
+      "properties": {
+        "max": {
+          "type": "integer"
+        },
+        "min": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "max",
+        "min"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "run",
+      "params": [
+        {
+          "default": {
+            "max": 10,
+            "min": 1
+          },
+          "name": "limits",
+          "schema": {
+            "$ref": "#/$defs/Limits"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Runner",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

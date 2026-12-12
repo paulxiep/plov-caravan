@@ -1,0 +1,5 @@
+error: ../descriptions/depth-31-wrapped.interface.json: method `hold`, parameter `value`: the path through $defs.Wrapped.field nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+  --> tests/trybuild/fail/description_depth_31_wrapped.rs:25:27
+   |
+25 |     fn hold(&self, value: HashMap<String, Vec<Wrapped>>) -> Result<i64, caravan_rpc::RpcError>;
+   |                           ^^^^^^^

@@ -1,0 +1,103 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "alias",
+      "params": [
+        {
+          "name": "data",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "boxed",
+      "params": [
+        {
+          "name": "data",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "fine",
+      "params": [
+        {
+          "name": "data",
+          "schema": {
+            "items": {
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "borrowed",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "listed",
+      "params": [
+        {
+          "name": "data",
+          "schema": {
+            "items": {
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "spelled",
+      "params": [
+        {
+          "name": "data",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Uploads",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

@@ -7,8 +7,13 @@ text depends on the description alone (never on a mapping's order), so
 generating twice gives the same bytes. ``python -m caravan_rpc.describe
 generate`` writes the module and ships the description beside it.
 
-The module holds, in this order:
+The module begins with its docstring, ``import caravan_rpc as _caravan`` and
+``if _caravan._generated.enter(globals()):``, and every declaration is under
+that ``if``, one level in: the check runs the module from its source file,
+whatever code Python loaded for it (:mod:`caravan_rpc._generated`). Under it,
+in this order:
 
+* the imports it uses;
 * the interface's name, version and digest as the literals
   ``INTERFACE_NAME``, ``INTERFACE_VERSION`` and ``INTERFACE_DIGEST``;
 * each named enum as an ``enum.Enum`` whose values are the wire values;
@@ -507,20 +512,21 @@ class _Module:
         if self.escaped:
             head += ["", "Names escaped from reserved words or from another generated name:", ""]
             head += [f"* {entry}" for entry in self.escaped]
-        head += [
-            '"""',
-            "",
+        # Every declaration is under the entry check, which runs the module from
+        # its source file whatever code Python loaded for it (see _generated).
+        head += ['"""', "", "import caravan_rpc as _caravan", "", "if _caravan._generated.enter(globals()):"]
+        body = [
             *imports,
-            "",
-            "import caravan_rpc as _caravan",
             "",
             f"INTERFACE_NAME: _typing.Final = {_string(self.d.name)}",
             f"INTERFACE_VERSION: _typing.Final = {_string(str(self.d.version))}",
             f"INTERFACE_DIGEST: _typing.Final = {_string(self.digest)}",
         ]
-        lines = head
         for block in blocks:
-            lines += ["", "", *block]
+            body += ["", *block]
+        # One level in. No line of the body lies inside a string that spans
+        # lines: every literal the generator writes is on one line.
+        lines = head + [("    " + line) if line else "" for line in body]
         return "\n".join(lines) + "\n"
 
 

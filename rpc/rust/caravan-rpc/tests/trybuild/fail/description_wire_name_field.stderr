@@ -1,0 +1,5 @@
+error: WireShape: a field's wire name is Serde's, given by #[serde(rename = "...")]; #[wire(name = ...)] has no meaning on a field
+ --> tests/trybuild/fail/description_wire_name_field.rs:8:5
+  |
+8 |     #[wire(name = "self")]
+  |     ^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,144 @@
+{
+  "$defs": {
+    "Badge": {
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "level"
+      ],
+      "type": "object"
+    },
+    "Limit": {
+      "additionalProperties": false,
+      "properties": {
+        "max_depth": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "max_depth"
+      ],
+      "type": "object"
+    },
+    "Member": {
+      "additionalProperties": false,
+      "properties": {
+        "badge": {
+          "$ref": "#/$defs/Badge"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "teams": {
+          "items": {
+            "$ref": "#/$defs/Team"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "badge",
+        "handle",
+        "teams"
+      ],
+      "type": "object"
+    },
+    "Node": {
+      "additionalProperties": false,
+      "properties": {
+        "children": {
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "type": "array"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "children",
+        "label"
+      ],
+      "type": "object"
+    },
+    "Team": {
+      "additionalProperties": false,
+      "properties": {
+        "lead": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Member"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "lead",
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "TooDeep": {
+      "details": {
+        "$ref": "#/$defs/Limit"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "TooDeep"
+      ],
+      "name": "grow",
+      "params": [
+        {
+          "name": "label",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": 2,
+          "name": "depth",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Node"
+      }
+    },
+    {
+      "name": "roster",
+      "params": [
+        {
+          "name": "team",
+          "schema": {
+            "$ref": "#/$defs/Team"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Team"
+      }
+    }
+  ],
+  "name": "Orchard",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

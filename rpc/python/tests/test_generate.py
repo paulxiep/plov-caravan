@@ -505,11 +505,11 @@ def test_a_default_nested_past_the_literal_limit_is_built_in_steps(load, stub) -
     # 32 deep: one literal. 33 deep: one constant per object, innermost first.
     # Methods are written in name order: listed (steps 0-34), then over_limit (35-67).
     assert "tree: Tree = " + '{"next": ' * 31 + "{}" + "}" * 31 + ",  # noqa: B006" in text
-    assert text.count("\n_DEFAULT_0: Tree = {}\n") == 1
+    assert text.count("\n    _DEFAULT_0: Tree = {}\n") == 1
     assert "trees: list[Tree] | None = _DEFAULT_34,\n" in text
-    assert "\n_DEFAULT_34: list[Tree] = [_DEFAULT_32, _DEFAULT_33]\n" in text
+    assert "\n    _DEFAULT_34: list[Tree] = [_DEFAULT_32, _DEFAULT_33]\n" in text
     assert "tree: Tree | None = _DEFAULT_67,\n" in text
-    assert '\n_DEFAULT_67: Tree = {"next": _DEFAULT_66}\n' in text
+    assert '\n    _DEFAULT_67: Tree = {"next": _DEFAULT_66}\n' in text
     assert "_DEFAULT_68" not in text
     defaults = inspect.signature(module.Deep.over_limit).parameters["tree"].default
     assert defaults == _nested(33)
@@ -587,9 +587,9 @@ def test_a_type_nested_to_the_format_limit_generates_a_module_that_imports(load,
     module = load(data, DEEP_FILE)
     text = (module.DIRECTORY / "deep_caller.py").read_text()
     # Past 32 levels, every list and map is an alias of its own, innermost first.
-    assert "\n_TYPE_0 = " in text and "[[" * 33 not in text
+    assert "\n    _TYPE_0 = " in text and "[[" * 33 not in text
     if name != "mixed lists and maps":  # a nullable level costs the file two levels of its own
-        assert "\n_TYPE_199 = " in text, "nested past the 200 brackets Python's parser takes"
+        assert "\n    _TYPE_199 = " in text, "nested past the 200 brackets Python's parser takes"
     method = described.methods[0]
     if method.result is not None and not isinstance(method.result, Ref):
         assert typing.get_type_hints(getattr(module.Deep, method.name))["return"] == _bare_annotation(method.result)
@@ -609,9 +609,9 @@ def test_a_type_nested_to_the_format_limit_generates_a_module_that_imports(load,
 def test_a_result_of_201_nested_lists_is_written_as_aliases(load) -> None:
     module = load(write(DEEP_CASES["201 nested lists as a result"]), DEEP_FILE)
     text = (module.DIRECTORY / "deep_caller.py").read_text()
-    assert "\n_TYPE_0 = list[str]\n" in text
-    assert "\n_TYPE_200 = list[_TYPE_199]\n" in text and "_TYPE_201" not in text
-    assert "    def get(self) -> _TYPE_200: ..." in text
+    assert "\n    _TYPE_0 = list[str]\n" in text
+    assert "\n    _TYPE_200 = list[_TYPE_199]\n" in text and "_TYPE_201" not in text
+    assert "        def get(self) -> _TYPE_200: ..." in text
     assert module._TYPE_200 == _bare_annotation(_deep_type(201))
 
 

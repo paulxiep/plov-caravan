@@ -1,0 +1,80 @@
+{
+  "$defs": {
+    "FirstError": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "Info": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "ListDetails": {
+      "details": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "Other": {},
+    "Plain": {},
+    "Self": {
+      "details": {
+        "$ref": "#/$defs/Info"
+      }
+    },
+    "Shared": {
+      "details": {
+        "$ref": "#/$defs/Info"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Other",
+        "Self",
+        "Shared"
+      ],
+      "name": "first",
+      "params": []
+    },
+    {
+      "name": "none",
+      "params": [],
+      "result": {
+        "$ref": "#/$defs/FirstError"
+      }
+    },
+    {
+      "errors": [
+        "Plain",
+        "Shared"
+      ],
+      "name": "second",
+      "params": []
+    },
+    {
+      "errors": [
+        "ListDetails"
+      ],
+      "name": "third",
+      "params": []
+    }
+  ],
+  "name": "Failures",
+  "schemaVersion": "0.1.0",
+  "version": "2.0.0"
+}

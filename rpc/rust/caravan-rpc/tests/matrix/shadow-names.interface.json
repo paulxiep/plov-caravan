@@ -1,0 +1,53 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "list",
+      "params": [
+        {
+          "default": [
+            1,
+            2
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "map",
+      "params": [
+        {
+          "default": {},
+          "name": "p",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    }
+  ],
+  "name": "ShadowNames",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

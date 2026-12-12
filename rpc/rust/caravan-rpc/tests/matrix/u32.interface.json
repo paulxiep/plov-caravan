@@ -1,0 +1,461 @@
+{
+  "$defs": {
+    "Holder": {
+      "additionalProperties": false,
+      "properties": {
+        "a": {
+          "type": "integer"
+        },
+        "b": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "c": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "d": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "e": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "f": {
+          "$ref": "#/$defs/Inner"
+        },
+        "g": {
+          "items": {
+            "$ref": "#/$defs/Inner"
+          },
+          "type": "array"
+        },
+        "h": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Inner"
+          },
+          "type": "object"
+        },
+        "i": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "a",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "i"
+      ],
+      "type": "object"
+    },
+    "Inner": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "Boxed": {
+      "details": {
+        "type": "integer"
+      }
+    },
+    "Deep": {
+      "details": {
+        "items": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "Hash": {
+      "details": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    },
+    "List": {
+      "details": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    "Plain": {
+      "details": {
+        "type": "integer"
+      }
+    },
+    "Tree": {
+      "details": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    },
+    "Whole": {
+      "details": {
+        "$ref": "#/$defs/Holder"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "boxed",
+      "params": [
+        {
+          "default": 4294967295,
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "deep",
+      "params": [
+        {
+          "default": [
+            {
+              "k": 4294967295
+            }
+          ],
+          "name": "v",
+          "schema": {
+            "items": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "fail",
+      "params": [
+        {
+          "name": "which",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "details",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "hash",
+      "params": [
+        {
+          "default": {
+            "k": 4294967295
+          },
+          "name": "v",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "list",
+      "params": [
+        {
+          "default": [
+            4294967295
+          ],
+          "name": "v",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "opt",
+      "params": [
+        {
+          "default": 4294967295,
+          "name": "v",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "opt_list",
+      "params": [
+        {
+          "default": [
+            4294967295
+          ],
+          "name": "v",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": [
+          "array",
+          "null"
+        ]
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "plain",
+      "params": [
+        {
+          "default": 4294967295,
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "tree",
+      "params": [
+        {
+          "default": {
+            "k": 4294967295
+          },
+          "name": "v",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "whole",
+      "params": [
+        {
+          "default": {
+            "a": 4294967295,
+            "b": 4294967295,
+            "c": 4294967295,
+            "d": [
+              4294967295
+            ],
+            "e": {
+              "k": 4294967295
+            },
+            "f": {
+              "v": 4294967295
+            },
+            "g": [
+              {
+                "v": 4294967295
+              }
+            ],
+            "h": {
+              "k": {
+                "v": 4294967295
+              }
+            },
+            "i": 4294967295
+          },
+          "name": "v",
+          "schema": {
+            "$ref": "#/$defs/Holder"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Holder"
+      }
+    }
+  ],
+  "name": "MatrixU32",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

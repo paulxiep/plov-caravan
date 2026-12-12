@@ -1,0 +1,40 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "run",
+      "params": [
+        {
+          "default": "QQ==",
+          "name": "a",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": "+/8=",
+          "name": "b",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": "SGk=",
+          "name": "c",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Spelled",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

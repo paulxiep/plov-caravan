@@ -3,16 +3,20 @@
 // Caravan SDK.
 //
 //	describe check <file>            exit 0 and "<identity> <digest>", or exit 1 and the diagnostic
-//	describe format [--write] <file> the accepted bytes on stdout, or written in place
+//	describe format [--write] <file> the accepted bytes on stdout, or written over the file
 //	describe digest <file>           the digest of an accepted file
 //
 // A diagnostic is written to stderr as
 // "<file>:<line>:<column>: <rule>: <message> (expected "<text>")".
 // Exit status 2 is a usage error or a file that cannot be read or written.
+//
+// format --write holds the description lock from its first read of the file
+// until the file is replaced, reads the file again before replacing it, and
+// replaces it by renaming a temporary file over it (see README.md and
+// write.go).
 package main
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -53,6 +57,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
+	if write {
+		return formatWrite(path, stderr)
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		fmt.Fprintf(stderr, "describe: %v\n", err)
@@ -76,21 +83,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return report(stderr, path, err)
 		}
-		if !write {
-			return emit(stdout, stderr, out)
-		}
-		if bytes.Equal(out, data) {
-			return 0
-		}
-		info, err := os.Stat(path)
-		if err != nil {
-			fmt.Fprintf(stderr, "describe: %v\n", err)
-			return 2
-		}
-		if err := os.WriteFile(path, out, info.Mode().Perm()); err != nil {
-			fmt.Fprintf(stderr, "describe: %v\n", err)
-			return 2
-		}
+		return emit(stdout, stderr, out)
 	}
 	return 0
 }

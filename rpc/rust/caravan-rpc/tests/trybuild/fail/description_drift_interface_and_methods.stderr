@@ -1,0 +1,25 @@
+error: ../descriptions/drift.interface.json: the file describes the interface "Drift", and this trait's interface name is "Other"; the two differ in more than the name, as the other errors here state
+ --> tests/trybuild/fail/description_drift_interface_and_methods.rs:7:11
+  |
+7 | pub trait Other: Send + Sync {
+  |           ^^^^^
+
+error: ../descriptions/drift.interface.json: methods.relay is described, but this trait has no method with that wire name
+ --> tests/trybuild/fail/description_drift_interface_and_methods.rs:7:11
+  |
+7 | pub trait Other: Send + Sync {
+  |           ^^^^^
+
+error: ../descriptions/drift.interface.json: methods.ping returns nothing, but `ping` returns a value
+ --> tests/trybuild/fail/description_drift_interface_and_methods.rs:9:30
+  |
+9 |     fn ping(&self) -> Result<i64, RpcError>;
+  |                              ^^^
+
+warning: unused import: `RpcError`
+ --> tests/trybuild/fail/description_drift_interface_and_methods.rs:4:19
+  |
+4 | use caravan_rpc::{RpcError, wagon};
+  |                   ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

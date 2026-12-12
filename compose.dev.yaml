@@ -139,11 +139,21 @@ services:
         PYTHONPATH=/tmp/pydantic-minimum pytest -q -p no:cacheprovider rpc/python/tests/test_interface_depth.py rpc/python/tests/test_interface_depth_parity.py
 
         # 6. Verify Rust SDK across feature combinations and run workspace tests (including trybuild).
+        #    Every Rust build from here on is made without debug information or incremental compilation: the verifier
+        #    never debugs a binary, and both only cost compile and link time and disk.
+        export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
         cargo check --manifest-path rpc/rust/Cargo.toml -p caravan-rpc --no-default-features
         cargo check --manifest-path rpc/rust/Cargo.toml -p caravan-rpc --no-default-features --features client
         cargo check --manifest-path rpc/rust/Cargo.toml -p caravan-rpc --no-default-features --features server
         cargo check --manifest-path rpc/rust/Cargo.toml -p caravan-rpc --all-features
-        cargo test --manifest-path rpc/rust/Cargo.toml --workspace
+        mkdir -p /tmp/rust-exported
+        CARAVAN_EXPORTED_DIR=/tmp/rust-exported cargo test --manifest-path rpc/rust/Cargo.toml --workspace
+
+        # 6b. Every description the Rust export tests wrote, which they copy into the directory named above, is
+        #     accepted by the kit's describe tool, so what the Rust exporter writes there is read by a second reader.
+        n=0; for f in /tmp/rust-exported/*.interface.json; do /tmp/describe check "$$f" > /dev/null; n=$$((n+1)); done
+        test "$$n" -gt 0
+        echo "OK: the kit accepts all $$n descriptions the Rust export tests wrote"
 
         # 7. Build Rust conformance driver and run Wire 2 conformance runner against Rust server and client.
         cargo build --manifest-path conformance/drivers/rust/Cargo.toml --bins
@@ -154,6 +164,24 @@ services:
         # 7b. Run the start-up contract's process cases against the Rust start-up fixture.
         /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json \
           --startup-cmd "/workspace/conformance/drivers/rust/target/debug/conformance-rust-startup"
+
+        # 7c. The description lock across the commands that write a description file (the Rust export, the Python
+        #     export, formatter and caller generator, the kit's formatter), as real processes on one file: one is paused
+        #     right after its first read or right before it replaces the file, another publishes 3.0.0 meanwhile, in
+        #     the same or in another environment, and the file must end at 3.0.0. The test is skipped in step 3, where
+        #     the two helpers are not built; here it must run.
+        cargo build --manifest-path conformance/drivers/rust/Cargo.toml --example export_paused
+        CARAVAN_OVERLAP_RUST=/workspace/conformance/drivers/rust/target/debug/examples/export_paused \
+          CARAVAN_OVERLAP_PYTHON="/opt/venv/bin/python /workspace/conformance/drivers/python/describe_paused.py" \
+          CARAVAN_OVERLAP_REQUIRED=1 \
+          go -C conformance test -race -count=1 -v -run TestMixedOverlap ./describe/ > /tmp/mixed-overlap.log 2>&1 \
+          || { cat /tmp/mixed-overlap.log >&2; echo "FAIL: the mixed overlap test" >&2; exit 1; }
+        if grep -q -- '--- SKIP' /tmp/mixed-overlap.log; then
+          cat /tmp/mixed-overlap.log >&2; echo "FAIL: a mixed overlap case was skipped" >&2; exit 1
+        fi
+        n=$$(grep -c -- '--- PASS: TestMixedOverlap/' /tmp/mixed-overlap.log)
+        test "$$n" -gt 0
+        echo "OK: $$n overlaps of the Rust export, the Python export, formatter and generator and the kit's formatter left the published version in place"
 
         # 8. Run each of the four SDK client-to-server pairings individually (including 2-hop trace forwarding).
         /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json \
@@ -174,6 +202,88 @@ services:
         /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json \
           --startup-provider-cmd "/opt/venv/bin/python /workspace/conformance/drivers/python/server.py" \
           --startup-caller-cmd "/usr/local/bin/node /tmp/node-caller/caller.ts"
+
+        # 8d. Described run with Rust. The Rust provider and caller of Conformance at 1.2.0 were built in step 7 from the
+        #     published description (each build compares the code with its bytes). The runner's own requests, which use
+        #     no SDK, run the provider cases against the Rust provider: the version rule, presence in arguments, Step 5
+        #     before Step 6, and the bare suite re-headed. The SDK-free independent driver calls it from the published
+        #     description alone. The Rust caller, typed, calls the Go peer (declared errors, presence in results, the
+        #     fault cases) and the Rust provider as a pair.
+        RD=/workspace/conformance/drivers/rust/target/debug
+        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json \
+          --server-cmd "$$RD/conformance-rust-described-server"
+        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json \
+          --pair "go:/tmp/independent-driver --description $$D/conformance-1.2.0.interface.json=rs:$$RD/conformance-rust-described-server"
+        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --typed-caller \
+          --client-cmd "$$RD/conformance-rust-described-client"
+        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --typed-caller \
+          --pair "rs:$$RD/conformance-rust-described-client=rs:$$RD/conformance-rust-described-server"
+
+        # 8d, export. The described Rust provider's trait exports the published description: its export example, built
+        #     with CARAVAN_EXPORT set in the drivers' target directory (reusing step 7's dependencies), writes the file
+        #     the trait names, removed first from this working copy. Only the example is built: the binaries step 7
+        #     built, which later steps run, must stay byte for byte the ordinary builds. The result must equal the
+        #     published bytes saved before, and its SHA-256 the digest the kit's describe tool gives for them. On success
+        #     the file holds the published bytes again; on failure they are put back before exiting.
+        sha256sum $$RD/conformance-rust-* > /tmp/driver-binaries.sha256
+        PUB=$$D/conformance-1.2.0.interface.json
+        cp $$PUB /tmp/conformance-1.2.0.published.json
+        rm $$PUB
+        if ! (cd conformance/drivers/rust && CARAVAN_EXPORT=1 cargo run --example export_described -- 1.2.0); then
+          cp /tmp/conformance-1.2.0.published.json $$PUB; echo "FAIL: the described Rust provider's export failed" >&2; exit 1
+        fi
+        sha256sum -c --quiet /tmp/driver-binaries.sha256 || { echo "FAIL: the export build changed a driver binary later steps run" >&2; exit 1; }
+        if ! cmp $$PUB /tmp/conformance-1.2.0.published.json; then
+          cp /tmp/conformance-1.2.0.published.json $$PUB; echo "FAIL: the Rust export differs from the published description" >&2; exit 1
+        fi
+        SUM=$$(sha256sum $$PUB)
+        KIT=$$(/tmp/describe digest /tmp/conformance-1.2.0.published.json)
+        test "sha256:$${SUM%% *}" = "$$KIT" || { echo "FAIL: the Rust export's SHA-256 sha256:$${SUM%% *} is not the kit's digest $$KIT" >&2; exit 1; }
+        echo "OK: the Rust export of Conformance@1.2.0 is the published file byte for byte, digest $$KIT"
+
+        # 8e. Described pairings across the SDKs: the Python caller generated from 1.2.0 calls the Rust provider, and the
+        #     Rust caller calls the Python described provider.
+        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --typed-caller \
+          --pair "py:$$PY $$DP/client_driver.py --caller-dir $$DP/callers/1.2.0=rs:$$RD/conformance-rust-described-server"
+        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --typed-caller \
+          --pair "rs:$$RD/conformance-rust-described-client=py:$$PY $$DP/server.py"
+
+        # 8f. The version rule across separately built processes: the Rust provider at 1.2.0 and the Python callers
+        #     generated from 1.1.0 and from 1.3.0, each built from its own description and run in its own process. The
+        #     runner checks the header each caller actually sent. The 1.1.0 caller is served, and its fail_logical, which
+        #     cannot send with_details, gets the default the 1.2.0 description declares (no details). The 1.3.0 caller
+        #     is refused 400 interface-mismatch with Conformance@1.2.0 named once as a token. Then a raw TCP request with
+        #     the 1.3.0 header and a body announced but never sent is answered with that refusal, so the provider read no
+        #     byte of the body; the same request with the 1.1.0 header gets no answer until its body is sent.
+        for c in 1.1.0 1.3.0; do
+          /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --caller-description $$D/conformance-$$c.interface.json --typed-caller \
+            --pair "py:$$PY $$DP/client_driver.py --caller-dir $$DP/callers/$$c=rs:$$RD/conformance-rust-described-server"
+        done
+        $$RD/conformance-rust-unsent-body --server-cmd $$RD/conformance-rust-described-server \
+          --identity Conformance@1.2.0 --refused Conformance@1.3.0 --served Conformance@1.1.0
+
+        # 8g. An SDK user's crate, built from a temporary directory outside both Cargo workspaces with the SDK as a path
+        #     dependency: a hand-written described wagon whose types form cycles and a caller and provider generated from
+        #     a description answer over HTTP; drift in the code or the file fails the build naming the file, the entry and
+        #     the Rust item; a change to a description alone rebuilds; the first export; binaries built with
+        #     CARAVAN_EXPORT set and run without it neither serve nor call; an ordinary build after an export build checks
+        #     again; the packaged crate carries its descriptions; the registered metadata. It shares the SDK's target
+        #     directory, so the SDK's dependencies step 6 compiled are reused; the crate itself is always new there.
+        SCENARIO_TARGET_DIR=/workspace/rpc/rust/target sh conformance/consumers/rust/scenario.sh /workspace
+
+        # 8h. The SDK's export-build tests compiled with CARAVAN_EXPORT set and run with it absent from the environment:
+        #     the mark is compiled in, so the described wagon of the test binary refuses to serve and to call. The build
+        #     shares step 6's target directory, where this test binary was built without the variable: cargo must report
+        #     it compiled again ("fresh":false), and the binary run is the one it names.
+        CARAVAN_EXPORT=1 cargo test --manifest-path rpc/rust/Cargo.toml -p caravan-rpc --test export_build --no-run --message-format=json > /tmp/export-build-artifacts.json
+        grep '"kind":\["test"\],"crate_types":\["bin"\],"name":"export_build"' /tmp/export-build-artifacts.json > /tmp/export-build-artifact.json || { echo "FAIL: cargo reported no export_build test binary" >&2; exit 1; }
+        test "$$(wc -l < /tmp/export-build-artifact.json)" -eq 1 || { echo "FAIL: cargo reported more than one export_build test binary" >&2; exit 1; }
+        grep -qF '"fresh":false' /tmp/export-build-artifact.json || { echo "FAIL: the export_build test binary was not compiled again with CARAVAN_EXPORT set" >&2; exit 1; }
+        EB=$$(sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' /tmp/export-build-artifact.json)
+        test -x "$$EB" || { echo "FAIL: no export_build test binary at $$EB" >&2; exit 1; }
+        env -u CARAVAN_EXPORT "$$EB" > /tmp/export-build.log 2>&1 || { cat /tmp/export-build.log >&2; exit 1; }
+        cat /tmp/export-build.log
+        grep -q '^test result: ok\. 8 passed; 0 failed;' /tmp/export-build.log || { echo "FAIL: expected 8 passed; 0 failed" >&2; exit 1; }
 
         # 9. Verify existing compiler tests remain green.
         go test ./internal/...

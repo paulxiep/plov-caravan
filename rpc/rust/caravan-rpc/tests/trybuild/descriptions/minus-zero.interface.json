@@ -1,0 +1,636 @@
+{
+  "$defs": {
+    "Fields": {
+      "additionalProperties": false,
+      "properties": {
+        "n_i16": {
+          "type": "integer"
+        },
+        "n_i32": {
+          "type": "integer"
+        },
+        "n_i64": {
+          "type": "integer"
+        },
+        "n_i8": {
+          "type": "integer"
+        },
+        "n_isize": {
+          "type": "integer"
+        },
+        "n_u16": {
+          "type": "integer"
+        },
+        "n_u32": {
+          "type": "integer"
+        },
+        "n_u64": {
+          "type": "integer"
+        },
+        "n_u8": {
+          "type": "integer"
+        },
+        "n_usize": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n_i16",
+        "n_i32",
+        "n_i64",
+        "n_i8",
+        "n_isize",
+        "n_u16",
+        "n_u32",
+        "n_u64",
+        "n_u8",
+        "n_usize"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "TooMany": {
+      "details": {
+        "type": "integer"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "TooMany"
+      ],
+      "name": "fail",
+      "params": []
+    },
+    {
+      "name": "fields",
+      "params": [
+        {
+          "name": "f",
+          "schema": {
+            "$ref": "#/$defs/Fields"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "give_fields",
+      "params": [],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "give_i16",
+      "params": [],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "give_i32",
+      "params": [],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "give_i64",
+      "params": [],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "give_i8",
+      "params": [],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "give_isize",
+      "params": [],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "give_u16",
+      "params": [],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "give_u32",
+      "params": [],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "give_u64",
+      "params": [],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "give_u8",
+      "params": [],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "give_usize",
+      "params": [],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "take_i16",
+      "params": [
+        {
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "o",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "l",
+          "schema": {
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "m",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "take_i32",
+      "params": [
+        {
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "o",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "l",
+          "schema": {
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "m",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "take_i64",
+      "params": [
+        {
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "o",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "l",
+          "schema": {
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "m",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "take_i8",
+      "params": [
+        {
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "o",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "l",
+          "schema": {
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "m",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "take_isize",
+      "params": [
+        {
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "o",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "l",
+          "schema": {
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "m",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "take_u16",
+      "params": [
+        {
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "o",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "l",
+          "schema": {
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "m",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "take_u32",
+      "params": [
+        {
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "o",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "l",
+          "schema": {
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "m",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "take_u64",
+      "params": [
+        {
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "o",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "l",
+          "schema": {
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "m",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "take_u8",
+      "params": [
+        {
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "o",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "l",
+          "schema": {
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "m",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "take_usize",
+      "params": [
+        {
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "o",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "l",
+          "schema": {
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "m",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    }
+  ],
+  "name": "Zeros",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: ../descriptions/errors-details-fields.interface.json: $defs.CardDeclinedDetails.attempts is described, but `CardDeclinedDetails` has no field with that wire name
+  --> tests/trybuild/fail/description_error_file_fields.rs:30:60
+   |
+30 |     fn charge(&self, amount_cents: i64) -> Result<Receipt, ChargeError>;
+   |                                                            ^^^^^^^^^^^ evaluation of `_::_` failed here

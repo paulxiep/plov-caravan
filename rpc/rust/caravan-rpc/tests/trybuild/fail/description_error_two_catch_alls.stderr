@@ -1,0 +1,5 @@
+error: WagonError: `Other` already holds RpcError; an error enum has one catch-all variant
+ --> tests/trybuild/fail/description_error_two_catch_alls.rs:8:5
+  |
+8 |     Rest(RpcError),
+  |     ^^^^

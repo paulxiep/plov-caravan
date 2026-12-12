@@ -16,7 +16,7 @@ use wagons::LedgerHttpClient;
 
 // The method enum is in a private module.
 fn name_a_method() {
-    let _ = wagons::__caravan_ledger_wire_client::Method::balance;
+    let _ = wagons::__caravan_ledger_wire_client::__CaravanMethod::balance;
 }
 
 // The dispatch is private to the declaring module.

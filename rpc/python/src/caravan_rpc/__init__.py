@@ -15,7 +15,8 @@ import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from . import _interface, _registry
+from . import _generated as _generated  # the entry check every generated caller begins with
+from . import _interface, _pinned, _registry
 from ._errors import (
     ContractBindingError,
     RpcAuthError,
@@ -51,16 +52,28 @@ def wagon(cls=None, *, local: bool = False, description: str | None = None):
 
     ``description="<name>.interface.json"`` names the wagon's committed
     interface description (``wire/interface.md``), a path relative to the
-    directory of the file that holds this marker. The code is compared with
+    directory of the file that holds this marker, as loaded (the module's
+    ``__file__``, else its spec's origin where that names the file, as a
+    location or as the path of its standard file loader: bytecode moved after it was compiled
+    finds its description beside it). The code is compared with
     it before the wagon is served or called remotely, and the wagon is served
     and called as ``<Interface>@<version>``, the version written in the file.
     """
+    caller = sys._getframe(1)
     described = None
     if description is not None:
-        marker_file = sys._getframe(1).f_code.co_filename
+        # The directory of the module as loaded (the one lookup the entry check
+        # uses too); the file name compiled into the code only without one.
+        marker_file = _generated.loaded_file(caller.f_globals) or caller.f_code.co_filename
         described = _interface.marker_path(description, marker_file)
+    # Whether the class is being declared while a generated caller's entry check
+    # runs its namespace, read now: the class carries it, not its module.
+    entry = _generated.entry_of(caller.f_globals)
+    del caller
 
     def _mark(target):
+        if _pinned.pin_of(target) is not None:
+            target.__caravan_entry__ = entry
         target.__caravan_wagon__ = True
         target.__caravan_local__ = bool(local)
         target.__caravan_description__ = described

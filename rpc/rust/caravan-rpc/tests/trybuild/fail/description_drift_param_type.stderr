@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: ../descriptions/drift.interface.json: methods.count.params.n is integer, but parameter `n` of `count` is string
+  --> tests/trybuild/fail/description_drift_param_type.rs:12:24
+   |
+12 |     fn count(&self, n: String) -> Result<i64, RpcError>;
+   |                        ^^^^^^ evaluation of `_::_` failed here

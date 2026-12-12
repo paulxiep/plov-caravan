@@ -1,0 +1,23 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "run",
+      "params": [
+        {
+          "default": 5,
+          "name": "retries",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Runner",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

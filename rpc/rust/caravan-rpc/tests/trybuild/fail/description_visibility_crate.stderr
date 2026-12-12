@@ -1,0 +1,8 @@
+error[E0446]: crate-private type `B` in public interface
+  --> tests/trybuild/fail/description_visibility_crate.rs:12:12
+   |
+12 |         b: Option<Box<B>>,
+   |            ^^^^^^ can't leak crate-private type
+...
+16 |     pub(crate) struct B {
+   |     ------------------- `B` declared as crate-private
