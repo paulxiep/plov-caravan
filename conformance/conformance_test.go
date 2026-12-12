@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -112,7 +113,7 @@ func runHelperRealServer() int {
 		fmt.Fprintf(os.Stderr, "create server: %v\n", err)
 		return 1
 	}
-	if err := http.ListenAndServe(addr, srv); err != nil {
+	if err := serveAnnounced(addr, srv); err != nil {
 		fmt.Fprintf(os.Stderr, "listen: %v\n", err)
 		return 1
 	}
@@ -168,7 +169,7 @@ func runHelperFakeNoForwardServer() int {
 		}
 		srv.ServeHTTP(w, r)
 	})
-	if err := http.ListenAndServe(addr, h); err != nil {
+	if err := serveAnnounced(addr, h); err != nil {
 		fmt.Fprintf(os.Stderr, "listen: %v\n", err)
 		return 1
 	}
@@ -199,7 +200,7 @@ func runHelperWrongPingServer(return500 bool) int {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"ok":true,"result":"not-null"}`))
 	})
-	if err := http.ListenAndServe(addr, h); err != nil {
+	if err := serveAnnounced(addr, h); err != nil {
 		fmt.Fprintf(os.Stderr, "listen: %v\n", err)
 		return 1
 	}
@@ -273,7 +274,7 @@ func runHelperWrongDownstreamTextServer() int {
 		}
 		srv.ServeHTTP(w, r)
 	})
-	if err := http.ListenAndServe(addr, h); err != nil {
+	if err := serveAnnounced(addr, h); err != nil {
 		fmt.Fprintf(os.Stderr, "listen: %v\n", err)
 		return 1
 	}
@@ -333,7 +334,7 @@ func runHelperSlowHealthServer() int {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	})
-	if err := http.ListenAndServe(addr, h); err != nil {
+	if err := serveAnnounced(addr, h); err != nil {
 		fmt.Fprintf(os.Stderr, "listen: %v\n", err)
 		return 1
 	}
@@ -353,7 +354,7 @@ func runHelperUnexpectedDetailsServer() int {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"ok":false,"error":{"code":"CardDeclined","message":"insufficient funds","details":{"extra":true}}}`))
 	})
-	if err := http.ListenAndServe(addr, h); err != nil {
+	if err := serveAnnounced(addr, h); err != nil {
 		fmt.Fprintf(os.Stderr, "listen: %v\n", err)
 		return 1
 	}
@@ -1108,4 +1109,17 @@ func TestRunnerRound3Regressions(t *testing.T) {
 			t.Fatalf("expected 400 with explicit details:null on wire to fail, got PASS:\n%s", string(out))
 		}
 	})
+}
+
+// serveAnnounced is a helper server's side of the runner's server-command
+// protocol: bind addr, announce listening on standard output, then serve h.
+func serveAnnounced(addr string, h http.Handler) error {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	line, _ := json.Marshal(map[string]any{"event": "listening", "address": ln.Addr().String(), "port": port})
+	fmt.Println(string(line))
+	return http.Serve(ln, h)
 }

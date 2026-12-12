@@ -1094,6 +1094,44 @@ func (b *lockedBuffer) String() string {
 
 type fixtureEvent map[string]json.RawMessage
 
+// decodeFixtureEvent decodes one line a fixture wrote: one JSON object and
+// nothing after it, each member once, with a non-empty string "event". A
+// member written twice would let one reading of the line see another event
+// than the other does, so the line is refused before anything reads it.
+func decodeFixtureEvent(line string) (fixtureEvent, error) {
+	dec := json.NewDecoder(strings.NewReader(line))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, errors.New("not one JSON object")
+	}
+	e := fixtureEvent{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, errors.New("not one JSON object")
+		}
+		key := tok.(string) // inside an object, Token gives keys as strings
+		if _, seen := e[key]; seen {
+			return nil, fmt.Errorf("member %q appears twice", key)
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, errors.New("not one JSON object")
+		}
+		e[key] = v
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return nil, errors.New("not one JSON object")
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("something follows the JSON object")
+	}
+	var name string
+	if err := json.Unmarshal(e["event"], &name); err != nil || name == "" {
+		return nil, errors.New(`"event" is not a non-empty string`)
+	}
+	return e, nil
+}
+
 func (e fixtureEvent) name() string {
 	var n string
 	_ = json.Unmarshal(e["event"], &n)
@@ -1139,29 +1177,23 @@ func (l *eventLog) count(name string) int {
 	return n
 }
 
-// allocatePorts picks a free port for each placeholder.
-// It holds every port it has chosen until all are chosen, so no two coincide.
-func allocatePorts(placeholders ...string) (map[string]string, error) {
-	ports := make(map[string]string, len(placeholders))
-	var held []net.Listener
-	defer func() {
-		for _, ln := range held {
-			_ = ln.Close()
-		}
-	}()
-	for _, ph := range placeholders {
-		ln, err := listenLoopback()
-		if err != nil {
-			return nil, err
-		}
-		held = append(held, ln)
-		ports[ph] = strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
+// allocatePorts reserves a distinct port for each placeholder (ports.go).
+// Call release once the child given them has been stopped.
+func allocatePorts(placeholders ...string) (ports map[string]string, release func(), err error) {
+	got, release, err := reservePorts(len(placeholders))
+	if err != nil {
+		return nil, nil, err
 	}
-	return ports, nil
+	ports = make(map[string]string, len(placeholders))
+	for i, ph := range placeholders {
+		ports[ph] = strconv.Itoa(got[i])
+	}
+	return ports, release, nil
 }
 
-// listenLoopback listens on a free loopback port. Tests replace it with a
-// listener that reuses ports as eagerly as an operating system may.
+// listenLoopback listens on a free loopback port, for a listener the runner
+// holds itself (the pair relay). Tests replace it with a listener that reuses
+// ports as eagerly as an operating system may.
 var listenLoopback = func() (net.Listener, error) {
 	return net.Listen("tcp", "127.0.0.1:0")
 }
@@ -1272,6 +1304,9 @@ func startChild(argv []string, env []string, wait time.Duration, withStdin bool,
 	return c, nil
 }
 
+// status names how the child exited; valid once exited is closed.
+func (c *startupChild) status() string { return fmt.Sprintf("status %d", c.exitCode) }
+
 // stop closes the child's stdin, kills its group unless it has exited, waits
 // for it, and kills the group once more for anything the child left running.
 func (c *startupChild) stop() {
@@ -1327,17 +1362,31 @@ func runStartupProcessCases(suite *StartupSuite, cmdStr string, wait time.Durati
 }
 
 func runProcessCase(cmd []string, pc ProcessCase, wait time.Duration) (err error) {
-	ports, err := allocatePorts("{port}", "{port2}")
+	ports, release, err := allocatePorts("{port}", "{port2}")
 	if err != nil {
 		return err
 	}
+	// Deferred first, so it runs after the child has been stopped.
+	defer release()
 	subst := portSubstituter(ports)
 	env := childEnv(pc.Settings, subst)
+
+	// A case that holds the default port (below), or expects its child to
+	// bind it, first reserves it against other runners for its whole length
+	// (ports.go); deferred here, it runs after the child has been stopped.
+	defaultPort := strconv.Itoa(portDefault)
+	if pc.Expect.Bound == nil || *pc.Expect.Bound == defaultPort {
+		releaseDefault, rerr := reserveDefaultPort(time.Now().Add(wait))
+		if rerr != nil {
+			return rerr
+		}
+		defer releaseDefault()
+	}
 
 	// A case that expects no socket holds the ports the child could bind, so
 	// a bind attempt would fail visibly instead of going unseen.
 	if pc.Expect.Bound == nil {
-		for _, p := range []string{ports["{port}"], ports["{port2}"], "8080"} {
+		for _, p := range []string{ports["{port}"], ports["{port2}"], defaultPort} {
 			if ln, lerr := net.Listen("tcp", "0.0.0.0:"+p); lerr == nil {
 				defer ln.Close()
 			}
@@ -1350,15 +1399,41 @@ func runProcessCase(cmd []string, pc ProcessCase, wait time.Duration) (err error
 		argv = append(argv, subst(a))
 	}
 	events := newEventLog()
+	// The port of the listening event, decoded from the line as written.
+	var listened struct {
+		sync.Mutex
+		seen bool
+		port int
+	}
 	child, err := startChild(argv, env, wait, true, func(raw string) {
 		line := strings.TrimSpace(raw)
 		if line == "" {
 			return
 		}
-		var e fixtureEvent
-		if jerr := json.Unmarshal([]byte(line), &e); jerr != nil || e.name() == "" {
-			events.add(nil, fmt.Errorf("fixture wrote a line that is not an event: %q", line))
+		e, derr := decodeFixtureEvent(line)
+		if derr != nil {
+			events.add(nil, fmt.Errorf("fixture wrote a line that is not an event, %q: %w", line, derr))
 			return
+		}
+		if e.name() == "listening" {
+			// Every listening event is the strict announcement
+			// (listening.go), and a fixture makes one only.
+			listened.Lock()
+			again := listened.seen
+			listened.seen = true
+			port, lerr := decodeListening(line)
+			if !again && lerr == nil {
+				listened.port = port
+			}
+			listened.Unlock()
+			switch {
+			case again:
+				events.add(nil, fmt.Errorf("fixture announced listening a second time: %s", line))
+				return
+			case lerr != nil:
+				events.add(nil, fmt.Errorf("listening event %s: %w", line, lerr))
+				return
+			}
 		}
 		events.add(e, nil)
 	})
@@ -1384,14 +1459,17 @@ func runProcessCase(cmd []string, pc ProcessCase, wait time.Duration) (err error
 	}()
 
 	if pc.Expect.Bound != nil {
-		ev, werr := r.waitEvent("listening", nil, 0)
-		if werr != nil {
+		if _, werr := r.waitEvent("listening", nil, 0); werr != nil {
 			return werr
 		}
 		want := subst(*pc.Expect.Bound)
-		var got json.Number
-		if jerr := json.Unmarshal(ev["port"], &got); jerr != nil || got.String() != want {
-			return fmt.Errorf("bound port: expected %s, fixture reported %s", want, string(ev["port"]))
+		// The same strict announcement every server the runner starts makes
+		// (listening.go), checked on the line the fixture wrote.
+		listened.Lock()
+		got := listened.port
+		listened.Unlock()
+		if strconv.Itoa(got) != want {
+			return fmt.Errorf("bound port: expected %s, fixture reported %d", want, got)
 		}
 		r.baseURL = "http://127.0.0.1:" + want
 	}

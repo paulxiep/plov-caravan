@@ -13,13 +13,13 @@ import (
 	"fmt"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/paulxiep/caravan/conformance/peer"
@@ -586,30 +586,35 @@ func runServerCmd(suite *peer.VectorSuite, cmdStr string, startupTimeout time.Du
 	downstreamTS := httptest.NewServer(downstreamRec)
 	defer downstreamTS.Close()
 
-	port, err := freePort()
+	port, release, err := reservePort()
 	if err != nil {
 		return err
 	}
+	// Deferred before the server's stop, so it runs after the server is gone.
+	defer release()
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
-	cmd, err := startSubprocess(cmdStr, append(os.Environ(),
+	srv, err := startSubprocess(cmdStr, append(os.Environ(),
 		fmt.Sprintf("PORT=%d", port),
 		fmt.Sprintf("CARAVAN_RPC_BIND_ADDR=127.0.0.1:%d", port),
 		"CARAVAN_RPC_SHARED_SECRET="+suite.SharedToken,
 		fmt.Sprintf("CARAVAN_RPC_MAX_BODY_BYTES=%d", suite.MaxBodyBytes),
 		"CARAVAN_CONFORMANCE_DOWNSTREAM_URL="+downstreamTS.URL,
-	))
+	), startupTimeout)
 	if err != nil {
 		return err
 	}
-	defer stopSubprocess(cmd)
+	defer srv.stop()
 
-	if err := waitHealthy(baseURL, startupTimeout); err != nil {
+	if err := srv.waitReady(port, baseURL, startupTimeout); err != nil {
 		return err
 	}
 	if err := runServerVectors(suite, baseURL, true, downstreamRec, d); err != nil {
 		return err
 	}
-	return runCases(suite, baseURL, d, bareCases)
+	if err := runCases(suite, baseURL, d, bareCases); err != nil {
+		return err
+	}
+	return stillRunning("server", srv.exited, srv.status)
 }
 
 func runClientCmd(suite *peer.VectorSuite, vectorsPath, cmdStr string, d *describedRun) error {
@@ -689,24 +694,26 @@ func runPair(suite *peer.VectorSuite, vectorsPath, spec string, startupTimeout t
 		callerHeader, onwardHeader = set.Hops.Request, set.Hops.Onward
 	}
 
-	port, err := freePort()
+	port, release, err := reservePort()
 	if err != nil {
 		return err
 	}
+	// Deferred before the server's stop, so it runs after the server is gone.
+	defer release()
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
-	cmd, err := startSubprocess(serverCmdStr, append(os.Environ(),
+	srv, err := startSubprocess(serverCmdStr, append(os.Environ(),
 		fmt.Sprintf("PORT=%d", port),
 		fmt.Sprintf("CARAVAN_RPC_BIND_ADDR=127.0.0.1:%d", port),
 		"CARAVAN_RPC_SHARED_SECRET="+suite.SharedToken,
 		fmt.Sprintf("CARAVAN_RPC_MAX_BODY_BYTES=%d", suite.MaxBodyBytes),
 		"CARAVAN_CONFORMANCE_DOWNSTREAM_URL="+downstreamTS.URL,
-	))
+	), startupTimeout)
 	if err != nil {
 		return err
 	}
-	defer stopSubprocess(cmd)
+	defer srv.stop()
 
-	if err := waitHealthy(baseURL, startupTimeout); err != nil {
+	if err := srv.waitReady(port, baseURL, startupTimeout); err != nil {
 		return err
 	}
 
@@ -747,7 +754,10 @@ func runPair(suite *peer.VectorSuite, vectorsPath, spec string, startupTimeout t
 			return err
 		}
 	}
-	return verifyDownstreamRequestsAs(suite.SharedToken, vectorsOf(calls), downstreamRec, onwardHeader)
+	if err := verifyDownstreamRequestsAs(suite.SharedToken, vectorsOf(calls), downstreamRec, onwardHeader); err != nil {
+		return err
+	}
+	return stillRunning("server", srv.exited, srv.status)
 }
 
 // verifyClientRun checks a driver's outcome lines and the requests the fault
@@ -1323,35 +1333,107 @@ func runDriverCommand(cmdStr, targetURL, vectorsPath string, skipFaults, skipFor
 	return stdout.Bytes(), nil
 }
 
-func startSubprocess(cmdStr string, env []string) (*exec.Cmd, error) {
+// serverProcess is a server under test the runner started.
+type serverProcess struct {
+	cmd       *exec.Cmd
+	announced *announcement
+	exited    chan struct{}
+	once      sync.Once
+}
+
+// startSubprocess starts the server. Its standard error goes to the runner's,
+// and so does each line of its standard output, after the announcement has
+// seen it. exited closes once the server has exited and every line it wrote
+// has been handed on.
+func startSubprocess(cmdStr string, env []string, startupTimeout time.Duration) (*serverProcess, error) {
 	parts := strings.Fields(cmdStr)
 	if len(parts) == 0 {
 		return nil, errors.New("empty server command")
 	}
 	cmd := exec.Command(parts[0], parts[1:]...)
 	cmd.Env = env
-	cmd.Stdout = os.Stderr
+	s := &serverProcess{cmd: cmd, announced: newAnnouncement(), exited: make(chan struct{})}
+	out := &lineWriter{line: func(line string) {
+		s.announced.line(line)
+		fmt.Fprintln(os.Stderr, line)
+	}}
+	cmd.Stdout = out
 	cmd.Stderr = os.Stderr
+	// Bounds Wait when something the server started still holds its output.
+	cmd.WaitDelay = startupTimeout
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	return cmd, nil
+	go func() {
+		_ = cmd.Wait()
+		out.flush()
+		close(s.exited)
+	}()
+	return s, nil
 }
 
-func stopSubprocess(cmd *exec.Cmd) {
-	if cmd == nil || cmd.Process == nil {
-		return
+// lineWriter hands each complete line written to it to line. Only the one
+// goroutine exec starts for the output writes to it.
+type lineWriter struct {
+	buf  []byte
+	line func(string)
+}
+
+func (w *lineWriter) Write(p []byte) (int, error) {
+	w.buf = append(w.buf, p...)
+	for {
+		i := bytes.IndexByte(w.buf, '\n')
+		if i < 0 {
+			break
+		}
+		w.line(strings.TrimSuffix(string(w.buf[:i]), "\r"))
+		w.buf = w.buf[i+1:]
 	}
-	_ = cmd.Process.Kill()
-	_ = cmd.Wait()
+	return len(p), nil
 }
 
-func waitHealthy(baseURL string, timeout time.Duration) error {
-	return waitHealthyUnless(baseURL, timeout, nil)
+// flush hands on a last line that has no newline; call it after Wait.
+func (w *lineWriter) flush() {
+	if len(w.buf) > 0 {
+		w.line(string(w.buf))
+		w.buf = nil
+	}
 }
 
-// waitHealthyUnless is waitHealthy that also gives up once stop is closed (a
-// nil stop never is).
+// status names how the server exited; valid once exited is closed.
+func (s *serverProcess) status() string { return s.cmd.ProcessState.String() }
+
+// stop kills the server and waits for it.
+func (s *serverProcess) stop() {
+	s.once.Do(func() {
+		_ = s.cmd.Process.Kill()
+		<-s.exited
+	})
+}
+
+// waitReady waits until the server has announced that it listens on port,
+// then until it is healthy at baseURL, within timeout in all; it fails at
+// once if the server exits first. Nothing connects to the port before the
+// announcement (listening.go).
+func (s *serverProcess) waitReady(port int, baseURL string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	if err := s.announced.wait("server", port, deadline, s.exited, s.status); err != nil {
+		return err
+	}
+	if err := waitHealthyUnless(baseURL, time.Until(deadline), s.exited); err != nil {
+		select {
+		case <-s.exited:
+			return fmt.Errorf("server exited (%s) before it was healthy", s.status())
+		default:
+			return err
+		}
+	}
+	return nil
+}
+
+// waitHealthyUnless waits until the server at baseURL answers its health
+// check ready, and gives up at the timeout or once stop is closed (a nil stop
+// never is).
 func waitHealthyUnless(baseURL string, timeout time.Duration, stop <-chan struct{}) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -1378,15 +1460,6 @@ func waitHealthyUnless(baseURL string, timeout time.Duration, stop <-chan struct
 		}
 	}
 	return fmt.Errorf("server at %s did not become healthy within %s", baseURL, timeout)
-}
-
-func freePort() (int, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, err
-	}
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port, nil
 }
 
 func doHTTP(ctx context.Context, method, url string, headers map[string]string, body string) (*http.Response, string, error) {
