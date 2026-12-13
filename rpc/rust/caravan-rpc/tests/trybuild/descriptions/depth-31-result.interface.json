@@ -1,0 +1,108 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "give",
+      "params": [],
+      "result": {
+        "additionalProperties": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "additionalProperties": {
+                        "additionalProperties": {
+                          "additionalProperties": {
+                            "additionalProperties": {
+                              "additionalProperties": {
+                                "additionalProperties": {
+                                  "additionalProperties": {
+                                    "additionalProperties": {
+                                      "additionalProperties": {
+                                        "additionalProperties": {
+                                          "additionalProperties": {
+                                            "additionalProperties": {
+                                              "additionalProperties": {
+                                                "additionalProperties": {
+                                                  "additionalProperties": {
+                                                    "additionalProperties": {
+                                                      "additionalProperties": {
+                                                        "additionalProperties": {
+                                                          "additionalProperties": {
+                                                            "additionalProperties": {
+                                                              "additionalProperties": {
+                                                                "additionalProperties": {
+                                                                  "additionalProperties": {
+                                                                    "additionalProperties": {
+                                                                      "type": "integer"
+                                                                    },
+                                                                    "type": "object"
+                                                                  },
+                                                                  "type": "object"
+                                                                },
+                                                                "type": "object"
+                                                              },
+                                                              "type": "object"
+                                                            },
+                                                            "type": "object"
+                                                          },
+                                                          "type": "object"
+                                                        },
+                                                        "type": "object"
+                                                      },
+                                                      "type": "object"
+                                                    },
+                                                    "type": "object"
+                                                  },
+                                                  "type": "object"
+                                                },
+                                                "type": "object"
+                                              },
+                                              "type": "object"
+                                            },
+                                            "type": "object"
+                                          },
+                                          "type": "object"
+                                        },
+                                        "type": "object"
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "object"
+                              },
+                              "type": "object"
+                            },
+                            "type": "object"
+                          },
+                          "type": "object"
+                        },
+                        "type": "object"
+                      },
+                      "type": "object"
+                    },
+                    "type": "object"
+                  },
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        },
+        "type": "object"
+      }
+    }
+  ],
+  "name": "DeepResult",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

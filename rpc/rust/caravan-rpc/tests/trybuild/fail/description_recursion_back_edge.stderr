@@ -1,0 +1,16 @@
+error[E0277]: ../descriptions/pairs.interface.json: $defs.B.a[] refers to $defs.A, but field `a[]` of `B` is `Leaf`, not `A`, the Rust type $defs.A is bound to
+  --> tests/trybuild/fail/description_recursion_back_edge.rs:35:23
+   |
+35 |     fn pair(&self, a: shapes::A) -> Result<shapes::A, RpcError>;
+   |                       ^^^^^^ this is not the Rust type $defs.A is bound to
+   |
+help: the trait `__CaravanEdge10<A, B>` is not implemented for `Leaf`
+  --> tests/trybuild/fail/description_recursion_back_edge.rs:27:9
+   |
+27 |         pub struct Leaf {
+   |         ^^^^^^^^^^^^^^^
+note: required by a bound in `__caravan_edge10::__caravan_same`
+  --> tests/trybuild/fail/description_recursion_back_edge.rs:35:23
+   |
+35 |     fn pair(&self, a: shapes::A) -> Result<shapes::A, RpcError>;
+   |                       ^^^^^^ required by this bound in `__caravan_same`

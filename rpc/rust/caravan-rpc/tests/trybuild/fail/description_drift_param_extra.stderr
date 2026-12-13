@@ -1,0 +1,5 @@
+error: ../descriptions/drift.interface.json: methods.relay has 2 parameters, but `relay` has 3
+  --> tests/trybuild/fail/description_drift_param_extra.rs:14:8
+   |
+14 |     fn relay(&self, from: String, to: String, via: String) -> Result<String, RelayError>;
+   |        ^^^^^

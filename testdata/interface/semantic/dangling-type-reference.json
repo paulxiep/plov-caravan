@@ -1,0 +1,19 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "get",
+      "params": [
+        {
+          "name": "id",
+          "schema": {
+            "$ref": "#/$defs/Missing"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

@@ -1,0 +1,11 @@
+error: ../../../../../../conformance/wire/testdata/canonical/accept/reserved-names.interface.json: methods.self is described, but this trait has no method with that wire name
+ --> tests/trybuild/fail/description_wire_name_unannotated.rs:9:11
+  |
+9 | pub trait Names: Send + Sync {
+  |           ^^^^^
+
+error: ../../../../../../conformance/wire/testdata/canonical/accept/reserved-names.interface.json: method `self_` (wire name "self_") is not described
+  --> tests/trybuild/fail/description_wire_name_unannotated.rs:17:8
+   |
+17 |     fn self_(&self) -> Result<String, caravan_rpc::RpcError>;
+   |        ^^^^^

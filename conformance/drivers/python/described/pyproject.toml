@@ -1,0 +1,17 @@
+# The author's side of a described wagon: the description is part of the
+# package, so an installed copy compares its code with the file it shipped with.
+[project]
+name = "conformance-described"
+version = "1.2.0"
+description = "The described Conformance provider, packaged with its interface description."
+requires-python = ">=3.12"
+dependencies = ["caravan-rpc"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+# Everything under the package directory is shipped, the description included
+# (conformance_described/conformance-1.2.0.interface.json).
+[tool.hatch.build.targets.wheel]
+packages = ["conformance_described"]

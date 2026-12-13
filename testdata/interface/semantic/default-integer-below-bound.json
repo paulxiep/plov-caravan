@@ -1,0 +1,20 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "set",
+      "params": [
+        {
+          "default": -9007199254740992,
+          "name": "n",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

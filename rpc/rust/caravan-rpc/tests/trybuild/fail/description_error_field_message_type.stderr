@@ -1,0 +1,5 @@
+error: WagonError: `LimitExceeded`'s message is a String: write `message: String`
+ --> tests/trybuild/fail/description_error_field_message_type.rs:6:30
+  |
+6 |     LimitExceeded { message: &'static str },
+  |                              ^^^^^^^^^^^^

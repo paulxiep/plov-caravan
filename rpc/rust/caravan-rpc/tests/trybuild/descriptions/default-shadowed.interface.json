@@ -1,0 +1,23 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "named",
+      "params": [
+        {
+          "default": "",
+          "name": "p",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Shadowed",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

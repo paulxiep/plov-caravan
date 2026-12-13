@@ -1,0 +1,17 @@
+error: WagonError: the error name "limit exceeded" does not match ^[A-Z][A-Za-z0-9]*$
+ --> tests/trybuild/fail/description_error_wire_name_invalid.rs:7:19
+  |
+7 |     #[wire(name = "limit exceeded")]
+  |                   ^^^^^^^^^^^^^^^^
+
+error: WagonError: the error name "limitExceeded" does not match ^[A-Z][A-Za-z0-9]*$
+  --> tests/trybuild/fail/description_error_wire_name_invalid.rs:14:19
+   |
+14 |     #[wire(name = "limitExceeded")]
+   |                   ^^^^^^^^^^^^^^^
+
+error: WagonError: the variant's name is the error's name unless `#[wire(name = "...")]` on the variant gives another, and "limit_exceeded" does not match ^[A-Z][A-Za-z0-9]*$
+  --> tests/trybuild/fail/description_error_wire_name_invalid.rs:22:5
+   |
+22 |     limit_exceeded { message: String },
+   |     ^^^^^^^^^^^^^^

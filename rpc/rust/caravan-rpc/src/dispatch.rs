@@ -19,12 +19,16 @@ use serde_json::{Map, Value};
 
 use crate::codec::{
     CODE_BAD_ARGUMENT, HEADER_AUTHORIZATION, HEADER_INTERFACE, HEADER_TRACEPARENT,
-    HEADER_TRACESTATE, HEADER_WIRE_VERSION, ParsedOkEnvelope, WIRE_VERSION, encode_request_envelope,
-    is_json_content_type, parse_error_envelope, parse_ok_response_envelope, path_for,
+    HEADER_TRACESTATE, HEADER_WIRE_VERSION, ResponseEnvelope, WIRE_VERSION, encode_request_envelope,
+    is_json_content_type, parse_error_envelope, parse_response_envelope, path_for,
 };
 use crate::errors::{
-    RpcAuthError, RpcContractError, RpcError, RpcTransportError,
+    CallFailure, RpcAuthError, RpcContractError, RpcError, RpcTransportError,
 };
+
+/// What a call receives: the result's JSON text, or the failure, with a
+/// remote error's details as they arrived.
+pub(crate) type Reply = Result<Box<RawValue>, CallFailure>;
 use crate::peers::PeerEntry;
 use crate::trace::{TraceContext, current_trace_context, with_trace_context};
 
@@ -77,7 +81,7 @@ impl Endpoint {
         interface: &str,
         method: &str,
         args: &Map<String, Value>,
-    ) -> Result<Box<RawValue>, RpcError> {
+    ) -> Reply {
         dispatch_sync_by_peer(&self.peer, interface, method, args, &self.options)
     }
 
@@ -86,7 +90,7 @@ impl Endpoint {
         interface: &str,
         method: &str,
         args: &Map<String, Value>,
-    ) -> Result<Box<RawValue>, RpcError> {
+    ) -> Reply {
         dispatch_async_by_peer(&self.peer, interface, method, args, &self.options).await
     }
 }
@@ -139,7 +143,7 @@ fn validate_and_map_response(
     version_hdr: Option<&str>,
     content_type_hdr: Option<&str>,
     body: &[u8],
-) -> Result<Box<RawValue>, RpcError> {
+) -> Reply {
     if status == 200 {
         if version_hdr != Some(WIRE_VERSION) {
             return Err(RpcTransportError::new(
@@ -163,9 +167,9 @@ fn validate_and_map_response(
             )
             .into());
         }
-        return match parse_ok_response_envelope(body) {
-            Ok(ParsedOkEnvelope::ResultRaw(raw)) => Ok(raw),
-            Ok(ParsedOkEnvelope::LogicalError(rem)) => Err(RpcError::Remote(rem)),
+        return match parse_response_envelope(body) {
+            Ok(ResponseEnvelope::Result(raw)) => Ok(raw),
+            Ok(ResponseEnvelope::Error(rem, details)) => Err(CallFailure::remote(rem, details)),
             Err(msg) => Err(RpcTransportError::new(200, "", msg).into()),
         };
     }
@@ -177,6 +181,38 @@ fn validate_and_map_response(
         400 | 404 | 413 => Err(RpcContractError::new(status, code, message).into()),
         _ => Err(RpcTransportError::new(status, code, message).into()),
     }
+}
+
+/// The `X-Caravan-Rpc-Interface` value a caller of `interface` sends:
+/// `<Interface>@<M.n.p>` for a wagon declared with a description, the bare
+/// name for one without.
+pub(crate) fn interface_header(interface: &str) -> String {
+    match crate::wagon_metadata(interface).and_then(|m| m.version) {
+        Some(version) => format!("{interface}@{version}"),
+        None => interface.to_owned(),
+    }
+}
+
+/// The code of the error a call gets when its wagon was compiled in an export
+/// build.
+pub(crate) const CODE_EXPORT_BUILD: &str = "export-build";
+
+/// A call to a wagon compiled in an export build is not attempted: nothing is
+/// sent, since the identity it would send was never checked against the code.
+/// The error is the one for a fault found locally before sending (status `0`).
+pub(crate) fn refuse_export_build(interface: &str) -> Result<(), RpcError> {
+    let marked = inventory::iter::<crate::WagonMetadata>
+        .into_iter()
+        .any(|m| m.interface_name == interface && m.__export_build());
+    if marked {
+        return Err(RpcContractError::new(
+            0,
+            CODE_EXPORT_BUILD,
+            crate::startup::export_build_line("call", interface),
+        )
+        .into());
+    }
+    Ok(())
 }
 
 fn encode_args_body(args: &Map<String, Value>) -> Result<Vec<u8>, RpcError> {
@@ -191,15 +227,16 @@ pub(crate) fn dispatch_sync_with_options(
     method: &str,
     args: &Map<String, Value>,
     opts: &DispatchOptions,
-) -> Result<Box<RawValue>, RpcError> {
+) -> Reply {
+    refuse_export_build(interface)?;
     let body = encode_args_body(args)?;
     let url = join_url(base_url, interface, method);
-    let iface_hdr = interface.to_owned();
+    let iface_hdr = interface_header(interface);
     let token = opts.resolved_token();
     let timeout = opts.resolved_timeout();
     let trace = current_trace_context();
 
-    let run = move || -> Result<Box<RawValue>, RpcError> {
+    let run = move || -> Reply {
         let client = blocking_http_client()?;
         let mut req = client
             .post(&url)
@@ -259,10 +296,11 @@ pub(crate) async fn dispatch_async_with_options(
     method: &str,
     args: &Map<String, Value>,
     opts: &DispatchOptions,
-) -> Result<Box<RawValue>, RpcError> {
+) -> Reply {
+    refuse_export_build(interface)?;
     let body = encode_args_body(args)?;
     let url = join_url(base_url, interface, method);
-    let iface_hdr = interface.to_owned();
+    let iface_hdr = interface_header(interface);
     let token = opts.resolved_token();
     let timeout = opts.resolved_timeout();
     let trace = current_trace_context();
@@ -319,7 +357,7 @@ pub(crate) fn dispatch_sync_by_peer(
     method: &str,
     args: &Map<String, Value>,
     opts: &DispatchOptions,
-) -> Result<Box<RawValue>, RpcError> {
+) -> Reply {
     match peer {
         PeerEntry::Http { url } => dispatch_sync_with_options(url, interface, method, args, opts),
         PeerEntry::Lambda { function_url } => {
@@ -341,7 +379,7 @@ pub(crate) async fn dispatch_async_by_peer(
     method: &str,
     args: &Map<String, Value>,
     opts: &DispatchOptions,
-) -> Result<Box<RawValue>, RpcError> {
+) -> Reply {
     match peer {
         PeerEntry::Http { url } => {
             dispatch_async_with_options(url, interface, method, args, opts).await
@@ -550,9 +588,9 @@ async fn execute_sigv4_call(
     trace: TraceContext,
     timeout: Duration,
     deadline: tokio::time::Instant,
-) -> Result<Box<RawValue>, RpcError> {
+) -> Reply {
     let url_for_err = url.clone();
-    let make_timeout_err = move || -> RpcError {
+    let make_timeout_err = move || -> CallFailure {
         RpcTransportError::timeout(format!(
             "request to {url_for_err} exceeded deadline of {}ms",
             timeout.as_millis()
@@ -616,7 +654,7 @@ async fn execute_sigv4_call(
             if e.is_timeout() || tokio::time::Instant::now() >= deadline {
                 make_timeout_err_inner()
             } else {
-                map_reqwest_error(e)
+                map_reqwest_error(e).into()
             }
         })?;
         let status = resp.status().as_u16();
@@ -634,7 +672,7 @@ async fn execute_sigv4_call(
             if e.is_timeout() || tokio::time::Instant::now() >= deadline {
                 make_timeout_err_inner()
             } else {
-                map_reqwest_error(e)
+                map_reqwest_error(e).into()
             }
         })?;
         validate_and_map_response(status, ver_hdr.as_deref(), ct_hdr.as_deref(), &bytes)
@@ -653,7 +691,8 @@ pub(crate) fn dispatch_sync_sigv4(
     method: &str,
     args: &Map<String, Value>,
     opts: &DispatchOptions,
-) -> Result<Box<RawValue>, RpcError> {
+) -> Reply {
+    refuse_export_build(interface)?;
     let timeout = opts.resolved_timeout();
     let deadline = tokio::time::Instant::from_std(
         std::time::Instant::now()
@@ -664,7 +703,7 @@ pub(crate) fn dispatch_sync_sigv4(
     let url = join_url(function_url, interface, method);
     let region = resolve_lambda_region(function_url)
         .ok_or_else(|| RpcTransportError::new(0, "", format!("can't extract region from {url}")))?;
-    let iface_hdr = interface.to_owned();
+    let iface_hdr = interface_header(interface);
     let trace = current_trace_context();
 
     let (complete, result) = std::sync::mpsc::sync_channel(1);
@@ -701,7 +740,8 @@ pub(crate) async fn dispatch_async_sigv4(
     method: &str,
     args: &Map<String, Value>,
     opts: &DispatchOptions,
-) -> Result<Box<RawValue>, RpcError> {
+) -> Reply {
+    refuse_export_build(interface)?;
     let timeout = opts.resolved_timeout();
     let deadline = tokio::time::Instant::from_std(
         std::time::Instant::now()
@@ -712,7 +752,7 @@ pub(crate) async fn dispatch_async_sigv4(
     let url = join_url(function_url, interface, method);
     let region = resolve_lambda_region(function_url)
         .ok_or_else(|| RpcTransportError::new(0, "", format!("can't extract region from {url}")))?;
-    let iface_hdr = interface.to_owned();
+    let iface_hdr = interface_header(interface);
     let trace = current_trace_context();
     execute_sigv4_call(
         false, url, region, iface_hdr, body, trace, timeout, deadline,
@@ -763,6 +803,49 @@ mod tests {
         });
     }
 
+    inventory::submit! {
+        crate::WagonMetadata::__new("MarkedForExportUnit", false, Some("1.0.0")).__in_export_build()
+    }
+
+    const EXPORT_LINE: &str = "caravan-rpc: cannot call: this executable was built with CARAVAN_EXPORT set (wagon MarkedForExportUnit); such a build only writes the interface description; build again without CARAVAN_EXPORT";
+
+    fn assert_export_refusal(result: Reply) {
+        match result.map_err(CallFailure::into_error) {
+            Err(RpcError::Contract(e)) => {
+                assert_eq!(e.status, 0);
+                assert_eq!(e.code, "export-build");
+                assert_eq!(e.message, EXPORT_LINE);
+            }
+            other => panic!("expected the export-build refusal, got {other:?}"),
+        }
+    }
+
+    /// Every path that sends a call stops first when the wagon was compiled in
+    /// an export build. The addresses are unreachable, so a call that was sent
+    /// would fail some other way.
+    #[tokio::test]
+    async fn a_call_to_a_wagon_built_for_export_is_not_attempted_on_any_path() {
+        let args = Map::new();
+        let opts = DispatchOptions::default();
+        let name = "MarkedForExportUnit";
+        assert_export_refusal(dispatch_sync_with_options("http://127.0.0.1:1", name, "ping", &args, &opts));
+        assert_export_refusal(dispatch_async_with_options("http://127.0.0.1:1", name, "ping", &args, &opts).await);
+        let lambda = "https://abc.lambda-url.us-east-1.on.aws";
+        assert_export_refusal(dispatch_sync_sigv4(lambda, name, "ping", &args, &opts));
+        assert_export_refusal(dispatch_async_sigv4(lambda, name, "ping", &args, &opts).await);
+        assert_eq!(
+            crate::startup::export_build_wagon(),
+            Some(name),
+            "the mark is read from the registered metadata"
+        );
+    }
+
+    #[test]
+    fn an_interface_without_a_description_sends_its_bare_name() {
+        assert_eq!(interface_header("Embedder"), "Embedder");
+        assert_eq!(interface_header("NoSuchInterface"), "NoSuchInterface");
+    }
+
     #[test]
     fn url_joining_trims_trailing_slash() {
         assert_eq!(
@@ -775,8 +858,45 @@ mod tests {
         );
     }
 
+    /// A remote error keeps its details' text as it arrived, beside the
+    /// `serde_json::Value` of `RpcRemoteError::details`.
+    #[test]
+    fn a_remote_error_keeps_its_details_text() {
+        for details in ["-0", "0", "-0.0", "-0e0", "{\"n\":[-0, 1.50]}", "null"] {
+            let body = format!(
+                "{{\"ok\":false,\"error\":{{\"code\":\"E\",\"message\":\"m\",\"details\":{details}}}}}"
+            );
+            let failure =
+                super::validate_and_map_response(200, Some("2"), Some("application/json"), body.as_bytes())
+                    .unwrap_err();
+            let (error, text) = failure.into_parts();
+            assert_eq!(text.as_deref().map(RawValue::get), Some(details));
+            let RpcError::Remote(remote) = error else {
+                panic!("a remote error");
+            };
+            assert_eq!(remote.details, Some(serde_json::from_str(details).unwrap()));
+        }
+        let failure = super::validate_and_map_response(
+            200,
+            Some("2"),
+            Some("application/json"),
+            br#"{"ok":false,"error":{"code":"E","message":"m"}}"#,
+        )
+        .unwrap_err();
+        assert!(failure.into_parts().1.is_none());
+    }
+
     #[test]
     fn status_mapping_matches_wire_v2() {
+        fn validate_and_map_response(
+            status: u16,
+            version: Option<&str>,
+            content_type: Option<&str>,
+            body: &[u8],
+        ) -> Result<Box<RawValue>, RpcError> {
+            super::validate_and_map_response(status, version, content_type, body)
+                .map_err(CallFailure::into_error)
+        }
         let ok_res = validate_and_map_response(
             200,
             Some("2"),

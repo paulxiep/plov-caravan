@@ -46,6 +46,10 @@ The child's environment is **only** the case's `settings` plus a minimal runtime
 
 Settings and args may contain the placeholders `{port}` and `{port2}`; `{impl}` (above) is allowed in args only. The runner replaces each with a free TCP port it chose for this case. When a case expects no socket (`expect.bound` is `null`), the runner holds `{port}`, `{port2}` and `8080` open while the case runs, so a bind attempt fails visibly.
 
+Runners on one host coordinate the ports they choose, so several can run at once. A case that holds `8080`, or expects its child to bind `8080`, waits while a case of another runner does the same. A runner reserves a port `p` by listening on `127.0.0.1` at `p + 1` (for `8080`, at `8081`) and greeting whoever connects.
+
+**Port `8081` must be free.** A case that needs `8080` runs only once its runner holds `8081`; it never runs without it. While another program holds `8081`, the case waits for it until the case's wait (`--startup-wait`) runs out, then fails, saying that `8081` could not be reserved. When the program on `8081` answers with something other than a runner's greeting, the case fails at once, saying so. Either way the case's child is not started, and nothing in a case that has started is retried.
+
 ## Events (fixture → runner)
 
 One JSON object per line on standard output, flushed at once, with a string `event`. Blank lines are ignored; events the runner does not know are logged and ignored; any other line fails the case.
@@ -78,7 +82,7 @@ The **held call** is `Conformance.async_echo` with `text: "held"`: the fixture e
 
 ## Steps
 
-When `expect.bound` is not `null`, the runner first waits for the `listening` event and checks its `port`; only then does it run step 1. Every HTTP step goes to `http://127.0.0.1:<that port>`.
+When `expect.bound` is not `null`, the runner first waits for the `listening` event and checks its `port`; only then does it run step 1. Every HTTP step goes to `http://127.0.0.1:<that port>`. Each line the fixture writes is one JSON object, with each member once and nothing after it; an event the runner does not know is kept. A fixture writes `listening` at most once, and every `listening` line follows the rules of the [server-command protocol](#server-commands) (exactly `event`, `address` and `port`; the host `127.0.0.1` or `0.0.0.0`).
 
 Each step has exactly one action key.
 
@@ -173,7 +177,7 @@ conformance-runner --startup-vectors vectors/startup.json \
   --startup-provider-cmd "<provider command>" --startup-caller-cmd "<caller command>" [--startup-wait 10s]
 ```
 
-Both commands are required, or neither; giving one alone exits 2. The runner prints `PASS [startup pair <id>]` per case, then a summary line `PASS [startup-pair]`. Commands are split on whitespace with no shell, so each command starts the process itself. `--startup-wait` bounds the provider's health wait and the caller's exit.
+Both commands are required, or neither; giving one alone exits 2. The runner prints `PASS [startup pair <id>]` per case, then a summary line `PASS [startup-pair]`. Commands are split on whitespace with no shell, so each command starts the process itself. `--startup-wait` bounds the provider's announcement and health wait together, and the caller's exit.
 
 | Role | Command |
 |---|---|
@@ -182,7 +186,7 @@ Both commands are required, or neither; giving one alone exits 2. The runner pri
 | Python caller | [`drivers/python/startup_caller.py`](drivers/python/startup_caller.py), which uses only the SDK and the settings |
 | Caller with no SDK | [`testdata/node_caller/caller.ts`](testdata/node_caller/caller.ts), which follows the public specification alone |
 
-The provider has no protocol: any command that serves `Conformance` according to its settings. Each case gives it no role and no shared secret.
+The provider is any command that serves `Conformance` according to its settings and follows the [server-command protocol](#server-commands): it announces `listening` once it has bound its port. Each case gives it no role and no shared secret.
 
 ### Cases
 
@@ -245,7 +249,7 @@ The relay comes before the report, so a wrong request is named as the cause of a
 | `observed.authorization` is always written: a string, or `null` for no field; `observed.status` is an HTTP status |
 | `reported` is `{"outcome": "ok", "result": …}`, or `{"outcome": "error", "category", "status", "code"}` with `status` `0` or an HTTP status; it never carries `message` |
 
-A provider that exits before it is healthy fails the case at once, with its exit status. The runner kills both process groups on every path.
+A provider that exits before it has announced `listening`, or before it is healthy, fails the case at once, with its exit status; one that exits later, before the case ends, fails it too. The runner kills both process groups on every path.
 
 ### What a pair caller provides
 
@@ -256,3 +260,20 @@ A provider that exits before it is healthy fails the case at once, with its exit
 | 3 | Exactly one JSON line on standard output, in the outcome vocabulary above |
 | 4 | Exit `0` once the line is written, whatever the outcome; `2` for unusable settings |
 | 5 | No catch-all: an unexpected failure crashes instead of being reported as `transport` |
+
+## Server commands
+
+Every server the runner starts follows one protocol: the provider of a pair case (`--startup-provider-cmd`), the server of `--server-cmd`, and the server side of `--pair`. Before the runner opens any connection to the server's port, it waits for the server to say that it holds that port. While the server holds the port, no other process can listen there, so every request the runner sends reaches this server. An answer from another process that held the port first never counts for the server.
+
+| Item | Rule |
+|---|---|
+| Listening | Once the SDK has bound the socket, from its before-ready hook ([`wire/startup-v2.md`](../wire/startup-v2.md) §9.1), the server writes `{"event": "listening", "address": "<host>:<port>", "port": <port>}` as its **first** line on standard output, flushes it, and goes on serving. The fixtures' `listening` event is the same line. |
+| Port | `port` is a JSON integer, and equals the port the runner assigned; the `address` names the same port. The line is one JSON object with exactly the members `event`, `address` and `port`, each once, and nothing after it. |
+| Address | `<host>:<port>`, the host `127.0.0.1` or `0.0.0.0` and the port in decimal: the runner connects to `127.0.0.1`. A server bound at `127.0.0.1` holds the port there against every other listener on every system; one bound at `0.0.0.0` does on Linux, while some other systems let a second program bind `127.0.0.1` beside it. Another loopback address (`127.0.0.2`, `::1`) is refused, because the runner's connections do not reach it. |
+| Then | The runner polls `GET /_caravan/health` until the server answers ready, and only then runs the case. |
+| Standard output after the line | Free; the Wire 2 modes copy it to the runner's standard error. |
+| Failure | A server that exits first, writes another line first, writes a line with other fields or another port or address, or writes nothing within the start-up wait (`--startup-timeout` for the Wire 2 modes, `--startup-wait` for pair cases), fails the case with that reason. There is no fallback. |
+
+The Wire 2 modes give the server `PORT` and `CARAVAN_RPC_BIND_ADDR` (`127.0.0.1:<port>`) for the port the runner chose, `CARAVAN_RPC_SHARED_SECRET`, `CARAVAN_RPC_MAX_BODY_BYTES` and `CARAVAN_CONFORMANCE_DOWNSTREAM_URL`, beside the runner's own environment. The Python servers ([`drivers/python/server.py`](drivers/python/server.py), [`drivers/python/described/server.py`](drivers/python/described/server.py)) and the Rust servers (`conformance-rust-server`, `conformance-rust-described-server`) each install a before-ready hook that writes the line.
+
+**Changed for third-party server drivers.** Before this protocol, a server command only had to serve `Conformance`. A server driver written for the earlier runner now fails with "announced no listening": install the SDK's before-ready hook and write the line above from it. `--server-url`, which points the runner at a server it does not start, is unchanged.

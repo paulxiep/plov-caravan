@@ -1,0 +1,5 @@
+error: #[wire(name = ...)] on a #[wagon] method must match ^[a-z][a-z0-9_]*$
+ --> tests/trybuild/fail/description_wire_name_invalid.rs:7:19
+  |
+7 |     #[wire(name = "Self")]
+  |                   ^^^^^^

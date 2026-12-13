@@ -20,3 +20,16 @@ func killGroup(cmd *exec.Cmd) {
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	_ = cmd.Process.Kill()
 }
+
+// exclusiveBind clears SO_REUSEADDR, which Go sets on every listener, so that
+// a bind made to check a port fails wherever a child that does not set it
+// would fail: also on a port whose earlier connections are in TIME_WAIT.
+func exclusiveBind(_, _ string, c syscall.RawConn) error {
+	var serr error
+	if err := c.Control(func(fd uintptr) {
+		serr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 0)
+	}); err != nil {
+		return err
+	}
+	return serr
+}

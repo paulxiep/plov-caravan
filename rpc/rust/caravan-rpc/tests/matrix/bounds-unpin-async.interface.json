@@ -1,0 +1,43 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "cloned",
+      "params": [],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "echo",
+      "params": [
+        {
+          "name": "text",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": 2,
+          "name": "times",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "sent",
+      "params": [],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "UnpinAsync",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

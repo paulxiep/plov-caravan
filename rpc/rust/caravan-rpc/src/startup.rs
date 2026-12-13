@@ -13,8 +13,8 @@
 //! * [`run`], [`Serve`] and mounting run the serving checks (the boot checks)
 //!   against the registrations made by then, before any socket opens;
 //! * a refusal prints `caravan-rpc: refused: <code>: <names>` on standard
-//!   error and exits with status 2 (a mount and the function adapter return the
-//!   [`StartupRefusal`] instead, since the application owns the process).
+//!   error and exits with status 2 (a mount and the function adapter return it
+//!   inside a [`BuildError`] instead, since the application owns the process).
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -79,9 +79,99 @@ pub fn registrations() -> Vec<Registration> {
             interface: m.interface_name.to_string(),
             local_only: m.local_only,
             provided: crate::is_provided_name(m.interface_name, m.local_only),
-            version: None,
+            version: m.version.map(str::to_owned),
         })
         .collect()
+}
+
+/// The first wagon (by name) in this executable that was compiled in an
+/// export build, if any. The mark is part of the binary; nothing here reads the
+/// environment.
+#[cfg(any(feature = "server", test))]
+pub(crate) fn export_build_wagon() -> Option<&'static str> {
+    inventory::iter::<WagonMetadata>
+        .into_iter()
+        .filter(|m| m.__export_build())
+        .map(|m| m.interface_name)
+        .min()
+}
+
+/// The one line that says why an executable compiled in an export build will
+/// not `action` (serve or call). It is not a start-up refusal.
+pub(crate) fn export_build_line(action: &str, wagon: &str) -> String {
+    format!(
+        "caravan-rpc: cannot {action}: this executable was built with CARAVAN_EXPORT set (wagon {wagon}); \
+         such a build only writes the interface description; build again without CARAVAN_EXPORT"
+    )
+}
+
+/// The line for an entry that serves, when this executable must not.
+#[cfg(feature = "server")]
+pub(crate) fn export_build_serve_line() -> Option<String> {
+    export_build_wagon().map(|wagon| export_build_line("serve", wagon))
+}
+
+/// Why [`crate::mount::Mount::build`] or
+/// [`crate::function::FunctionAdapter::build`] built nothing. The application
+/// owns the process, so both return this instead of printing and exiting.
+///
+/// Callers that read the refusal's `code`, `names` or `line()` match
+/// [`BuildError::Refused`] first, or call [`BuildError::refusal`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BuildError {
+    /// A start-up refusal of the serving checks, as it was before this type
+    /// existed: its code, names and line are the refusal's own.
+    Refused(StartupRefusal),
+    /// The executable contains a wagon compiled in an export build, a build
+    /// that only writes the interface description. Nothing was prepared,
+    /// registered or served.
+    #[non_exhaustive]
+    ExportBuild {
+        /// The first marked wagon, by name.
+        wagon: String,
+    },
+}
+
+impl BuildError {
+    /// The start-up refusal, when this is one.
+    pub fn refusal(&self) -> Option<&StartupRefusal> {
+        match self {
+            BuildError::Refused(refusal) => Some(refusal),
+            BuildError::ExportBuild { .. } => None,
+        }
+    }
+
+    /// The export-build error, when the executable must not serve. Both
+    /// builders call it before they read a setting or prepare anything.
+    #[cfg(feature = "server")]
+    pub(crate) fn check_export_build() -> Result<(), BuildError> {
+        match export_build_wagon() {
+            Some(wagon) => Err(BuildError::ExportBuild {
+                wagon: wagon.to_owned(),
+            }),
+            None => Ok(()),
+        }
+    }
+}
+
+impl std::fmt::Display for BuildError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BuildError::Refused(refusal) => f.write_str(&refusal.line()),
+            BuildError::ExportBuild { wagon } => f.write_str(&export_build_line("serve", wagon)),
+        }
+    }
+}
+
+// The refusal's line is already this error's message, so the refusal is not
+// also its `source()`: an error chain would print it twice.
+impl std::error::Error for BuildError {}
+
+impl From<StartupRefusal> for BuildError {
+    fn from(refusal: StartupRefusal) -> Self {
+        BuildError::Refused(refusal)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -482,12 +572,13 @@ impl Remote {
     }
 
     /// Send one call of `method` to the bound interface and wait for its
-    /// result. Generated code only.
+    /// result. Generated code only. A remote error comes with its details'
+    /// text, for a declared error's typed details.
     pub fn dispatch_sync(
         &self,
         method: &str,
         args: &serde_json::Map<String, serde_json::Value>,
-    ) -> Result<Box<serde_json::value::RawValue>, RpcError> {
+    ) -> Result<Box<serde_json::value::RawValue>, crate::errors::CallFailure> {
         self.with_endpoint(|e| e.dispatch_sync(self.interface, method, args))?
     }
 
@@ -496,7 +587,7 @@ impl Remote {
         &self,
         method: &str,
         args: &serde_json::Map<String, serde_json::Value>,
-    ) -> Result<Box<serde_json::value::RawValue>, RpcError> {
+    ) -> Result<Box<serde_json::value::RawValue>, crate::errors::CallFailure> {
         let endpoint = match &self.target {
             RemoteTarget::Fixed(endpoint) => {
                 return endpoint.dispatch_async(self.interface, method, args).await;
@@ -1007,6 +1098,13 @@ mod serving {
             Fut: Future<Output = Result<T, E>>,
             E: fmt::Display,
         {
+            // An executable compiled in an export build neither serves nor
+            // runs `main` here: this stop comes before any refusal is
+            // evaluated, and its status is `1`, never the refusal's `2`.
+            if let Some(line) = super::export_build_serve_line() {
+                eprintln!("{line}");
+                std::process::exit(1);
+            }
             let plan = match prepare(runtime, None, false, false) {
                 Ok(plan) => plan,
                 Err(refusal) => refuse_and_exit(&refusal),
@@ -1108,6 +1206,11 @@ mod serving {
 
         /// Serve until drained. An error is a failure to bind the socket.
         pub async fn run(self) -> std::io::Result<()> {
+            // An executable compiled in an export build does not serve: an
+            // error before any socket opens, not a refusal.
+            if let Some(line) = super::export_build_serve_line() {
+                return Err(std::io::Error::other(line));
+            }
             let args = ServeArgs {
                 mounted: false,
                 interfaces: self.interfaces,
@@ -1183,7 +1286,47 @@ mod redaction_tests {
 
 #[cfg(all(test, feature = "server"))]
 mod tests {
-    use super::{ServingOwner, reset_serving_for_tests, serving_now};
+    use super::{BuildError, ServingOwner, StartupRefusal, reset_serving_for_tests, serving_now};
+    use crate::resolve::RefusalCode;
+
+    #[test]
+    fn a_build_error_says_what_its_parts_say() {
+        let refusal = StartupRefusal::new(RefusalCode::NoProvider, ["Billing", "Alpha"]);
+        let refused = BuildError::from(refusal.clone());
+        assert_eq!(refused.to_string(), "caravan-rpc: refused: no-provider: Alpha,Billing");
+        assert_eq!(refused.to_string(), refusal.line());
+        assert_eq!(refused.refusal(), Some(&refusal));
+        assert_eq!(refused, BuildError::Refused(refusal));
+
+        let export = BuildError::ExportBuild { wagon: "Billing".to_owned() };
+        assert_eq!(
+            export.to_string(),
+            "caravan-rpc: cannot serve: this executable was built with CARAVAN_EXPORT set (wagon Billing); such a build only writes the interface description; build again without CARAVAN_EXPORT"
+        );
+        assert_eq!(export.refusal(), None);
+        // One error type through `?` into a boxed error, with the same text.
+        fn through(error: BuildError) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            Err(error)?;
+            Ok(())
+        }
+        assert_eq!(through(export.clone()).unwrap_err().to_string(), export.to_string());
+    }
+
+    /// The test binary holds one wagon marked as compiled in an export build
+    /// (registered by the dispatch tests), so both builders stop on it, before
+    /// any refusal could be evaluated.
+    #[cfg(all(feature = "client", feature = "server"))]
+    #[test]
+    fn both_builders_stop_on_a_marked_wagon_first() {
+        let expected = BuildError::ExportBuild {
+            wagon: "MarkedForExportUnit".to_owned(),
+        };
+        assert_eq!(crate::mount::Mount::new().build().unwrap_err(), expected);
+        assert_eq!(
+            crate::function::FunctionAdapter::new().build().unwrap_err(),
+            expected
+        );
+    }
 
     /// The one test in this binary that touches the serving state.
     #[test]

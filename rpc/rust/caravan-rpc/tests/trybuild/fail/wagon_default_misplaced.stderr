@@ -1,0 +1,11 @@
+error: #[default] belongs on a parameter after `&self`, as in `fn m(&self, #[default = 3] n: i64)`; the method and `&self` take none
+ --> tests/trybuild/fail/wagon_default_misplaced.rs:9:5
+  |
+9 |     #[default = 1]
+  |     ^^^^^^^^^^^^^^
+
+error: #[default] belongs on a parameter after `&self`, as in `fn m(&self, #[default = 3] n: i64)`; the method and `&self` take none
+  --> tests/trybuild/fail/wagon_default_misplaced.rs:15:12
+   |
+15 |     fn run(#[default = 1] &self, n: i64) -> Result<i64, caravan_rpc::RpcError>;
+   |            ^^^^^^^^^^^^^^

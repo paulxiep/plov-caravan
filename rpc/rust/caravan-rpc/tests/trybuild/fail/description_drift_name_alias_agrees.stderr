@@ -1,0 +1,5 @@
+error: ../descriptions/published.interface.json: the file describes the interface "Published", and this trait's interface name is "Stock"; with `name = "Published"` in its `#[wagon(...)]`, this trait is that interface; its methods and parameters agree with the file's, and the Rust types they name are compared with the file's by the checks this build makes beside this error
+ --> tests/trybuild/fail/description_drift_name_alias_agrees.rs:9:11
+  |
+9 | pub trait Stock: Send + Sync {
+  |           ^^^^^

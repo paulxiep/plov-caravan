@@ -1,0 +1,5 @@
+error: WagonError: declared error `LimitExceeded` carries the provider's message: write `LimitExceeded { message: String, details: String }`
+ --> tests/trybuild/fail/description_error_field_message_missing.rs:6:5
+  |
+6 |     LimitExceeded { details: String },
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

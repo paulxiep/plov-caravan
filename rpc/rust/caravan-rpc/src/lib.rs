@@ -41,10 +41,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
-pub use caravan_rpc_macros::wagon;
+pub use caravan_rpc_macros::{WagonError, WireShape, include_interface, wagon};
 
 pub mod codec;
 pub mod errors;
+mod interface;
 pub mod peers;
 pub mod resolve;
 pub mod resources;
@@ -67,6 +68,7 @@ pub use codec::Bytes;
 pub use errors::{
     RpcAuthError, RpcContractError, RpcError, RpcRemoteError, RpcTransportError, WireError,
 };
+pub use interface::export::{ExportError, export};
 pub use peers::PeerEntry;
 #[cfg(feature = "resources-rabbit")]
 pub use resources::RabbitMQQueue;
@@ -77,7 +79,7 @@ pub use resources::{
 };
 #[cfg(feature = "resources-aws")]
 pub use resources::{S3BlobStore, SqsQueue};
-pub use startup::StartupRefusal;
+pub use startup::{BuildError, StartupRefusal};
 #[cfg(feature = "server")]
 pub use startup::{Runner, Serve, ServingHandle, run};
 pub use trace::{TraceContext, current_trace_context, with_trace_context};
@@ -134,6 +136,13 @@ pub mod __macro_support {
     #[cfg(feature = "server")]
     pub use tokio;
 
+    // A described wagon's support: what `#[wagon(description = "…")]`,
+    // `#[derive(WireShape)]` and `#[derive(WagonError)]` emit calls.
+    pub use crate::interface::{check, depth, digest, export, model, presence, shape, writer};
+
+    // A wire client's failure, and how it becomes a method's error type.
+    pub use crate::errors::{CallFailure, Convert, ConvertPlain, ConvertTyped, FromCallFailure};
+
     /// A value only this crate can make. Generated glue that would otherwise
     /// let code outside the serving path build a router takes one, so it
     /// cannot be called by hand.
@@ -149,10 +158,61 @@ pub mod __macro_support {
 
 /// Compile-time metadata registered via `inventory` for every `#[wagon]` trait
 /// (including `#[wagon(local)]` / `#[wagon(identity)]`).
+///
+/// Later versions may add fields, so it cannot be built with a struct
+/// expression outside this crate; read its fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct WagonMetadata {
+    /// The interface name on the wire.
     pub interface_name: &'static str,
     pub local_only: bool,
+    /// The interface's version, from its description
+    /// (`#[wagon(description = "…")]`); `None` for a wagon with no description.
+    pub version: Option<&'static str>,
+    /// Whether the wagon was compiled in an export build; read through
+    /// [`WagonMetadata::__export_build`].
+    export_build: bool,
+}
+
+impl WagonMetadata {
+    /// Generated code only: both `#[wagon]` expansions build the metadata here,
+    /// since a struct expression in the declaring crate cannot. The metadata
+    /// is that of a checked build; see [`WagonMetadata::__in_export_build`].
+    #[doc(hidden)]
+    pub const fn __new(
+        interface_name: &'static str,
+        local_only: bool,
+        version: Option<&'static str>,
+    ) -> Self {
+        Self {
+            interface_name,
+            local_only,
+            version,
+            export_build: false,
+        }
+    }
+
+    /// Generated code only: the same metadata, marked as compiled in an
+    /// export build. A described wagon's expansion calls this when
+    /// `CARAVAN_EXPORT` is set to a non-empty value at its crate's build, the
+    /// same rule that switches its checks off.
+    #[doc(hidden)]
+    pub const fn __in_export_build(self) -> Self {
+        Self {
+            export_build: true,
+            ..self
+        }
+    }
+
+    /// Whether this wagon was compiled in an export build: `true` only for a
+    /// described wagon whose crate was built with `CARAVAN_EXPORT` set to a
+    /// non-empty value. Such a binary may write its description and nothing
+    /// else; serving and calling paths refuse it.
+    #[doc(hidden)]
+    pub const fn __export_build(&self) -> bool {
+        self.export_build
+    }
 }
 
 inventory::collect!(WagonMetadata);

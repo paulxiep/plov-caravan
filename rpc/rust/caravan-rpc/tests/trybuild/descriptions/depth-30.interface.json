@@ -1,0 +1,849 @@
+{
+  "$defs": {
+    "Holder": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "additionalProperties": {
+                        "additionalProperties": {
+                          "additionalProperties": {
+                            "additionalProperties": {
+                              "additionalProperties": {
+                                "additionalProperties": {
+                                  "additionalProperties": {
+                                    "additionalProperties": {
+                                      "additionalProperties": {
+                                        "additionalProperties": {
+                                          "additionalProperties": {
+                                            "additionalProperties": {
+                                              "additionalProperties": {
+                                                "additionalProperties": {
+                                                  "additionalProperties": {
+                                                    "additionalProperties": {
+                                                      "additionalProperties": {
+                                                        "additionalProperties": {
+                                                          "additionalProperties": {
+                                                            "additionalProperties": {
+                                                              "additionalProperties": {
+                                                                "additionalProperties": {
+                                                                  "additionalProperties": {
+                                                                    "type": "integer"
+                                                                  },
+                                                                  "type": "object"
+                                                                },
+                                                                "type": "object"
+                                                              },
+                                                              "type": "object"
+                                                            },
+                                                            "type": "object"
+                                                          },
+                                                          "type": "object"
+                                                        },
+                                                        "type": "object"
+                                                      },
+                                                      "type": "object"
+                                                    },
+                                                    "type": "object"
+                                                  },
+                                                  "type": "object"
+                                                },
+                                                "type": "object"
+                                              },
+                                              "type": "object"
+                                            },
+                                            "type": "object"
+                                          },
+                                          "type": "object"
+                                        },
+                                        "type": "object"
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "object"
+                              },
+                              "type": "object"
+                            },
+                            "type": "object"
+                          },
+                          "type": "object"
+                        },
+                        "type": "object"
+                      },
+                      "type": "object"
+                    },
+                    "type": "object"
+                  },
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "type": "object"
+    },
+    "Hop1": {
+      "additionalProperties": false,
+      "properties": {
+        "next": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/Hop2"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "next"
+      ],
+      "type": "object"
+    },
+    "Hop2": {
+      "additionalProperties": false,
+      "properties": {
+        "next": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/Hop3"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "next"
+      ],
+      "type": "object"
+    },
+    "Hop3": {
+      "additionalProperties": false,
+      "properties": {
+        "next": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/Hop4"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "next"
+      ],
+      "type": "object"
+    },
+    "Hop4": {
+      "additionalProperties": false,
+      "properties": {
+        "next": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/Hop5"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "next"
+      ],
+      "type": "object"
+    },
+    "Hop5": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "type": "object"
+    },
+    "Inner": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "additionalProperties": {
+                        "additionalProperties": {
+                          "additionalProperties": {
+                            "additionalProperties": {
+                              "additionalProperties": {
+                                "additionalProperties": {
+                                  "additionalProperties": {
+                                    "additionalProperties": {
+                                      "additionalProperties": {
+                                        "additionalProperties": {
+                                          "additionalProperties": {
+                                            "additionalProperties": {
+                                              "additionalProperties": {
+                                                "additionalProperties": {
+                                                  "additionalProperties": {
+                                                    "additionalProperties": {
+                                                      "additionalProperties": {
+                                                        "additionalProperties": {
+                                                          "additionalProperties": {
+                                                            "additionalProperties": {
+                                                              "additionalProperties": {
+                                                                "additionalProperties": {
+                                                                  "type": "integer"
+                                                                },
+                                                                "type": "object"
+                                                              },
+                                                              "type": "object"
+                                                            },
+                                                            "type": "object"
+                                                          },
+                                                          "type": "object"
+                                                        },
+                                                        "type": "object"
+                                                      },
+                                                      "type": "object"
+                                                    },
+                                                    "type": "object"
+                                                  },
+                                                  "type": "object"
+                                                },
+                                                "type": "object"
+                                              },
+                                              "type": "object"
+                                            },
+                                            "type": "object"
+                                          },
+                                          "type": "object"
+                                        },
+                                        "type": "object"
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "object"
+                              },
+                              "type": "object"
+                            },
+                            "type": "object"
+                          },
+                          "type": "object"
+                        },
+                        "type": "object"
+                      },
+                      "type": "object"
+                    },
+                    "type": "object"
+                  },
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "type": "object"
+    },
+    "Outer": {
+      "additionalProperties": false,
+      "properties": {
+        "inner": {
+          "$ref": "#/$defs/Inner"
+        }
+      },
+      "required": [
+        "inner"
+      ],
+      "type": "object"
+    },
+    "Tree": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "next": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "additionalProperties": {
+                        "additionalProperties": {
+                          "additionalProperties": {
+                            "additionalProperties": {
+                              "additionalProperties": {
+                                "additionalProperties": {
+                                  "additionalProperties": {
+                                    "additionalProperties": {
+                                      "additionalProperties": {
+                                        "additionalProperties": {
+                                          "additionalProperties": {
+                                            "additionalProperties": {
+                                              "additionalProperties": {
+                                                "additionalProperties": {
+                                                  "additionalProperties": {
+                                                    "additionalProperties": {
+                                                      "additionalProperties": {
+                                                        "additionalProperties": {
+                                                          "additionalProperties": {
+                                                            "additionalProperties": {
+                                                              "additionalProperties": {
+                                                                "anyOf": [
+                                                                  {
+                                                                    "$ref": "#/$defs/Tree"
+                                                                  },
+                                                                  {
+                                                                    "type": "null"
+                                                                  }
+                                                                ]
+                                                              },
+                                                              "type": "object"
+                                                            },
+                                                            "type": "object"
+                                                          },
+                                                          "type": "object"
+                                                        },
+                                                        "type": "object"
+                                                      },
+                                                      "type": "object"
+                                                    },
+                                                    "type": "object"
+                                                  },
+                                                  "type": "object"
+                                                },
+                                                "type": "object"
+                                              },
+                                              "type": "object"
+                                            },
+                                            "type": "object"
+                                          },
+                                          "type": "object"
+                                        },
+                                        "type": "object"
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "object"
+                              },
+                              "type": "object"
+                            },
+                            "type": "object"
+                          },
+                          "type": "object"
+                        },
+                        "type": "object"
+                      },
+                      "type": "object"
+                    },
+                    "type": "object"
+                  },
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "label",
+        "next"
+      ],
+      "type": "object"
+    },
+    "Wrapped": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "additionalProperties": {
+                        "additionalProperties": {
+                          "additionalProperties": {
+                            "additionalProperties": {
+                              "additionalProperties": {
+                                "additionalProperties": {
+                                  "additionalProperties": {
+                                    "additionalProperties": {
+                                      "additionalProperties": {
+                                        "additionalProperties": {
+                                          "additionalProperties": {
+                                            "additionalProperties": {
+                                              "additionalProperties": {
+                                                "additionalProperties": {
+                                                  "additionalProperties": {
+                                                    "additionalProperties": {
+                                                      "additionalProperties": {
+                                                        "additionalProperties": {
+                                                          "additionalProperties": {
+                                                            "additionalProperties": {
+                                                              "additionalProperties": {
+                                                                "type": "integer"
+                                                              },
+                                                              "type": "object"
+                                                            },
+                                                            "type": "object"
+                                                          },
+                                                          "type": "object"
+                                                        },
+                                                        "type": "object"
+                                                      },
+                                                      "type": "object"
+                                                    },
+                                                    "type": "object"
+                                                  },
+                                                  "type": "object"
+                                                },
+                                                "type": "object"
+                                              },
+                                              "type": "object"
+                                            },
+                                            "type": "object"
+                                          },
+                                          "type": "object"
+                                        },
+                                        "type": "object"
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "object"
+                              },
+                              "type": "object"
+                            },
+                            "type": "object"
+                          },
+                          "type": "object"
+                        },
+                        "type": "object"
+                      },
+                      "type": "object"
+                    },
+                    "type": "object"
+                  },
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "Deep": {
+      "details": {
+        "$ref": "#/$defs/Holder"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Deep"
+      ],
+      "name": "fail",
+      "params": [],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "field",
+      "params": [
+        {
+          "name": "value",
+          "schema": {
+            "$ref": "#/$defs/Holder"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Holder"
+      }
+    },
+    {
+      "name": "interleaved",
+      "params": [
+        {
+          "name": "value",
+          "schema": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "$ref": "#/$defs/Hop1"
+                    },
+                    "type": "object"
+                  },
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "nested",
+      "params": [
+        {
+          "name": "value",
+          "schema": {
+            "$ref": "#/$defs/Outer"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Outer"
+      }
+    },
+    {
+      "name": "param",
+      "params": [
+        {
+          "name": "value",
+          "schema": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "additionalProperties": {
+                        "additionalProperties": {
+                          "additionalProperties": {
+                            "additionalProperties": {
+                              "additionalProperties": {
+                                "additionalProperties": {
+                                  "additionalProperties": {
+                                    "additionalProperties": {
+                                      "additionalProperties": {
+                                        "additionalProperties": {
+                                          "additionalProperties": {
+                                            "additionalProperties": {
+                                              "additionalProperties": {
+                                                "additionalProperties": {
+                                                  "additionalProperties": {
+                                                    "additionalProperties": {
+                                                      "additionalProperties": {
+                                                        "additionalProperties": {
+                                                          "additionalProperties": {
+                                                            "additionalProperties": {
+                                                              "additionalProperties": {
+                                                                "additionalProperties": {
+                                                                  "additionalProperties": {
+                                                                    "additionalProperties": {
+                                                                      "additionalProperties": {
+                                                                        "type": "integer"
+                                                                      },
+                                                                      "type": "object"
+                                                                    },
+                                                                    "type": "object"
+                                                                  },
+                                                                  "type": "object"
+                                                                },
+                                                                "type": "object"
+                                                              },
+                                                              "type": "object"
+                                                            },
+                                                            "type": "object"
+                                                          },
+                                                          "type": "object"
+                                                        },
+                                                        "type": "object"
+                                                      },
+                                                      "type": "object"
+                                                    },
+                                                    "type": "object"
+                                                  },
+                                                  "type": "object"
+                                                },
+                                                "type": "object"
+                                              },
+                                              "type": "object"
+                                            },
+                                            "type": "object"
+                                          },
+                                          "type": "object"
+                                        },
+                                        "type": "object"
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "object"
+                              },
+                              "type": "object"
+                            },
+                            "type": "object"
+                          },
+                          "type": "object"
+                        },
+                        "type": "object"
+                      },
+                      "type": "object"
+                    },
+                    "type": "object"
+                  },
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "result",
+      "params": [],
+      "result": {
+        "additionalProperties": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "additionalProperties": {
+                        "additionalProperties": {
+                          "additionalProperties": {
+                            "additionalProperties": {
+                              "additionalProperties": {
+                                "additionalProperties": {
+                                  "additionalProperties": {
+                                    "additionalProperties": {
+                                      "additionalProperties": {
+                                        "additionalProperties": {
+                                          "additionalProperties": {
+                                            "additionalProperties": {
+                                              "additionalProperties": {
+                                                "additionalProperties": {
+                                                  "additionalProperties": {
+                                                    "additionalProperties": {
+                                                      "additionalProperties": {
+                                                        "additionalProperties": {
+                                                          "additionalProperties": {
+                                                            "additionalProperties": {
+                                                              "additionalProperties": {
+                                                                "additionalProperties": {
+                                                                  "additionalProperties": {
+                                                                    "type": "integer"
+                                                                  },
+                                                                  "type": "object"
+                                                                },
+                                                                "type": "object"
+                                                              },
+                                                              "type": "object"
+                                                            },
+                                                            "type": "object"
+                                                          },
+                                                          "type": "object"
+                                                        },
+                                                        "type": "object"
+                                                      },
+                                                      "type": "object"
+                                                    },
+                                                    "type": "object"
+                                                  },
+                                                  "type": "object"
+                                                },
+                                                "type": "object"
+                                              },
+                                              "type": "object"
+                                            },
+                                            "type": "object"
+                                          },
+                                          "type": "object"
+                                        },
+                                        "type": "object"
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "object"
+                              },
+                              "type": "object"
+                            },
+                            "type": "object"
+                          },
+                          "type": "object"
+                        },
+                        "type": "object"
+                      },
+                      "type": "object"
+                    },
+                    "type": "object"
+                  },
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        },
+        "type": "object"
+      }
+    },
+    {
+      "name": "tree",
+      "params": [
+        {
+          "name": "value",
+          "schema": {
+            "$ref": "#/$defs/Tree"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Tree"
+      }
+    },
+    {
+      "name": "wrapped",
+      "params": [
+        {
+          "name": "value",
+          "schema": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/$defs/Wrapped"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "items": {
+            "$ref": "#/$defs/Wrapped"
+          },
+          "type": "array"
+        },
+        "type": "object"
+      }
+    }
+  ],
+  "name": "DepthLimit",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

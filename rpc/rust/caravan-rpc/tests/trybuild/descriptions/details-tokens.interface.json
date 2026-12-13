@@ -1,0 +1,150 @@
+{
+  "$defs": {
+    "IBox": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v"
+      ],
+      "type": "object"
+    },
+    "NBox": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "v"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "I": {
+      "details": {
+        "type": "integer"
+      }
+    },
+    "IList": {
+      "details": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    "IMap": {
+      "details": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    },
+    "INest": {
+      "details": {
+        "items": {
+          "additionalProperties": {
+            "$ref": "#/$defs/IBox"
+          },
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "IOpt": {
+      "details": {
+        "items": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "type": "array"
+      }
+    },
+    "IStruct": {
+      "details": {
+        "$ref": "#/$defs/IBox"
+      }
+    },
+    "N": {
+      "details": {
+        "type": "number"
+      }
+    },
+    "NList": {
+      "details": {
+        "items": {
+          "type": "number"
+        },
+        "type": "array"
+      }
+    },
+    "NMap": {
+      "details": {
+        "additionalProperties": {
+          "type": "number"
+        },
+        "type": "object"
+      }
+    },
+    "NNest": {
+      "details": {
+        "items": {
+          "additionalProperties": {
+            "$ref": "#/$defs/NBox"
+          },
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "NOpt": {
+      "details": {
+        "items": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "type": "array"
+      }
+    },
+    "NStruct": {
+      "details": {
+        "$ref": "#/$defs/NBox"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "I",
+        "IList",
+        "IMap",
+        "INest",
+        "IOpt",
+        "IStruct",
+        "N",
+        "NList",
+        "NMap",
+        "NNest",
+        "NOpt",
+        "NStruct"
+      ],
+      "name": "fail",
+      "params": []
+    }
+  ],
+  "name": "DetailsTokens",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

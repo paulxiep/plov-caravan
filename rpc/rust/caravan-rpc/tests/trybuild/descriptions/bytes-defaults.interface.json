@@ -1,0 +1,134 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "bytes",
+      "params": [
+        {
+          "name": "tag",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": "",
+          "name": "empty",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": "SGk=",
+          "name": "list",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": "SGk=",
+          "name": "json",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": "SGk=",
+          "name": "maybe",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": "SGk=",
+          "name": "maybe_json",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "vecs",
+      "params": [
+        {
+          "name": "tag",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": "",
+          "name": "empty",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": "SGk=",
+          "name": "list",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": "SGk=",
+          "name": "json",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": "SGk=",
+          "name": "maybe",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": "SGk=",
+          "name": "maybe_json",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    }
+  ],
+  "name": "ByteDefaults",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

@@ -546,6 +546,50 @@
       }
     },
     {
+      "id": "raw-integer-minus-zero",
+      "kind": "server-raw",
+      "description": "An integer argument accepts the integer token -0 as the integer 0",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_scalars",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"s\":\"hi\",\"n\":-0,\"f\":0.5,\"flag\":true,\"maybe\":null}}",
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": {
+          "s": "hi",
+          "n": 0,
+          "f": 0.5,
+          "flag": true,
+          "maybe": null
+        }
+      }
+    },
+    {
+      "id": "raw-integer-minus-zero-decimal",
+      "kind": "server-raw",
+      "description": "An integer argument rejects the decimal token -0.0, whose value is zero",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_scalars",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"s\":\"hi\",\"n\":-0.0,\"f\":0.5,\"flag\":true,\"maybe\":null}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
       "id": "raw-boolean-zero",
       "kind": "server-raw",
       "description": "A boolean argument rejects the number zero",

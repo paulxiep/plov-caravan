@@ -1,0 +1,24 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "tag",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "data",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Tagger",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

@@ -1,0 +1,96 @@
+{
+  "$defs": {
+    "Detail": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "field",
+        "retryable"
+      ],
+      "type": "object"
+    },
+    "Reason": {
+      "enum": [
+        "expired",
+        "revoked"
+      ],
+      "type": "string"
+    }
+  },
+  "errors": {
+    "Declined": {
+      "details": {
+        "$ref": "#/$defs/Detail"
+      }
+    },
+    "Denied": {},
+    "Expired": {
+      "details": {
+        "$ref": "#/$defs/Reason"
+      }
+    },
+    "Failed": {
+      "details": {
+        "type": "string"
+      }
+    },
+    "Hints": {
+      "details": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "Labels": {
+      "details": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      }
+    },
+    "Payload": {
+      "details": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Declined",
+        "Denied",
+        "Expired"
+      ],
+      "name": "charge",
+      "params": []
+    },
+    {
+      "errors": [
+        "Failed",
+        "Hints",
+        "Labels",
+        "Payload"
+      ],
+      "name": "refund",
+      "params": []
+    },
+    {
+      "name": "status",
+      "params": []
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

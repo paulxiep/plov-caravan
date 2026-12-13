@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: ../descriptions/published.interface.json: methods.restock.params.quantity is integer, but parameter `quantity` of `restock` is string
+  --> tests/trybuild/fail/description_drift_name_and_type_renamed.rs:10:33
+   |
+10 |     fn restock(&self, quantity: Units) -> Result<(), RpcError>;
+   |                                 ^^^^^ evaluation of `_::_` failed here

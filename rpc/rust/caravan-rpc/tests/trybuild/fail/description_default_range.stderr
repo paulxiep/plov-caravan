@@ -1,0 +1,5 @@
+error: ../descriptions/default-retries.interface.json: methods.run.params.retries: the default of parameter `retries` is not a value of the parameter's type: 9007199254740992, an integer outside ±(2^53−1)
+ --> tests/trybuild/fail/description_default_range.rs:7:31
+  |
+7 |     fn run(&self, #[default = 9007199254740992] retries: i64) -> Result<String, caravan_rpc::RpcError>;
+  |                               ^^^^^^^^^^^^^^^^

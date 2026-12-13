@@ -1,0 +1,36 @@
+{
+  "$defs": {
+    "Node": {
+      "additionalProperties": false,
+      "properties": {
+        "children": {
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "type": "array"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "children",
+        "label"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "get_tree",
+      "params": [],
+      "result": {
+        "$ref": "#/$defs/Node"
+      }
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

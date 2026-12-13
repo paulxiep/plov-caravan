@@ -2,7 +2,10 @@
 
 package main
 
-import "os/exec"
+import (
+	"os/exec"
+	"syscall"
+)
 
 // startInOwnGroup has no process groups to use on this platform.
 func startInOwnGroup(*exec.Cmd) {}
@@ -13,3 +16,7 @@ func killGroup(cmd *exec.Cmd) {
 		_ = cmd.Process.Kill()
 	}
 }
+
+// exclusiveBind leaves the socket as it is: Go asks for no address reuse on
+// these systems.
+func exclusiveBind(string, string, syscall.RawConn) error { return nil }

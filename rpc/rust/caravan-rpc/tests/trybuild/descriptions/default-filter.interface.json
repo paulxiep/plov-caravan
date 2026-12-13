@@ -1,0 +1,39 @@
+{
+  "$defs": {
+    "Filter": {
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "active"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "run",
+      "params": [
+        {
+          "default": {
+            "active": true
+          },
+          "name": "filter",
+          "schema": {
+            "$ref": "#/$defs/Filter"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Runner",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

@@ -1,0 +1,123 @@
+{
+  "$defs": {
+    "HashMap": {
+      "additionalProperties": false,
+      "properties": {
+        "n": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "deep",
+      "params": [
+        {
+          "name": "value",
+          "schema": {
+            "items": {
+              "additionalProperties": {
+                "items": {
+                  "additionalProperties": {
+                    "items": {
+                      "additionalProperties": {
+                        "items": {
+                          "additionalProperties": {
+                            "items": {
+                              "additionalProperties": {
+                                "items": {
+                                  "additionalProperties": {
+                                    "items": {
+                                      "additionalProperties": {
+                                        "items": {
+                                          "$ref": "#/$defs/HashMap"
+                                        },
+                                        "type": [
+                                          "array",
+                                          "null"
+                                        ]
+                                      },
+                                      "type": [
+                                        "object",
+                                        "null"
+                                      ]
+                                    },
+                                    "type": [
+                                      "array",
+                                      "null"
+                                    ]
+                                  },
+                                  "type": [
+                                    "object",
+                                    "null"
+                                  ]
+                                },
+                                "type": [
+                                  "array",
+                                  "null"
+                                ]
+                              },
+                              "type": [
+                                "object",
+                                "null"
+                              ]
+                            },
+                            "type": [
+                              "array",
+                              "null"
+                            ]
+                          },
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    }
+  ],
+  "name": "Deep",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

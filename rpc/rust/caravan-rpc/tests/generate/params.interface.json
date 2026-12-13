@@ -1,0 +1,191 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "nothing",
+      "params": []
+    },
+    {
+      "name": "twenty",
+      "params": [
+        {
+          "name": "p01",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": 1,
+          "name": "p02",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "p03",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "default": 0.5,
+          "name": "p04",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "name": "p05",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": [],
+          "name": "p06",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "p07",
+          "schema": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        {
+          "default": null,
+          "name": "p08",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "p09",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": "ten",
+          "name": "p10",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "p11",
+          "schema": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": false,
+          "name": "p12",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "p13",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": {},
+          "name": "p14",
+          "schema": {
+            "additionalProperties": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "p15",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": null,
+          "name": "p16",
+          "schema": {
+            "items": {
+              "type": "boolean"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "p17",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": -18,
+          "name": "p18",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "p19",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": "last",
+          "name": "p20",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Params",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

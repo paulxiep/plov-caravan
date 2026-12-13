@@ -1,0 +1,33 @@
+{
+  "$defs": {
+    "Item": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "name_": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "name_"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "get",
+      "params": [],
+      "result": {
+        "$ref": "#/$defs/Item"
+      }
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

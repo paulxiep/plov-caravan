@@ -27,3 +27,24 @@ help: the trait `From<RpcError>` is not implemented for `PlainOnlyError`
    |
  6 | pub struct PlainOnlyError;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0277]: the trait bound `PlainOnlyError: From<RpcError>` is not satisfied
+  --> tests/trybuild/fail/error_missing_from_rpc_error.rs:14:1
+   |
+14 | #[wagon]
+   | ^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `From<RpcError>` is not implemented for `PlainOnlyError`
+  --> tests/trybuild/fail/error_missing_from_rpc_error.rs:6:1
+   |
+ 6 | pub struct PlainOnlyError;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `caravan_rpc::errors::ConvertPlain::__caravan_convert`
+  --> src/errors.rs
+   |
+   |     fn __caravan_convert(&self, failure: CallFailure) -> E
+   |        ----------------- required by a bound in this associated function
+   |     where
+   |         E: From<RpcError>;
+   |            ^^^^^^^^^^^^^^ required by this bound in `ConvertPlain::__caravan_convert`
+   = note: this error originates in the attribute macro `wagon` (in Nightly builds, run with -Z macro-backtrace for more info)

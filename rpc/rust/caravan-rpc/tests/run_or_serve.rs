@@ -41,11 +41,17 @@ async fn run_or_serve_with_no_role_runs_user_main() {
     let outcome = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let outcome2 = outcome.clone();
 
-    let result: Result<(), caravan_rpc::RpcError> = caravan_rpc::run_or_serve(|| async move {
-        outcome2.store(true, std::sync::atomic::Ordering::SeqCst);
-        Ok(())
-    })
-    .await;
+    // With no role nothing serves: a regression that served would wait
+    // forever, so the call is given a deadline.
+    let result: Result<(), caravan_rpc::RpcError> = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        caravan_rpc::run_or_serve(|| async move {
+            outcome2.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }),
+    )
+    .await
+    .expect("run_or_serve with no role returns once user_main has run");
 
     assert!(result.is_ok(), "expected Ok from user_main");
     assert!(

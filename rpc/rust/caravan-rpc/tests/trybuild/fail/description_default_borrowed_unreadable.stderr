@@ -1,0 +1,5 @@
+error: ../descriptions/default-filter.interface.json: methods.run.params.filter: the default of parameter `filter` cannot be compared with the description: `ACTIVE` is not a form this check can read; the forms read are a literal (`3`, `-3`, `0.5`, `true`, `"x"`), `None`, `Some(<form>)`, `"x".to_string()`, `"x".to_owned()`, `"x".into()`, `String::from("x")`, `String::new()`, `Vec::new()`, `HashMap::new()`, `BTreeMap::new()`, `vec![<form>, ...]`, an array `[<form>, ...]` or `&[<form>, ...]`, `b"..."` for bytes, or `#[default(json = "<JSON>")]` for any other value (a struct, an enum value, a map, bytes)
+  --> tests/trybuild/fail/description_default_borrowed_unreadable.rs:16:31
+   |
+16 |     fn run(&self, #[default = ACTIVE] filter: &Filter) -> Result<String, caravan_rpc::RpcError>;
+   |                               ^^^^^^

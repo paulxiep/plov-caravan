@@ -11,13 +11,17 @@ contract (``wire/startup-v2.md``): the settings are read once, at the first of
 from __future__ import annotations
 
 import inspect
-from typing import TYPE_CHECKING
+import sys
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
-from . import _registry
+from . import _generated as _generated  # the entry check every generated caller begins with
+from . import _interface, _pinned, _registry
 from ._errors import (
     ContractBindingError,
     RpcAuthError,
     RpcContractError,
+    RpcDeclaredError,
     RpcError,
     RpcRemoteError,
     RpcTransportError,
@@ -34,7 +38,7 @@ if TYPE_CHECKING:
     from ._startup import serve as serve
 
 
-def wagon(cls=None, *, local: bool = False):
+def wagon(cls=None, *, local: bool = False, description: str | None = None):
     """Mark a class as a seam interface: ``@wagon`` or ``@wagon(local=True)``.
 
     Captures public method signatures (both ``def`` and ``async def``) on the
@@ -45,11 +49,34 @@ def wagon(cls=None, *, local: bool = False):
     ``local=True`` marks a wagon that can never be split: settings that would
     send its calls over the wire, or serve it, are a start-up refusal
     (``local-only``) naming it.
+
+    ``description="<name>.interface.json"`` names the wagon's committed
+    interface description (``wire/interface.md``), a path relative to the
+    directory of the file that holds this marker, as loaded (the module's
+    ``__file__``, else its spec's origin where that names the file, as a
+    location or as the path of its standard file loader: bytecode moved after it was compiled
+    finds its description beside it). The code is compared with
+    it before the wagon is served or called remotely, and the wagon is served
+    and called as ``<Interface>@<version>``, the version written in the file.
     """
+    caller = sys._getframe(1)
+    described = None
+    if description is not None:
+        # The directory of the module as loaded (the one lookup the entry check
+        # uses too); the file name compiled into the code only without one.
+        marker_file = _generated.loaded_file(caller.f_globals) or caller.f_code.co_filename
+        described = _interface.marker_path(description, marker_file)
+    # Whether the class is being declared while a generated caller's entry check
+    # runs its namespace, read now: the class carries it, not its module.
+    entry = _generated.entry_of(caller.f_globals)
+    del caller
 
     def _mark(target):
+        if _pinned.pin_of(target) is not None:
+            target.__caravan_entry__ = entry
         target.__caravan_wagon__ = True
         target.__caravan_local__ = bool(local)
+        target.__caravan_description__ = described
         target.__caravan_methods__ = {
             name: inspect.signature(member)
             for name, member in inspect.getmembers(target, predicate=inspect.isfunction)
@@ -61,6 +88,24 @@ def wagon(cls=None, *, local: bool = False):
     if cls is None:
         return _mark
     return _mark(cls)
+
+
+def raises[F: Callable[..., Any]](*errors: type[RpcDeclaredError]) -> Callable[[F], F]:
+    """List the declared errors a ``@wagon`` method may raise: ``@raises(CardDeclined)``.
+
+    Each is a subclass of :class:`RpcDeclaredError`. A listed error raised by
+    the provider reaches a caller as that error, details included; one the
+    method does not list is answered as any other undeclared exception.
+    """
+    for error in errors:
+        if not (isinstance(error, type) and issubclass(error, RpcDeclaredError)) or error is RpcDeclaredError:
+            raise TypeError(f"@raises takes subclasses of RpcDeclaredError, not {error!r}")
+
+    def _mark(method: F) -> F:
+        method.__caravan_raises__ = tuple(dict.fromkeys(errors))
+        return method
+
+    return _mark
 
 
 def provide(interface_cls, impl):
@@ -103,6 +148,7 @@ def __getattr__(name: str):
 
 __all__ = [
     "wagon",
+    "raises",
     "provide",
     "client",
     "run",
@@ -112,6 +158,7 @@ __all__ = [
     "RpcError",
     "ContractBindingError",
     "RpcRemoteError",
+    "RpcDeclaredError",
     "RpcContractError",
     "RpcAuthError",
     "RpcTransportError",

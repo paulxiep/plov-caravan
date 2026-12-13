@@ -1,0 +1,33 @@
+{
+  "$defs": {
+    "Item": {
+      "additionalProperties": false,
+      "properties": {
+        "owner": {
+          "$ref": "#/$defs/Owner"
+        }
+      },
+      "required": [
+        "owner"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "get",
+      "params": [
+        {
+          "name": "item",
+          "schema": {
+            "$ref": "#/$defs/Item"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

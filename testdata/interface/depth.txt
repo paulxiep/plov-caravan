@@ -1,0 +1,299 @@
+# The depth limit of Rust typed bindings, as data: descriptions, and for each
+# parameter, result and error's details the count of its deepest path and
+# the verdict. Read by the tests of caravan-rpc-macros (the ordinary build's
+# rule) and of caravan-rpc (the same rule, applied by an export before it
+# writes), which must both give every count and every message below.
+#
+# A path starts at a parameter, a result or an error's details; each list,
+# map and nullable level along it counts one, and so does each struct it
+# enters. A field back to a struct on the path enters it once more and ends
+# the path; an enum ends it uncounted. At most 30 is accepted.
+#
+# One case:
+#   case <name>
+#   type <Name> <field>=<type> ...    a struct (its fields may be none)
+#   enum <Name>                       an enum (values a and b)
+#   chain <n>                         structs S01 .. S<n>, each with one field
+#                                     f, to the next, the last to an integer
+#   complete <n> <levels>             structs S000 .. S<n-1>, each with a
+#                                     field f<j> to every struct S<j>, each
+#                                     field <levels> lists deep
+#   param <type> [default <JSON>]     a method m<k> taking it as `value`
+#   result <type>                     a method m<k> returning it
+#   details <Error> <type>            a declared error with these details
+#   ok <found> <most>                 a start, accepted
+#   refuse <found> <most> <message>   a start, refused with this message
+# Methods are numbered from m0 in the order of their lines; the starts are
+# listed in the order of the description, the methods' first, then the
+# errors' by name. <found> is the deepest path found, <most> the bound on
+# every path (the same when the count is exact).
+#
+# A type is <levels>:<leaf>. The levels, outermost first, are L (a list), M
+# (a map) and ? (nullable: the level or leaf after it), and [<levels>]*<n>
+# repeats levels n times. A leaf is i (integer), n (number), s (string), b
+# (bytes) or @<Name>.
+
+case lists
+param [L]*29:i
+param [L]*30:i
+param [L]*31:i
+result [L]*30:i
+result [L]*31:i
+ok 29 29
+ok 30 30
+refuse 31 31 method `m2`, parameter `value`: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+ok 30 30
+refuse 31 31 method `m4`, result: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case maps
+param [M]*29:i
+param [M]*30:i
+param [M]*31:i
+result [M]*30:i
+result [M]*31:i
+ok 29 29
+ok 30 30
+refuse 31 31 method `m2`, parameter `value`: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+ok 30 30
+refuse 31 31 method `m4`, result: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case nullable-lists
+param L[?L]*14:i
+param [?L]*15:i
+param L[?L]*15:i
+result [?L]*15:i
+result L[?L]*15:i
+ok 29 29
+ok 30 30
+refuse 31 31 method `m2`, parameter `value`: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+ok 30 30
+refuse 31 31 method `m4`, result: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case nullable-maps
+param M[?M]*14:i
+param [?M]*15:i
+param M[?M]*15:i
+result [?M]*15:i
+result M[?M]*15:i
+ok 29 29
+ok 30 30
+refuse 31 31 method `m2`, parameter `value`: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+ok 30 30
+refuse 31 31 method `m4`, result: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case lists-and-maps
+param L[LM]*14:i
+param [LM]*15:i
+param L[LM]*15:i
+result [ML]*15:s
+result M[ML]*15:s
+ok 29 29
+ok 30 30
+refuse 31 31 method `m2`, parameter `value`: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+ok 30 30
+refuse 31 31 method `m4`, result: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case nullable-leaf
+param [M]*28?:i
+param [M]*29?:i
+param [M]*30?:i
+result [L]*29?:n
+result [L]*30?:n
+ok 29 29
+ok 30 30
+refuse 31 31 method `m2`, parameter `value`: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+ok 30 30
+refuse 31 31 method `m4`, result: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case every-container
+param [?LM]*9LM:i
+param [?LM]*10:i
+param [?LM]*10L:i
+result [M?L]*10:s
+result [M?L]*10?M:s
+ok 29 29
+ok 30 30
+refuse 31 31 method `m2`, parameter `value`: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+ok 30 30
+refuse 32 32 method `m4`, result: the type nests 32 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case bytes
+param [L]*29:b
+param [L]*30:b
+param [L]*30?:b
+ok 29 29
+ok 30 30
+refuse 31 31 method `m2`, parameter `value`: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case deep-defaults
+param [L]*29:i default [[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+param [L]*30:i default [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+param [L]*31:i default [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+ok 29 29
+ok 30 30
+refuse 31 31 method `m2`, parameter `value`: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case a-struct-entered
+type H29 field=[M]*28:i
+type H30 field=[M]*29:i
+type H31 field=[L]*30:i
+param :@H29
+param :@H30
+param :@H31
+result :@H31
+result ?:@H30
+ok 29 29
+ok 30 30
+refuse 31 31 method `m2`, parameter `value`: the path through $defs.H31.field nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+refuse 31 31 method `m3`, result: the path through $defs.H31.field nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+refuse 31 31 method `m4`, result: the path through $defs.H30.field nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case containers-around-a-struct
+type A field=[M]*26:i
+type B field=[M]*27:i
+type C field=[?M]*14:i
+param ML:@A
+param ML:@B
+param ML:@C
+ok 29 29
+ok 30 30
+refuse 31 31 method `m2`, parameter `value`: the path through $defs.C.field nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case chain-29
+chain 29
+param :@S01
+ok 29 29
+
+case chain-30
+chain 30
+param :@S01
+result L:@S02
+ok 30 30
+ok 30 30
+
+case chain-31
+chain 31
+param :@S01
+result ?:@S02
+refuse 31 31 method `m0`, parameter `value`: the path through $defs.S01.f, then $defs.S02.f, then $defs.S03.f, then $defs.S04.f, then $defs.S05.f, then $defs.S06.f, then $defs.S07.f, then $defs.S08.f, then $defs.S09.f, then $defs.S10.f, then $defs.S11.f, then $defs.S12.f, then $defs.S13.f, then $defs.S14.f, then $defs.S15.f, then 16 more fields nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+refuse 31 31 method `m1`, result: the path through $defs.S02.f, then $defs.S03.f, then $defs.S04.f, then $defs.S05.f, then $defs.S06.f, then $defs.S07.f, then $defs.S08.f, then $defs.S09.f, then $defs.S10.f, then $defs.S11.f, then $defs.S12.f, then $defs.S13.f, then $defs.S14.f, then $defs.S15.f, then $defs.S16.f, then 15 more fields nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case interleaved-30
+type Hop1 next=[M]*4:@Hop2
+type Hop2 next=[M]*4:@Hop3
+type Hop3 next=[M]*4:@Hop4
+type Hop4 next=[M]*4:@Hop5
+type Hop5 field=[M]*4:i
+param [M]*5:@Hop1
+ok 30 30
+
+case interleaved-31
+type Hop1 next=[M]*4:@Hop2
+type Hop2 next=[M]*4:@Hop3
+type Hop3 next=[M]*4:@Hop4
+type Hop4 next=[M]*4:@Hop5
+type Hop5 field=[L]*5:i
+param [M]*5:@Hop1
+refuse 31 31 method `m0`, parameter `value`: the path through $defs.Hop1.next, then $defs.Hop2.next, then $defs.Hop3.next, then $defs.Hop4.next, then $defs.Hop5.field nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case self-recursion
+type Node children=L:@Node label=:i
+param :@Node
+param [L]*26:@Node
+param [L]*27:@Node
+param [L]*28:@Node
+ok 3 3
+ok 29 29
+ok 30 30
+refuse 31 31 method `m3`, parameter `value`: the path through $defs.Node.children (back to $defs.Node) nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case recursive-tree-29
+type Tree label=:s next=[M]*26?:@Tree
+param :@Tree
+ok 29 29
+
+case recursive-tree-30
+type Tree label=:s next=[M]*27?:@Tree
+param :@Tree
+result L:@Tree
+ok 30 30
+refuse 31 31 method `m1`, result: the path through $defs.Tree.next (back to $defs.Tree) nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case recursive-tree-31
+type Tree label=:s next=[M]*28?:@Tree
+param :@Tree
+refuse 31 31 method `m0`, parameter `value`: the path through $defs.Tree.next (back to $defs.Tree) nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+
+case mutual-recursion-30
+type A b=L:@B
+type B a=?:@A deep=[M]*27:i
+param :@A
+param :@B
+ok 30 30
+ok 28 28
+
+case mutual-recursion-31
+type A b=L:@B
+type B a=?:@A deep=[M]*28:i
+param :@A
+param :@B
+refuse 31 31 method `m0`, parameter `value`: the path through $defs.A.b, then $defs.B.deep nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+ok 29 29
+
+case a-diamond-30
+type Bottom deep=[M]*26:i
+type L b=L:@Bottom
+type R b=:@Bottom
+type Top l=:@L r=:@R
+param :@Top
+param :@R
+ok 30 30
+ok 28 28
+
+case a-diamond-31
+type Bottom deep=[M]*27:i
+type L b=L:@Bottom
+type R b=:@Bottom
+type Top l=:@L r=:@R
+param :@Top
+param :@R
+refuse 31 31 method `m0`, parameter `value`: the path through $defs.Top.l, then $defs.L.b, then $defs.Bottom.deep nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+ok 29 29
+
+case an-enum-ends-the-path
+type Empty
+type Holder kind=[L]*29:@Kind
+enum Kind
+param :@Holder
+param :@Kind
+param :@Empty
+param [L]*30:@Kind
+ok 30 30
+ok 0 0
+ok 1 1
+ok 30 30
+
+case error-details
+type D29 f=[M]*28:i
+type D30 f=[M]*29:i
+type D31 f=[M]*30:i
+details Over :@D31
+details Fit :@D30
+details Under :@D29
+details Bare [L]*31:s
+param :@D29
+ok 29 29
+refuse 31 31 errors.Bare.details: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+ok 30 30
+refuse 31 31 errors.Over.details: the path through $defs.D31.f nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+ok 29 29
+
+case a-dense-group-within-its-bound
+complete 12 1
+param :@S000
+ok 25 27
+
+case a-dense-group-refused-on-its-bound
+complete 14 1
+param :@S000
+refuse 29 31 method `m0`, parameter `value`: the recursive types $defs.S000, $defs.S001, $defs.S002 and 11 more hold too many paths to count one by one, and by a bound on them, a path from here may nest 31 levels, counting each list, map and nullable level and each struct it enters, where Rust typed bindings support at most 30; the description is valid, but this SDK cannot show that it is within its limit

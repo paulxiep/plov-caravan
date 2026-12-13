@@ -1,0 +1,5 @@
+error: ../descriptions/default-retries.interface.json: methods.run.params.retries: the default of parameter `retries` cannot be compared with the description: `1 + 2` is not a form this check can read; the forms read are a literal (`3`, `-3`, `0.5`, `true`, `"x"`), `None`, `Some(<form>)`, `"x".to_string()`, `"x".to_owned()`, `"x".into()`, `String::from("x")`, `String::new()`, `Vec::new()`, `HashMap::new()`, `BTreeMap::new()`, `vec![<form>, ...]`, an array `[<form>, ...]` or `&[<form>, ...]`, `b"..."` for bytes, or `#[default(json = "<JSON>")]` for any other value (a struct, an enum value, a map, bytes)
+ --> tests/trybuild/fail/description_default_unsupported.rs:7:31
+  |
+7 |     fn run(&self, #[default = 1 + 2] retries: i64) -> Result<String, caravan_rpc::RpcError>;
+  |                               ^

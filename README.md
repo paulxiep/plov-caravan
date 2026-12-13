@@ -189,7 +189,7 @@ The [`conformance/`](conformance/) kit validates every SDK and external implemen
 - **`conformance/wire`**: Standalone, zero-dependency Go stdlib Wire 2 package.
 - **`conformance/vectors/wire-v2.json`**: Declarative test suite covering health, 8-step precedence, value bounds, base64, optional defaults, structured errors, timeouts, fault injection, and 2-hop trace forwarding.
 - **`conformance/vectors/startup.json`**: Shared start-up cases: setting-name casing, the language-neutral resolve matrix every SDK reads directly, process cases the runner's `--startup-cmd` mode runs against an SDK's start-up fixture, and pair cases its `--startup-provider-cmd` / `--startup-caller-cmd` mode runs with a provider process and a caller process ([driver protocol](conformance/startup-driver.md)).
-- **`conformance/runner` & `conformance/peer`**: Go reference peer, fault injector, and CLI runner supporting `--self-test`, `--server-cmd`, `--client-cmd`, and live `--pair` runs.
+- **`conformance/runner` & `conformance/peer`**: Go reference peer, fault injector, and CLI runner supporting `--self-test`, `--server-cmd`, `--client-cmd`, and live `--pair` runs. Every server the runner starts announces `listening` once it has bound its port ([server-command protocol](conformance/startup-driver.md#server-commands)).
 - **4-Way Cross-SDK Matrix:** Verified in CI across `Python → Python`, `Python → Rust`, `Rust → Python`, and `Rust → Rust`, alongside an independent stdlib-only external driver proof (`conformance/testdata/independent_driver`).
 
 ## Repository Layout

@@ -1,0 +1,5 @@
+error: ../descriptions/default-retries.interface.json: methods.run.params.retries has a default, but parameter `retries` has no #[default = ...]
+ --> tests/trybuild/fail/description_default_absent_in_code.rs:6:19
+  |
+6 |     fn run(&self, retries: i64) -> Result<String, caravan_rpc::RpcError>;
+  |                   ^^^^^^^

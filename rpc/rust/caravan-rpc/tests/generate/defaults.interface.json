@@ -1,0 +1,464 @@
+{
+  "$defs": {
+    "Filter": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limit": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "limit"
+      ],
+      "type": "object"
+    },
+    "Mode": {
+      "enum": [
+        "fast",
+        "safe"
+      ],
+      "type": "string"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "every",
+      "params": [
+        {
+          "name": "first",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": true,
+          "name": "b_true",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "default": false,
+          "name": "b_false",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "default": 0,
+          "name": "i_zero",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": -42,
+          "name": "i_neg",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 9007199254740991,
+          "name": "i_max",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": -9007199254740991,
+          "name": "i_min",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 1,
+          "name": "n_one",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 0.5,
+          "name": "n_half",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": -1.5,
+          "name": "n_neg",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 1e+21,
+          "name": "n_big",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 5e-324,
+          "name": "n_tiny",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 1e-7,
+          "name": "n_small",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": "",
+          "name": "s_empty",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": "q\"b\\n\n\t\u0001é😀",
+          "name": "s_escapes",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": "QQ==",
+          "name": "by_one",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": "",
+          "name": "by_empty",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": null,
+          "name": "ns_null",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": "x",
+          "name": "ns_text",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": null,
+          "name": "ni_null",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": 3,
+          "name": "ni_three",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": 0.25,
+          "name": "nn_num",
+          "schema": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": false,
+          "name": "nb_false",
+          "schema": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": null,
+          "name": "nby_null",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": "AQID",
+          "name": "nby_val",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": [],
+          "name": "l_empty",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": [
+            "a",
+            "b"
+          ],
+          "name": "l_two",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": [
+            [
+              1
+            ],
+            []
+          ],
+          "name": "l_nested",
+          "schema": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": [
+            "QQ=="
+          ],
+          "name": "l_bytes",
+          "schema": {
+            "items": {
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": [
+            "fast"
+          ],
+          "name": "l_enum",
+          "schema": {
+            "items": {
+              "$ref": "#/$defs/Mode"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": [
+            {
+              "limit": 1
+            }
+          ],
+          "name": "l_structs",
+          "schema": {
+            "items": {
+              "$ref": "#/$defs/Filter"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": {},
+          "name": "m_empty",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        },
+        {
+          "default": {
+            "10": 1,
+            "2": 2
+          },
+          "name": "m_keys",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        },
+        {
+          "default": null,
+          "name": "nm_null",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": [],
+          "name": "nl_empty",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": {
+            "limit": 10
+          },
+          "name": "st",
+          "schema": {
+            "$ref": "#/$defs/Filter"
+          }
+        },
+        {
+          "default": {
+            "author": null,
+            "limit": 1
+          },
+          "name": "st_full",
+          "schema": {
+            "$ref": "#/$defs/Filter"
+          }
+        },
+        {
+          "default": "safe",
+          "name": "en",
+          "schema": {
+            "$ref": "#/$defs/Mode"
+          }
+        },
+        {
+          "default": null,
+          "name": "nr_null",
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Filter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "default": {
+            "limit": 2
+          },
+          "name": "nr_val",
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Filter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "default": null,
+          "name": "ne_null",
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Mode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "default": "fast",
+          "name": "ne_val",
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Mode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "name": "last",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Defaults",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

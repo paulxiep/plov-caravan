@@ -1,14 +1,14 @@
-error[E0616]: field `remote` of struct `LedgerHttpClient` is private
+error[E0616]: field `__caravan_remote` of struct `LedgerHttpClient` is private
   --> tests/trybuild/fail/no_raw_transport.rs:21:21
    |
-21 |     let _ = &client.remote;
-   |                     ^^^^^^ private field
+21 |     let _ = &client.__caravan_remote;
+   |                     ^^^^^^^^^^^^^^^^ private field
 
-error[E0616]: field `remote` of struct `LedgerHttpClient` is private
+error[E0616]: field `__caravan_remote` of struct `LedgerHttpClient` is private
   --> tests/trybuild/fail/no_raw_transport.rs:22:20
    |
-22 |     let _ = client.remote.dispatch_sync("Vault", "open", &args);
-   |                    ^^^^^^ private field
+22 |     let _ = client.__caravan_remote.dispatch_sync("Vault", "open", &args);
+   |                    ^^^^^^^^^^^^^^^^ private field
 
 error[E0061]: this method takes 2 arguments but 3 arguments were supplied
   --> tests/trybuild/fail/no_raw_transport.rs:28:20

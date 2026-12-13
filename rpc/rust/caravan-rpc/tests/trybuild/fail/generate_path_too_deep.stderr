@@ -1,0 +1,5 @@
+error: ../../generate/invalid/depth-31.interface.json: method `deep`, parameter `value`: the path through $defs.HashMap.n nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports, so include_interface! cannot generate it
+ --> tests/trybuild/fail/generate_path_too_deep.rs:5:33
+  |
+5 | caravan_rpc::include_interface!("../../generate/invalid/depth-31.interface.json");
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

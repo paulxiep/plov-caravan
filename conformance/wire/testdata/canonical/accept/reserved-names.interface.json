@@ -1,0 +1,75 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "call",
+      "params": [
+        {
+          "name": "self",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "cls",
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "move",
+      "params": [
+        {
+          "name": "from",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "to",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "put",
+      "params": [
+        {
+          "name": "self_",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "from_",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "self",
+      "params": [],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Names",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

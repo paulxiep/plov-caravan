@@ -1,0 +1,5 @@
+error: ../descriptions/drift.interface.json: methods.relay.params[1] is "to", but parameter 2 of `relay` has the wire name "dest"
+  --> tests/trybuild/fail/description_drift_param_renamed.rs:14:35
+   |
+14 |     fn relay(&self, from: String, dest: String) -> Result<String, RelayError>;
+   |                                   ^^^^

@@ -1,0 +1,5 @@
+error: ../descriptions/depth-31-result.interface.json: method `give`, result: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+  --> tests/trybuild/fail/description_depth_31_result.rs:18:30
+   |
+18 |     fn give(&self) -> Result<Deep, caravan_rpc::RpcError>;
+   |                              ^^^^

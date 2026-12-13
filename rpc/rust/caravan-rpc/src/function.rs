@@ -42,7 +42,7 @@ use axum::Router;
 
 use crate::resolve::{Runtime, ServeArgs};
 use crate::server::{ServerHandle, ServerState};
-use crate::startup::{ServingPlan, StartupRefusal, prepare};
+use crate::startup::{BuildError, ServingPlan, prepare};
 
 /// Which interfaces the function serves; [`FunctionAdapter::build`] runs the
 /// serving checks.
@@ -84,8 +84,14 @@ impl FunctionAdapter {
     }
 
     /// The cold start: read the settings if nothing has, run the serving
-    /// checks, and build the handler. A refusal is returned.
-    pub fn build(self) -> Result<FunctionHandler, StartupRefusal> {
+    /// checks, and build the handler. A refusal is returned as
+    /// [`BuildError::Refused`].
+    ///
+    /// An executable that contains a wagon compiled in an export build (one
+    /// that only writes the interface description) returns
+    /// [`BuildError::ExportBuild`] before anything is read or built.
+    pub fn build(self) -> Result<FunctionHandler, BuildError> {
+        BuildError::check_export_build()?;
         let args = ServeArgs {
             mounted: false,
             interfaces: self.interfaces,
@@ -97,11 +103,14 @@ impl FunctionAdapter {
     }
 
     /// Build the handler and serve it with `lambda_http`. A refusal prints the
-    /// refusal line and exits `2`.
+    /// refusal line and exits `2`. An executable compiled in an export build
+    /// accepts no event: [`FunctionAdapter::build`]'s export-build error is
+    /// returned, not a refusal.
     pub async fn run(self) -> Result<(), lambda_http::Error> {
         let handler = match self.build() {
             Ok(h) => h,
-            Err(refusal) => crate::startup::refuse_and_exit(&refusal),
+            Err(BuildError::Refused(refusal)) => crate::startup::refuse_and_exit(&refusal),
+            Err(other) => return Err(other.into()),
         };
         lambda_http::run(handler.router()).await
     }

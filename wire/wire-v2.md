@@ -33,7 +33,7 @@ How a process starts around the wire (its settings, roles, listen address, authe
 |---|---|---|
 | `Content-Type` | Yes (for RPC) | Media type must be `application/json` (parameters such as `; charset=utf-8` are permitted). |
 | `X-Caravan-Rpc-Version` | Yes | Must be `"2"`. |
-| `X-Caravan-Rpc-Interface` | Yes | `<Interface>` bare when no committed interface description exists, or `<Interface>@<M.n.p>` when built against a semantic-versioned interface description. |
+| `X-Caravan-Rpc-Interface` | Yes | `<Interface>` bare when no committed interface description exists, or `<Interface>@<M.n.p>` (the description's identity, [`interface.md`](interface.md) §8) when built against an interface description. |
 | `Authorization` | When bearer auth is active | `Bearer <token>` (exact `"Bearer "` prefix followed by a non-empty token). Omitted when auth mode is `none`, or when the callee is a function address whose requests the platform signs (auth mode `provider`, [`startup-v2.md`](startup-v2.md) §7). |
 | `traceparent` | No | Optional W3C Trace Context header. Never rejected by the server; made available to the implementation and forwarded on outbound wire calls. |
 | `tracestate` | No | Optional W3C Trace Context header. Never rejected by the server; made available to the implementation and forwarded on outbound wire calls. |
@@ -126,7 +126,7 @@ Every Wire 2 server **must** execute the following 8 checks in exact order. No r
 | 2 | **Authentication** (`Authorization`) | No | `401` `unauthenticated` | Active when bearer auth is configured (skipped when auth mode is `none`). Auth mode `provider` is allowed only under a function adapter: there this step instead requires the platform's per-request caller identity, failing with the same `401`; see [`startup-v2.md`](startup-v2.md) §7. Selects `{Interface}`'s per-interface token if registered, else the server's shared fallback token if configured (comparing against a constant-time dummy value when neither is configured). Missing or invalid credentials yield the identical `401` `unauthenticated` on known and unknown interfaces (an unauthenticated caller learns no names); a valid shared fallback token passes Step 2 and, on a ready server (Step 3), reaches Step 4 (`404` `unknown-interface`) for an unknown interface. |
 | 3 | **Readiness / drain** | No | `503` `unavailable` | Server starting or draining; response body names no interfaces or methods. |
 | 4 | **Interface and method** (`/{Interface}/{method}`) | No | `404` `unknown-interface` / `unknown-method` | Unknown `{Interface}` yields `unknown-interface`; unknown `{method}` on a registered `{Interface}` yields `unknown-method`. |
-| 5 | **Interface version** (`X-Caravan-Rpc-Interface`) | No | `400` `interface-mismatch` | Undescribed provider: must equal `<Interface>` bare (rejects missing header, wrong `<Interface>`, or any `@<version>` suffix). Described provider at `M.n.p`: must equal `<Interface>@<M.k.q>` with same `<Interface>`, same major `M`, and `k <= n` (naming provider version on mismatch). |
+| 5 | **Interface version** (`X-Caravan-Rpc-Interface`) | No | `400` `interface-mismatch` | Undescribed provider: must equal `<Interface>` bare (rejects missing header, wrong `<Interface>`, or any `@<version>` suffix). Described provider at `M.n.p`: must equal `<Interface>@<M.k.q>` with same `<Interface>`, same major `M`, and `k <= n`; the patch is ignored. The version is three components of ASCII digits, no leading zero on a component of more than one digit, each at most `9007199254740991` ([`interface.md`](interface.md) §8); any other suffix is a mismatch. Every refusal by a described provider, a missing header included, names the provider's identity `<Interface>@<M.n.p>` in `error.message` exactly once, as a token (not preceded or followed by a letter, a digit, `@`, `.`, `_`, `-` or `+`), and does not repeat the caller's full header value as a token of its own (the caller's version alone may appear). |
 | 6 | **Body size and envelope** | Yes (bounded) | `413` `payload-too-large` / `400` `bad-request` | Check the body size first. A body larger than `max_body_bytes` (default `4 MiB`) yields `413` `payload-too-large` even with an invalid `Content-Type`. For a body within the limit, an invalid `Content-Type`, invalid UTF-8/JSON, non-object root, unknown top-level key, or non-object `"args"` yields `400` `bad-request`. |
 | 7 | **Arguments** (`args` map) | Already read | `400` `bad-argument` | Unknown parameter, missing required parameter, wrong type, `null` for non-nullable parameter, integer outside `±(2^53 − 1)`, non-finite number, invalid padded base64 for `bytes`, or invalid struct/enum field. Absent optional parameter takes its default. |
 | 8 | **The call** | — | `200` (`ok: true` / `ok: false`) or `500` `internal` | Invokes implementation with W3C `traceparent` and `tracestate` bound in context. |
@@ -180,6 +180,20 @@ The conformance kit tests servers and clients against the undescribed interface 
    - When `forward` is `false`: returns `{"traceparent": ..., "tracestate": ..., "forwarded": null}`.
    - When `forward` is `true`: invokes `echo_trace(forward=false, text=text)` on the server's configured downstream `Conformance` peer and returns `{"traceparent": ..., "tracestate": ..., "forwarded": {"traceparent": ..., "tracestate": ..., "text": text}}`.
 
+The bare suite (`vectors/wire-v2.json`) stays the reference for an undescribed provider and caller.
+
+### Described `Conformance`
+
+Beside it, the kit publishes `Conformance` as three interface descriptions ([`interface.md`](interface.md)) in `conformance/testdata/descriptions/`, for the described run (§7):
+
+| File | Content |
+|---|---|
+| `conformance-1.1.0.interface.json` | The interface above without `fail_logical`'s `with_details`, and with no declared error |
+| `conformance-1.2.0.interface.json` | The interface above. `fail_logical` declares `CardDeclined`, with details `CardDeclinedDetails` `{"field": string, "retryable": boolean}` (what `with_details = true` answers), and `LimitExceeded`, with no details type |
+| `conformance-1.3.0.interface.json` | `1.2.0` with `async_echo` gaining `suffix: string = ""` at the end |
+
+Each step from one version to the next is a change [`interface.md`](interface.md) §9 allows in a minor version. Nothing on the wire changes between them: `fail_logical` answers any code it is given. A described provider is at `1.2.0`; the `1.1.0` caller is the older caller it serves, and the `1.3.0` caller the newer caller it refuses. When described, the provider's own onward `echo_trace` call sends the provider's identity, `Conformance@1.2.0`.
+
 ---
 
 ## 7. Conformance Vector Suite Schema & External Client Driver Protocol
@@ -232,3 +246,37 @@ Suites that are empty, omit required fields, carry an unsupported `format` or `w
 4. Exit `0` after printing all executed vectors (even when individual vectors returned expected errors). Exit non-zero only on driver crash or invalid CLI/file input.
 
 The runner verifies both every recorded HTTP request received by the reference peer (exact path, headers, token, named arguments, base64 encoding, trace propagation, and request count `== 1` confirming zero retries) and every JSONL outcome line printed by the driver.
+
+### Described run
+
+The described run is selected by giving the runner the provider's description; without it, every mode runs the bare suite exactly as above.
+
+```text
+runner --vectors <wire-v2.json> --versions <versions.json> --description <provider.interface.json>
+       [--caller-description <caller.interface.json>] [--typed-caller] [--peer-description <other.interface.json>]
+       (--self-test | --server-url <url> | --server-cmd <cmd> | --client-cmd <cmd> | --pair <c:cmd=s:cmd>)
+```
+
+- Where the bare run sends and expects `X-Caravan-Rpc-Interface: Conformance`, the described run sends and expects the identity: the provider's (`--description`) on the runner's own requests and on the provider's onward `echo_trace` request, the caller's (`--caller-description`, by default the provider's) on the requests of the driver under test. The runner checks each caller's actual header where it is recorded, hop by hop. Every `interface-mismatch` answer must name the provider's identity as Step 5 (§4) states.
+- The bare suite runs unchanged, except the one vector whose outcome differs for a described provider (`raw-step5-interface-version-suffix-on-undescribed-beats-body`: a `1.0.0` caller is served there), which a case of `versions.json` restates.
+- `--client-cmd` and `--pair` run the call set of the caller's version; `--self-test` runs every call set with the reference Go client; `--server-url`, `--server-cmd` and `--self-test` also run the described provider cases.
+- `--peer-description` starts the kit's own Go peers from another description than `--description`. It exists to show that the run fails when a provider answers with a wrong identity although status and code match; no other use needs it.
+- Without `--description`, an explicitly given `--versions` adds its bare cases to `--self-test`, `--server-url` and `--server-cmd`: a bare provider refuses every `@` header.
+
+`vectors/versions.json` holds, as data, what the described run needs beyond `wire-v2.json`. It is a JSON object with no unknown fields and no `null` outside argument, result and details values:
+
+- `format` (`"build.caravanserai.rpc.versions"`), `wireVersion` (`2`), `interface` (`"Conformance"`), `provider` (the provider version the cases are written for, `"1.2.0"`).
+- `described` and `bare`: requests the runner sends itself, to a described and to a bare provider. Each has `id`, `description`, `method`, an optional `header` (absent: no `X-Caravan-Rpc-Interface` is sent), exactly one of `args` (sent as `{"args": ...}`) and `repeat_body_bytes` (as in §7), an optional `replaces` (the bare-suite vector it stands for, `described` only), and `expect` with `outcome`, `status`, and `result` (`ok`) or `code`, optional `message` and optional `details` (`null`: the answer has no `details` key). They cover the served versions (`@1.1.0`, `@1.2.0`, `@1.2.7`, the bound `@1.2.9007199254740991`), each refusal (newer minor, other major, missing, bare, wrong name, each version-grammar violation, `@1.2.9007199254740992`, a header that is one whole word of the prose of a refusal such as `serves`, `provider` or `M.n.p`), the order of Step 5 before Step 6 (an oversized body with a mismatched header answers `400`, not `413`), presence on the provider side (`echo_scalars.maybe` sent as `null` is served and left out is `400 bad-argument`; `record.note` sent as `null` and left out are both served), and the older caller's `fail_logical`, answered with no `details` key.
+- `callers`: one call set per caller version, kept apart. Each has `caller`, `description`, `hops` (`request`: the caller's identity on its own request; `onward`: the provider's identity on its onward `echo_trace` request), `refs` (call vectors of `wire-v2.json`, by id, run as this caller) and `vectors` (call vectors in the shape of §7). The `1.2.0` set refers to every call vector of the bare suite; the `1.1.0` set only to the calls a `1.1.0` build can make (no `with_details`); the `1.3.0` set calls methods `1.2.0` has and is refused `400 interface-mismatch`.
+- A call vector of `versions.json` may carry two members a driver never sees: `declared` (on a remote error: `true` when a caller built from its description receives the declared error, `false` for the generic remote error, [`interface.md`](interface.md) §6) and `typed_caller: true` (the expected outcome needs a caller that decodes results by its description).
+
+The runner gives a driver its call set as a file in the format of `wire-v2.json` (the two members above removed), through `--vectors`. The driver protocol gains two optional parts, used only in the described run:
+
+- **`--description <file>`** tells an SDK-free driver which description it speaks for: it sends `<name>@<version>` read from the file and needs nothing else from it. A driver built from its description has its identity built in and takes no such flag.
+- **`"declared"`** on an error outcome line with `"category": "remote"`: `true` when the caller received the declared error, `false` for the generic remote error. Only a driver built from its description writes it.
+
+```json
+{"id":"<vector-id>","outcome":"error","category":"remote","status":200,"code":"<code>","message":"<string>","details":<json-value-or-null>,"declared":true}
+```
+
+With `--typed-caller`, the runner runs the calls marked `typed_caller` and asserts `declared` wherever a vector states it. Without it (an SDK-free driver), those calls are left out and `declared` is not asserted. **No published caller runs these yet:** the call `described-result-required-nullable-absent` (a result missing the required nullable `EchoScalars.maybe` is a decoding failure, `transport`, status `200`) and the `declared` expectation of every declared-error call (`CardDeclined` with details: declared; without details or with details that do not decode: generic; `LimitExceeded` without details: declared, message kept; with details: generic with the raw details; an undeclared code, and a declared code answered by a method that does not list it: generic; every one of them generic for the `1.1.0` caller). Their codes, messages, details and results are asserted for every caller now. In the described run an omittable struct field (one not in `required`) compares equal left out and `null`, at any depth: in results, by the provider's description, and in the recorded arguments of a caller's request, by the caller's description. A required field left out, nullable or not, still fails, and an argument listed in `omit_args` must still be absent from the request.

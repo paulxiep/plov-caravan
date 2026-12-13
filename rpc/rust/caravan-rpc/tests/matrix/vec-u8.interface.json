@@ -1,0 +1,187 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "deep",
+      "params": [
+        {
+          "default": [
+            {
+              "k": "SGk="
+            }
+          ],
+          "name": "v",
+          "schema": {
+            "items": {
+              "additionalProperties": {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "additionalProperties": {
+            "contentEncoding": "base64",
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "hash",
+      "params": [
+        {
+          "default": {
+            "k": "SGk="
+          },
+          "name": "v",
+          "schema": {
+            "additionalProperties": {
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "contentEncoding": "base64",
+          "type": "string"
+        },
+        "type": "object"
+      }
+    },
+    {
+      "name": "list",
+      "params": [
+        {
+          "default": [
+            "SGk="
+          ],
+          "name": "v",
+          "schema": {
+            "items": {
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "contentEncoding": "base64",
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "opt",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "v",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "opt_list",
+      "params": [
+        {
+          "default": [
+            "SGk="
+          ],
+          "name": "v",
+          "schema": {
+            "items": {
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "contentEncoding": "base64",
+          "type": "string"
+        },
+        "type": [
+          "array",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "plain",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "v",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "tree",
+      "params": [
+        {
+          "default": {
+            "k": "SGk="
+          },
+          "name": "v",
+          "schema": {
+            "additionalProperties": {
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "contentEncoding": "base64",
+          "type": "string"
+        },
+        "type": "object"
+      }
+    }
+  ],
+  "name": "MatrixVecU8",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

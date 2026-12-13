@@ -1,0 +1,78 @@
+{
+  "errors": {
+    "TooMany": {
+      "details": {
+        "type": "integer"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "TooMany"
+      ],
+      "name": "count",
+      "params": []
+    },
+    {
+      "name": "echo",
+      "params": [
+        {
+          "name": "v",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "huge",
+      "params": [],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "infinite",
+      "params": [],
+      "result": {
+        "type": "number"
+      }
+    },
+    {
+      "name": "lowest",
+      "params": [],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "nan",
+      "params": [],
+      "result": {
+        "type": "number"
+      }
+    },
+    {
+      "name": "small",
+      "params": [],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "tenth",
+      "params": [],
+      "result": {
+        "type": "number"
+      }
+    }
+  ],
+  "name": "Values",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

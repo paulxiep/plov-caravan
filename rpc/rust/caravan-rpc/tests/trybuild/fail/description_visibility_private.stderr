@@ -1,0 +1,14 @@
+error[E0446]: private type `Leaf` in public interface
+  --> tests/trybuild/fail/description_visibility_private.rs:22:19
+   |
+22 |             leaf: Leaf,
+   |                   ^^^^ can't leak private type
+...
+27 |         struct Leaf {
+   |         ----------- `Leaf` declared as private
+
+error: type `Leaf` is private
+  --> tests/trybuild/fail/description_visibility_private.rs:35:23
+   |
+35 |     fn pair(&self, a: shapes::A) -> Result<shapes::A, caravan_rpc::RpcError>;
+   |                       ^^^^^^ private type

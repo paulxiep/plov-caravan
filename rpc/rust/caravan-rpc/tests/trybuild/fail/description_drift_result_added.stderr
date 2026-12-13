@@ -1,0 +1,5 @@
+error: ../descriptions/drift.interface.json: methods.ping returns nothing, but `ping` returns a value
+  --> tests/trybuild/fail/description_drift_result_added.rs:13:30
+   |
+13 |     fn ping(&self) -> Result<i64, RpcError>;
+   |                              ^^^

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -91,6 +92,47 @@ const minimalSuite = `{
 func TestStartupVectorsMinimalParses(t *testing.T) {
 	if _, err := ParseStartupSuite([]byte(minimalSuite)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestStartupVectorsKnowDescriptionCodes: checks 17 and 18 are refusal codes a
+// resolve or process case may expect; a near miss is still unknown.
+func TestStartupVectorsKnowDescriptionCodes(t *testing.T) {
+	for _, code := range []string{"description-invalid", "description-mismatch"} {
+		for _, at := range []string{`"code": "local-only"`, `"code": "token-missing"`} {
+			text := strings.Replace(minimalSuite, at, `"code": "`+code+`"`, 1)
+			if _, err := ParseStartupSuite([]byte(text)); err != nil {
+				t.Errorf("%s in place of %s: %v", code, at, err)
+			}
+		}
+	}
+	text := strings.Replace(minimalSuite, `"code": "local-only"`, `"code": "description-missing"`, 1)
+	if _, err := ParseStartupSuite([]byte(text)); err == nil || !strings.Contains(err.Error(), "unknown refusal code") {
+		t.Errorf("description-missing: got %v, want an unknown refusal code", err)
+	}
+}
+
+// TestStartupRegistrationVersionBound: a registration's version follows the
+// wire's interface version grammar, bound included.
+func TestStartupRegistrationVersionBound(t *testing.T) {
+	accepted := []string{"0.0.0", "1.2.9007199254740991", "9007199254740991.9007199254740991.9007199254740991"}
+	refused := []string{"1.2.9007199254740992", "1.9007199254740992.0", "1.2.10000000000000000", "01.2.0", "1.2"}
+	cases := map[string]bool{}
+	for _, v := range accepted {
+		cases[v] = true
+	}
+	for _, v := range refused {
+		cases[v] = false
+	}
+	for version, valid := range cases {
+		text := strings.Replace(minimalSuite, `"provided": false, "version": null`, `"provided": false, "version": "`+version+`"`, 1)
+		_, err := ParseStartupSuite([]byte(text))
+		if valid && err != nil {
+			t.Errorf("version %s: %v", version, err)
+		}
+		if !valid && (err == nil || !strings.Contains(err.Error(), "version must be null or M.n.p")) {
+			t.Errorf("version %s: got %v, want a version error", version, err)
+		}
 	}
 }
 
@@ -388,6 +430,7 @@ func fakeFixture(entry string) int {
 		}
 		return 0
 	case "main":
+		writeRawLines(0)
 		emit("main-entered", nil)
 		for c := range controls {
 			if c == "main-return" {
@@ -403,7 +446,11 @@ func fakeFixture(entry string) int {
 		ready, draining := false, false
 		held := make(chan struct{})
 		var inflight sync.WaitGroup
-		ln, err := net.Listen("tcp", "0.0.0.0:"+os.Getenv("PORT"))
+		bindPort := os.Getenv("PORT")
+		if bindPort == "" {
+			bindPort = "8080" // the default an SDK binds
+		}
+		ln, err := net.Listen("tcp", "0.0.0.0:"+bindPort)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 3
@@ -448,7 +495,9 @@ func fakeFixture(entry string) int {
 		sigs := make(chan os.Signal, 2)
 		signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
 		go func() { _ = http.Serve(ln, mux) }()
-		emit("listening", map[string]any{"address": fmt.Sprintf("0.0.0.0:%d", port), "port": port})
+		if !writeRawLines(port) {
+			emit("listening", map[string]any{"address": fmt.Sprintf("0.0.0.0:%d", port), "port": port})
+		}
 		for {
 			select {
 			case c, ok := <-controls:
@@ -607,4 +656,16 @@ func TestStartupEngineGrandchildHoldingPipesDoesNotHang(t *testing.T) {
 	if took := time.Since(start); took > 10*time.Second {
 		t.Fatalf("a grandchild holding the pipes kept the case waiting for %s", took)
 	}
+}
+
+// writeRawLines writes the lines of CARAVAN_TEST_RAW_LINES, as they are, with
+// {port} replaced by port, for the cases that test how the runner reads the
+// lines a fixture writes. It reports whether there were any.
+func writeRawLines(port int) bool {
+	raw := os.Getenv("CARAVAN_TEST_RAW_LINES")
+	if raw == "" {
+		return false
+	}
+	fmt.Println(strings.ReplaceAll(raw, "{port}", strconv.Itoa(port)))
+	return true
 }

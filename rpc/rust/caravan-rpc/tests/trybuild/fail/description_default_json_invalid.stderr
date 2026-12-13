@@ -1,0 +1,5 @@
+error: #[default(json = ...)] is not valid JSON for the wire: expected a member name at byte 11
+  --> tests/trybuild/fail/description_default_json_invalid.rs:13:36
+   |
+13 |     fn run(&self, #[default(json = "{\"max\": 10,")] limits: Limits) -> Result<String, caravan_rpc::RpcError>;
+   |                                    ^^^^^^^^^^^^^^^

@@ -1,0 +1,102 @@
+{
+  "$defs": {
+    "Detail": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "Refused": {
+      "details": {
+        "$ref": "#/$defs/Detail"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Refused"
+      ],
+      "name": "run",
+      "params": [
+        {
+          "name": "text",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "data",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "name": "tags",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": 2,
+          "name": "times",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": null,
+          "name": "note",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": [],
+          "name": "chunks",
+          "schema": {
+            "items": {
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": {
+            "code": 7
+          },
+          "name": "detail",
+          "schema": {
+            "$ref": "#/$defs/Detail"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    }
+  ],
+  "name": "HostileSync",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

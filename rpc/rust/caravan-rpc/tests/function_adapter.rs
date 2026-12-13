@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use caravan_rpc::function::FunctionAdapter;
-use caravan_rpc::{RpcError, provide, wagon};
+use caravan_rpc::{BuildError, RpcError, provide, wagon};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -207,7 +207,10 @@ fn explicit_bearer_without_a_token_is_refused() {
         let refusal = FunctionAdapter::new()
             .interface::<dyn ValidateExtraction>()
             .build()
-            .unwrap_err();
+            .unwrap_err()
+            .refusal()
+            .cloned()
+            .expect("a start-up refusal");
         assert_eq!(
             refusal.line(),
             "caravan-rpc: refused: token-missing: ValidateExtraction"
@@ -218,6 +221,38 @@ fn explicit_bearer_without_a_token_is_refused() {
         "explicit_bearer_without_a_token_is_refused",
         &[("CARAVAN_RPC_AUTH", "bearer")],
     );
+    support::assert_exit(&out, 0);
+}
+
+/// A start-up refusal comes back inside `BuildError::Refused` with its code,
+/// names and line unchanged, and `?` into `Box<dyn Error>` prints the same.
+#[test]
+fn a_function_refusal_keeps_its_code_inside_the_build_error() {
+    const TEST: &str = "a_function_refusal_keeps_its_code_inside_the_build_error";
+    if support::child(TEST) {
+        provide::<dyn ValidateExtraction>(Arc::new(Validator));
+        let error = FunctionAdapter::new()
+            .interface::<dyn ValidateExtraction>()
+            .build()
+            .unwrap_err();
+        let BuildError::Refused(refusal) = &error else {
+            panic!("expected a refusal, got {error:?}");
+        };
+        assert_eq!(refusal.code.as_str(), "token-missing");
+        assert_eq!(refusal.names, vec!["ValidateExtraction".to_string()]);
+        let line = "caravan-rpc: refused: token-missing: ValidateExtraction";
+        assert_eq!(refusal.line(), line);
+        assert_eq!(error.to_string(), line);
+        assert_eq!(error.refusal(), Some(refusal));
+        fn build() -> Result<(), Box<dyn std::error::Error>> {
+            FunctionAdapter::new().interface::<dyn ValidateExtraction>().build()?;
+            Ok(())
+        }
+        assert_eq!(build().unwrap_err().to_string(), line);
+        assert_eq!(caravan_rpc::startup::__serving_now(), None, "nothing is served");
+        return;
+    }
+    let out = support::spawn(TEST, &[("CARAVAN_RPC_AUTH", "bearer")]);
     support::assert_exit(&out, 0);
 }
 

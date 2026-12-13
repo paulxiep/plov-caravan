@@ -19,9 +19,16 @@
 
 #![allow(dead_code)]
 
+use std::io::Read;
 use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 const CHILD: &str = "CARAVAN_SDK_TEST_CHILD";
+
+/// How long a fresh child may run. Every child is expected to finish at once:
+/// one that serves when it should have returned is killed, and its test fails
+/// in seconds instead of waiting forever.
+pub const CHILD_DEADLINE: Duration = Duration::from_secs(30);
 
 /// Whether this process is the fresh child for `test`.
 pub fn child(test: &str) -> bool {
@@ -31,10 +38,47 @@ pub fn child(test: &str) -> bool {
 /// Run `test` in a fresh process whose environment is only `PATH`, `HOME` and
 /// `settings`, and wait for it.
 pub fn spawn(test: &str, settings: &[(&str, &str)]) -> Output {
-    command(test, settings)
-        .stdin(Stdio::null())
-        .output()
-        .expect("run the test binary again")
+    output(command(test, settings).stdin(Stdio::null()))
+}
+
+/// Run `cmd` and collect its output, as `Command::output` does, but kill it
+/// and fail past [`CHILD_DEADLINE`].
+pub fn output(cmd: &mut Command) -> Output {
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run the test binary again");
+    let read_all = |mut pipe: Box<dyn Read + Send>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = pipe.read_to_end(&mut bytes);
+            bytes
+        })
+    };
+    let stdout = read_all(Box::new(child.stdout.take().expect("the child's stdout")));
+    let stderr = read_all(Box::new(child.stderr.take().expect("the child's stderr")));
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("wait for the child") {
+            break status;
+        }
+        if started.elapsed() > CHILD_DEADLINE {
+            let _ = child.kill();
+            let _ = child.wait();
+            let stderr = stderr.join().unwrap_or_default();
+            panic!(
+                "the child still ran after {CHILD_DEADLINE:?} and was killed: a call expected to return at once did not\n--- stderr\n{}",
+                String::from_utf8_lossy(&stderr)
+            );
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    Output {
+        status,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    }
 }
 
 /// The command [`spawn`] runs, for tests that drive the child themselves.

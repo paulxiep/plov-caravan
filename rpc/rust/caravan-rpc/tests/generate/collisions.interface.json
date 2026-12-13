@@ -1,0 +1,204 @@
+{
+  "$defs": {
+    "CDError": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "ChargeError": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    },
+    "Edges": {
+      "additionalProperties": false,
+      "properties": {
+        "call": {
+          "$ref": "#/$defs/EdgesACall"
+        },
+        "call_call": {
+          "$ref": "#/$defs/EdgesACallCall"
+        },
+        "client": {
+          "$ref": "#/$defs/EdgesHttpClient"
+        },
+        "send_call": {
+          "$ref": "#/$defs/EdgesSendCall"
+        },
+        "tricky": {
+          "items": {
+            "$ref": "#/$defs/Tricky"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "call",
+        "call_call",
+        "client",
+        "send_call",
+        "tricky"
+      ],
+      "type": "object"
+    },
+    "EdgesACall": {
+      "enum": [
+        "x"
+      ],
+      "type": "string"
+    },
+    "EdgesACallCall": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "EdgesHttpClient": {
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "EdgesSendCall": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "Tricky": {
+      "enum": [
+        "",
+        "\u0000",
+        " ",
+        "-",
+        "1",
+        "Self",
+        "V",
+        "a-b",
+        "aB",
+        "a_b",
+        "self",
+        "é",
+        "😀"
+      ],
+      "type": "string"
+    }
+  },
+  "errors": {
+    "Declined": {
+      "details": {
+        "$ref": "#/$defs/ChargeError"
+      }
+    },
+    "Other": {}
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "a",
+      "params": [],
+      "result": {
+        "$ref": "#/$defs/Edges"
+      }
+    },
+    {
+      "name": "a_call",
+      "params": [
+        {
+          "name": "a",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    {
+      "name": "abcdefghijklmnopqrstuvwxyz_0123456789_abcdefghijklmnopqrstuvwxyz_0123456789",
+      "params": [
+        {
+          "name": "abcdefghijklmnopqrstuvwxyz_0123456789_abcdefghijklmnopqrstuvwxyz_0123456789",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    {
+      "errors": [
+        "Declined"
+      ],
+      "name": "c__d",
+      "params": [],
+      "result": {
+        "$ref": "#/$defs/CDError"
+      }
+    },
+    {
+      "errors": [
+        "Declined"
+      ],
+      "name": "charge",
+      "params": [
+        {
+          "name": "amount",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/ChargeError"
+      }
+    },
+    {
+      "errors": [
+        "Declined",
+        "Other"
+      ],
+      "name": "edges",
+      "params": [
+        {
+          "name": "edges",
+          "schema": {
+            "$ref": "#/$defs/Tricky"
+          }
+        }
+      ]
+    },
+    {
+      "name": "send",
+      "params": [
+        {
+          "default": "x",
+          "name": "send",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "a__b",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Edges",
+  "schemaVersion": "0.1.0",
+  "version": "0.0.1"
+}

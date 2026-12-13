@@ -1,0 +1,13 @@
+error: ../descriptions/default-shadowed.interface.json: methods.named.params.p: the default of parameter `p` is not a value of the parameter's type: a list where a string belongs
+  --> tests/trybuild/fail/description_default_shadowed.rs:10:33
+   |
+10 |     fn named(&self, #[default = Vec::new()] p: Vec) -> Result<String, caravan_rpc::RpcError>;
+   |                                 ^^^^^^^^^^
+
+warning: unused import: `std::string::String as Vec`
+ --> tests/trybuild/fail/description_default_shadowed.rs:6:5
+  |
+6 | use std::string::String as Vec;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

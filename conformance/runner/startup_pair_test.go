@@ -31,6 +31,7 @@ func TestHelperStartupPairChild(t *testing.T) {
 	allowed := map[string]bool{
 		"PATH": true, "HOME": true, "CARAVAN_RPC_BIND_ADDR": true,
 		"CARAVAN_RPC_TOKEN_CONFORMANCE": true, "CARAVAN_RPC_PEER_CONFORMANCE": true,
+		"CARAVAN_TEST_EARLY_FILE": true,
 	}
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
@@ -46,13 +47,10 @@ func TestHelperStartupPairChild(t *testing.T) {
 }
 
 // fakePairProvider serves the reference Conformance server, bearer, keyed by
-// CARAVAN_RPC_TOKEN_CONFORMANCE alone, on CARAVAN_RPC_BIND_ADDR.
+// CARAVAN_RPC_TOKEN_CONFORMANCE alone, on CARAVAN_RPC_BIND_ADDR, announcing
+// as serveForRunner's mode says.
 func fakePairProvider(mode string) int {
-	switch mode {
-	case "unhealthy":
-		time.Sleep(time.Hour)
-		return 0
-	case "exit":
+	if mode == "exit" {
 		fmt.Fprintln(os.Stderr, "giving up before serving")
 		return 1
 	}
@@ -64,14 +62,7 @@ func fakePairProvider(mode string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	ln, err := net.Listen("tcp", os.Getenv("CARAVAN_RPC_BIND_ADDR"))
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	fmt.Println("serving")
-	_ = http.Serve(ln, srv)
-	return 1
+	return serveForRunner(mode, os.Getenv("CARAVAN_RPC_BIND_ADDR"), srv)
 }
 
 // fakePairCaller makes the one call from its settings and reports it; each
@@ -261,11 +252,11 @@ func reuseFreedPorts(t *testing.T) {
 }
 
 func TestStartupPortsNeverCoincide(t *testing.T) {
-	reuseFreedPorts(t)
-	ports, err := allocatePorts("{port}", "{port2}")
+	ports, release, err := allocatePorts("{port}", "{port2}")
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer release()
 	if ports["{port}"] == ports["{port2}"] {
 		t.Fatalf("{port} and {port2} are both %s", ports["{port}"])
 	}
@@ -296,7 +287,7 @@ func TestStartupPairProviderExitsBeforeHealthy(t *testing.T) {
 	const wait = 8 * time.Second
 	start := time.Now()
 	err := runPairCase(pairHelper("provider-exit"), pairHelper("caller-honest"), pc, wait)
-	if err == nil || !strings.Contains(err.Error(), "provider exited with status 1 before it was healthy") {
+	if err == nil || !strings.Contains(err.Error(), "the provider exited (status 1) before it announced listening") {
 		t.Fatalf("expected the provider's exit to be named, got %v", err)
 	}
 	// The exit ends the case at once, not at the health deadline.

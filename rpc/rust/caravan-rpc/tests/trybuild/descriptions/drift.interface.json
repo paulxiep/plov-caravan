@@ -1,0 +1,52 @@
+{
+  "errors": {
+    "Gone": {}
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "count",
+      "params": [
+        {
+          "name": "n",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "ping",
+      "params": []
+    },
+    {
+      "errors": [
+        "Gone"
+      ],
+      "name": "relay",
+      "params": [
+        {
+          "name": "from",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "to",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Drift",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

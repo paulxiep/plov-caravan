@@ -1,0 +1,1131 @@
+{
+  "$defs": {
+    "Filter": {
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "active"
+      ],
+      "type": "object"
+    },
+    "Shade": {
+      "enum": [
+        "dark_gray",
+        "light"
+      ],
+      "type": "string"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "b_array",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "b_empty",
+      "params": [
+        {
+          "default": "",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "b_json",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "b_ref",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "b_vec",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "b_vec_new",
+      "params": [
+        {
+          "default": "",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "bb_json",
+      "params": [
+        {
+          "default": [
+            "SGk=",
+            ""
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "contentEncoding": "base64",
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "bb_ref",
+      "params": [
+        {
+          "default": [
+            "SGk=",
+            ""
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "contentEncoding": "base64",
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "bb_vec",
+      "params": [
+        {
+          "default": [
+            "SGk=",
+            ""
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "contentEncoding": "base64",
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "l_array",
+      "params": [
+        {
+          "default": [
+            1,
+            2
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "l_empty",
+      "params": [
+        {
+          "default": [],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "l_float",
+      "params": [
+        {
+          "default": [
+            0.5,
+            1e+21
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "number"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "l_json",
+      "params": [
+        {
+          "default": [
+            1,
+            2
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "l_ref",
+      "params": [
+        {
+          "default": [
+            1,
+            2
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "l_struct",
+      "params": [
+        {
+          "default": [
+            {
+              "active": true
+            }
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "$ref": "#/$defs/Filter"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "$ref": "#/$defs/Filter"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "l_vec",
+      "params": [
+        {
+          "default": [
+            1,
+            2
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "l_vec_new",
+      "params": [
+        {
+          "default": [],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "ob_json",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "ob_none",
+      "params": [
+        {
+          "default": null,
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "ob_some",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "ob_vec",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "os_json",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "os_none",
+      "params": [
+        {
+          "default": null,
+          "name": "p",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "os_null",
+      "params": [
+        {
+          "default": null,
+          "name": "p",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "os_owned",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "os_some",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "r_box",
+      "params": [
+        {
+          "default": 3,
+          "name": "p",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "r_bytes",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "r_bytes_json",
+      "params": [
+        {
+          "default": "SGk=",
+          "name": "p",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "r_enum",
+      "params": [
+        {
+          "default": "light",
+          "name": "p",
+          "schema": {
+            "$ref": "#/$defs/Shade"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Shade"
+      }
+    },
+    {
+      "name": "r_float",
+      "params": [
+        {
+          "default": 1.5,
+          "name": "p",
+          "schema": {
+            "type": "number"
+          }
+        }
+      ],
+      "result": {
+        "type": "number"
+      }
+    },
+    {
+      "name": "r_hash",
+      "params": [
+        {
+          "default": {
+            "k": 1
+          },
+          "name": "p",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    },
+    {
+      "name": "r_int",
+      "params": [
+        {
+          "default": 3,
+          "name": "p",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "r_int_json",
+      "params": [
+        {
+          "default": 3,
+          "name": "p",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "r_opt_none",
+      "params": [
+        {
+          "default": null,
+          "name": "p",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "r_opt_some",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "r_string",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "r_string_owned",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "r_struct",
+      "params": [
+        {
+          "default": {
+            "active": true
+          },
+          "name": "p",
+          "schema": {
+            "$ref": "#/$defs/Filter"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Filter"
+      }
+    },
+    {
+      "name": "r_tree",
+      "params": [
+        {
+          "default": {
+            "k": 1
+          },
+          "name": "p",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    },
+    {
+      "name": "r_vec",
+      "params": [
+        {
+          "default": [
+            1,
+            2
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "r_vec_json",
+      "params": [
+        {
+          "default": [
+            1,
+            2
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "r_vec_ref",
+      "params": [
+        {
+          "default": [
+            1,
+            2
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "s_from",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "s_into",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "s_json",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "s_lit",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "s_new",
+      "params": [
+        {
+          "default": "",
+          "name": "p",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "s_to_owned",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "s_to_string",
+      "params": [
+        {
+          "default": "x",
+          "name": "p",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "ss_json",
+      "params": [
+        {
+          "default": [
+            "a",
+            "b"
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "ss_owned",
+      "params": [
+        {
+          "default": [
+            "a",
+            "b"
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "ss_ref",
+      "params": [
+        {
+          "default": [
+            "a",
+            "b"
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "ss_vec",
+      "params": [
+        {
+          "default": [
+            "a",
+            "b"
+          ],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "ss_vec_new",
+      "params": [
+        {
+          "default": [],
+          "name": "p",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    }
+  ],
+  "name": "Borrowed",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

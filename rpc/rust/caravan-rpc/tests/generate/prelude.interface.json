@@ -1,0 +1,73 @@
+{
+  "$defs": {
+    "Future": {
+      "additionalProperties": false,
+      "properties": {
+        "into": {
+          "$ref": "#/$defs/IntoFuture"
+        },
+        "iter": {
+          "$ref": "#/$defs/Iterator"
+        },
+        "output": {
+          "$ref": "#/$defs/Output"
+        }
+      },
+      "required": [
+        "into",
+        "iter",
+        "output"
+      ],
+      "type": "object"
+    },
+    "IntoFuture": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "Iterator": {
+      "enum": [
+        "next"
+      ],
+      "type": "string"
+    },
+    "Output": {
+      "enum": [
+        "ready"
+      ],
+      "type": "string"
+    },
+    "Pin": {
+      "additionalProperties": false,
+      "properties": {
+        "pinned": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "pinned"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "poll",
+      "params": [
+        {
+          "name": "future",
+          "schema": {
+            "$ref": "#/$defs/Future"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Pin"
+      }
+    }
+  ],
+  "name": "Send",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

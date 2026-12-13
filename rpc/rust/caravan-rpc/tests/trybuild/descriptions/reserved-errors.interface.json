@@ -1,0 +1,18 @@
+{
+  "errors": {
+    "Self": {}
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Self"
+      ],
+      "name": "fail",
+      "params": []
+    }
+  ],
+  "name": "Failing",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

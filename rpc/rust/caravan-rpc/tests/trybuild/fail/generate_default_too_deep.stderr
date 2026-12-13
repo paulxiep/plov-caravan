@@ -1,0 +1,5 @@
+error: ../../../../../../conformance/wire/testdata/canonical/accept/nesting-256.interface.json: method `plant`, parameter `tree`: the default cannot be written as #[default(json = "...")] (nesting deeper than 100 levels at byte 800); the description is valid, but its default is beyond what this SDK carries, so include_interface! cannot generate it
+ --> tests/trybuild/fail/generate_default_too_deep.rs:5:5
+  |
+5 |     "../../../../../../conformance/wire/testdata/canonical/accept/nesting-256.interface.json"
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

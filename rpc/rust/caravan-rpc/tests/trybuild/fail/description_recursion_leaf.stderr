@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: ../descriptions/pairs.interface.json: $defs.Leaf.weight is integer, but `Leaf.weight` is string
+  --> tests/trybuild/fail/description_recursion_leaf.rs:35:23
+   |
+35 |     fn pair(&self, a: shapes::A) -> Result<shapes::A, RpcError>;
+   |                       ^^^^^^ evaluation of `_::_` failed here

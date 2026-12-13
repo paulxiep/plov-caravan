@@ -13,17 +13,18 @@ import (
 	"fmt"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/paulxiep/caravan/conformance/peer"
 	"github.com/paulxiep/caravan/conformance/wire"
+	"github.com/paulxiep/caravan/conformance/wire/description"
 )
 
 type multiFlag []string
@@ -83,9 +84,14 @@ func main() {
 	startupCallerCmd := flag.String("startup-caller-cmd", "", "Start-up pair mode, with --startup-provider-cmd: the caller command, which makes one call and writes its outcome as one JSON line (startup-driver.md).")
 	var pairs multiFlag
 	flag.Var(&pairs, "pair", "Repeatable live pairing in the form client-name:client-cmd=server-name:server-cmd.")
+	descriptionPath := flag.String("description", "", "Described run: the provider's interface description. Every Wire 2 mode then sends and expects <name>@<version> where the bare run sends and expects the bare name, and runs the described cases of --versions.")
+	callerDescriptionPath := flag.String("caller-description", "", "Described run, --client-cmd and --pair: the description the caller under test speaks for, when it is not --description. Selects that caller's call set.")
+	peerDescriptionPath := flag.String("peer-description", "", "Described run: start the in-process Go peers with this description instead of --description (a peer with a wrong identity, which the run must catch).")
+	versionsPath := flag.String("versions", "vectors/versions.json", "Path to the described run's cases. Without --description, when given, its bare cases also run against the provider under test (--self-test, --server-url, --server-cmd).")
+	typedCaller := flag.Bool("typed-caller", false, "Described run, --client-cmd and --pair: the caller under test is built from its description; also run the calls that need one and assert each remote error's \"declared\".")
 	flag.Parse()
 
-	const usage = "usage: runner --vectors <path> (--self-test | --server-url <url> | --server-cmd <cmd> | --client-cmd <cmd> | --pair <c:cmd=s:cmd>)\n" +
+	const usage = "usage: runner --vectors <path> [--description <file> [--caller-description <file>] [--versions <path>]] (--self-test | --server-url <url> | --server-cmd <cmd> | --client-cmd <cmd> | --pair <c:cmd=s:cmd>)\n" +
 		"       runner --startup-vectors <path> --startup-cmd <cmd>\n" +
 		"       runner --startup-vectors <path> --startup-provider-cmd <cmd> --startup-caller-cmd <cmd>"
 	if (*startupProviderCmd == "") != (*startupCallerCmd == "") {
@@ -135,8 +141,47 @@ func main() {
 		os.Exit(1)
 	}
 
-	if *selfTest {
-		if err := runSelfTest(suite, *vectorsPath); err != nil {
+	// The described run (--description), or the bare run with the bare cases
+	// of an explicitly given --versions.
+	var d *describedRun
+	var bareCases []ProviderCase
+	versionsGiven := false
+	flag.Visit(func(f *flag.Flag) { versionsGiven = versionsGiven || f.Name == "versions" })
+	if *descriptionPath != "" {
+		d, err = loadDescribedRun(suite, *vectorsPath, *versionsPath, *descriptionPath, *callerDescriptionPath, *peerDescriptionPath, *typedCaller)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "FAIL: described run: %v\n", err)
+			os.Exit(1)
+		}
+	} else if *callerDescriptionPath != "" || *peerDescriptionPath != "" || *typedCaller {
+		fmt.Fprintln(os.Stderr, "--caller-description, --peer-description and --typed-caller need --description\n"+usage)
+		os.Exit(2)
+	} else if versionsGiven {
+		versions, err := LoadVersionSuite(*versionsPath)
+		if err == nil {
+			err = versions.checkAgainst(suite)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "FAIL: load versions %s: %v\n", *versionsPath, err)
+			os.Exit(1)
+		}
+		bareCases = versions.Bare
+	}
+
+	// A described run names its caller and provider in each result line.
+	tag := ""
+	if d != nil {
+		tag = ", described " + d.caller.Identity() + " calling " + d.provider.Identity()
+	}
+	if *selfTest && d != nil {
+		if err := runDescribedSelfTest(suite, d); err != nil {
+			fmt.Fprintf(os.Stderr, "FAIL [self-test, described %s]: %v\n", d.provider.Identity(), err)
+			failed = true
+		} else {
+			fmt.Printf("PASS [self-test, described %s]\n", d.provider.Identity())
+		}
+	} else if *selfTest {
+		if err := runSelfTest(suite, *vectorsPath, bareCases); err != nil {
 			fmt.Fprintf(os.Stderr, "FAIL [self-test]: %v\n", err)
 			failed = true
 		} else {
@@ -144,35 +189,35 @@ func main() {
 		}
 	}
 	if *serverURL != "" {
-		if err := runServerVectors(suite, *serverURL, false, nil); err != nil {
-			fmt.Fprintf(os.Stderr, "FAIL [server-url %s]: %v\n", *serverURL, err)
+		if err := runServerURL(suite, *serverURL, d, bareCases); err != nil {
+			fmt.Fprintf(os.Stderr, "FAIL [server-url %s%s]: %v\n", *serverURL, tag, err)
 			failed = true
 		} else {
-			fmt.Printf("PASS [server-url %s]\n", *serverURL)
+			fmt.Printf("PASS [server-url %s%s]\n", *serverURL, tag)
 		}
 	}
 	if *serverCmd != "" {
-		if err := runServerCmd(suite, *serverCmd, *startupTimeout); err != nil {
-			fmt.Fprintf(os.Stderr, "FAIL [server-cmd]: %v\n", err)
+		if err := runServerCmd(suite, *serverCmd, *startupTimeout, d, bareCases); err != nil {
+			fmt.Fprintf(os.Stderr, "FAIL [server-cmd%s]: %v\n", tag, err)
 			failed = true
 		} else {
-			fmt.Println("PASS [server-cmd]")
+			fmt.Printf("PASS [server-cmd%s]\n", tag)
 		}
 	}
 	if *clientCmd != "" {
-		if err := runClientCmd(suite, *vectorsPath, *clientCmd); err != nil {
-			fmt.Fprintf(os.Stderr, "FAIL [client-cmd]: %v\n", err)
+		if err := runClientCmd(suite, *vectorsPath, *clientCmd, d); err != nil {
+			fmt.Fprintf(os.Stderr, "FAIL [client-cmd%s]: %v\n", tag, err)
 			failed = true
 		} else {
-			fmt.Println("PASS [client-cmd]")
+			fmt.Printf("PASS [client-cmd%s]\n", tag)
 		}
 	}
 	for _, spec := range pairs {
-		if err := runPair(suite, *vectorsPath, spec, *startupTimeout); err != nil {
-			fmt.Fprintf(os.Stderr, "FAIL [pair %s]: %v\n", spec, err)
+		if err := runPair(suite, *vectorsPath, spec, *startupTimeout, d); err != nil {
+			fmt.Fprintf(os.Stderr, "FAIL [pair %s%s]: %v\n", spec, tag, err)
 			failed = true
 		} else {
-			fmt.Printf("PASS [pair %s]\n", spec)
+			fmt.Printf("PASS [pair %s%s]\n", spec, tag)
 		}
 	}
 	if failed {
@@ -180,7 +225,7 @@ func main() {
 	}
 }
 
-func runSelfTest(suite *peer.VectorSuite, vectorsPath string) error {
+func runSelfTest(suite *peer.VectorSuite, vectorsPath string, bareCases []ProviderCase) error {
 	// Start downstream peer B for 2-hop trace forwarding.
 	downstreamSrv, err := peer.NewConformanceServer(wire.ServerConfig{
 		AuthMode:     wire.AuthBearer,
@@ -212,8 +257,11 @@ func runSelfTest(suite *peer.VectorSuite, vectorsPath string) error {
 	defer upstreamTS.Close()
 
 	// 1. Server vectors (health, 8-step raw precedence, and call vectors including 2-hop trace).
-	if err := runServerVectors(suite, upstreamTS.URL, true, downstreamRec); err != nil {
+	if err := runServerVectors(suite, upstreamTS.URL, true, downstreamRec, nil); err != nil {
 		return fmt.Errorf("server checks: %w", err)
+	}
+	if err := runProviderCases(bareCases, upstreamTS.URL, suite.SharedToken, nil); err != nil {
+		return fmt.Errorf("bare cases: %w", err)
 	}
 	downstreamRec.Reset()
 
@@ -237,10 +285,32 @@ func runSelfTest(suite *peer.VectorSuite, vectorsPath string) error {
 	if err := peer.RunGoClientDriver(faultTS.URL, vectorsPath, false, false, &out); err != nil {
 		return fmt.Errorf("go client driver: %w", err)
 	}
-	if err := verifyClientRun(suite, callVectors, faultPeer, out.Bytes()); err != nil {
+	if err := verifyClientRun(suite, asCalls(callVectors), faultPeer, out.Bytes(), peer.InterfaceName, nil, nil); err != nil {
 		return err
 	}
 	return verifyDownstreamRequests(suite.SharedToken, callVectors, downstreamRec)
+}
+
+// runServerURL runs the server vectors against a running provider, and the
+// described cases (described run) or the bare cases (bare run with --versions).
+func runServerURL(suite *peer.VectorSuite, baseURL string, d *describedRun, bareCases []ProviderCase) error {
+	if err := runServerVectors(suite, baseURL, false, nil, d); err != nil {
+		return err
+	}
+	return runCases(suite, baseURL, d, bareCases)
+}
+
+func runCases(suite *peer.VectorSuite, baseURL string, d *describedRun, bareCases []ProviderCase) error {
+	if d != nil {
+		if err := runProviderCases(d.versions.Described, baseURL, suite.SharedToken, d); err != nil {
+			return fmt.Errorf("described cases: %w", err)
+		}
+		return nil
+	}
+	if err := runProviderCases(bareCases, baseURL, suite.SharedToken, nil); err != nil {
+		return fmt.Errorf("bare cases: %w", err)
+	}
+	return nil
 }
 
 func verifyDraining(baseURL, token string) error {
@@ -296,12 +366,19 @@ func verifyDraining(baseURL, token string) error {
 	return nil
 }
 
-func runServerVectors(suite *peer.VectorSuite, baseURL string, hasForwardPeer bool, downstreamRec *peer.RequestRecorder) error {
+// runServerVectors runs the bare suite against a provider. In the described
+// run (d non-nil) it sends the provider's identity where a vector sends the
+// bare name, skips the vector a described case replaces, and applies the
+// identity rule to every interface-mismatch answer.
+func runServerVectors(suite *peer.VectorSuite, baseURL string, hasForwardPeer bool, downstreamRec *peer.RequestRecorder, d *describedRun) error {
 	var invalidKnownBody, invalidUnknownBody string
 	var executed int
 	var forwardedVectors []peer.Vector
 
 	for _, v := range suite.Vectors {
+		if d.skips(v.ID) {
+			continue
+		}
 		switch v.Kind {
 		case "health":
 			executed++
@@ -354,7 +431,8 @@ func runServerVectors(suite *peer.VectorSuite, baseURL string, hasForwardPeer bo
 				probeTimeout = time.Duration(v.TimeoutMS) * time.Millisecond
 			}
 			probeCtx, cancel := context.WithTimeout(context.Background(), probeTimeout)
-			resp, body, err := doHTTP(probeCtx, v.HTTPMethod, strings.TrimRight(baseURL, "/")+v.Path, v.Headers, reqBody)
+			headers := d.rewriteHeaders(v.Headers)
+			resp, body, err := doHTTP(probeCtx, v.HTTPMethod, strings.TrimRight(baseURL, "/")+v.Path, headers, reqBody)
 			cancel()
 			if err != nil {
 				return fmt.Errorf("%s: %w", v.ID, err)
@@ -371,7 +449,7 @@ func runServerVectors(suite *peer.VectorSuite, baseURL string, hasForwardPeer bo
 					return fmt.Errorf("%s: invalid success envelope (%s): %w", v.ID, body, err)
 				}
 				method, _ := strings.CutPrefix(v.Path, wire.PathPrefix+peer.InterfaceName+"/")
-				if len(v.Expect.Result) > 0 && !resultEqual(method, v.Expect.Result, resRaw) {
+				if len(v.Expect.Result) > 0 && !d.resultEqual(method, v.Expect.Result, resRaw) {
 					return fmt.Errorf("%s: result mismatch\nwant: %s\ngot:  %s", v.ID, string(v.Expect.Result), string(resRaw))
 				}
 			} else {
@@ -384,6 +462,9 @@ func runServerVectors(suite *peer.VectorSuite, baseURL string, hasForwardPeer bo
 				}
 				if v.Expect.Message != "" && msg != v.Expect.Message {
 					return fmt.Errorf("%s: expected error.message %q, got %q (%s)", v.ID, v.Expect.Message, msg, body)
+				}
+				if err := d.checkRefusal(code, msg, headerValue(headers, wire.HeaderInterface)); err != nil {
+					return fmt.Errorf("%s: %w", v.ID, err)
 				}
 				if expectDetailsOmitted(v) {
 					if len(details) > 0 {
@@ -439,9 +520,9 @@ func runServerVectors(suite *peer.VectorSuite, baseURL string, hasForwardPeer bo
 			}
 			var res json.RawMessage
 			start := time.Now()
-			err := client.Call(ctx, peer.InterfaceName, peer.InterfaceName, v.Method, args, &res)
+			err := client.Call(ctx, peer.InterfaceName, d.callerHeader(), v.Method, args, &res)
 			elapsed := time.Since(start)
-			if err := verifyRecordedServerResponse(v, capRT.exchange); err != nil {
+			if err := verifyRecordedServerResponseWith(v, capRT.exchange, d); err != nil {
 				return err
 			}
 			outcome := outcomeFromResult(v.ID, res, err)
@@ -450,7 +531,7 @@ func runServerVectors(suite *peer.VectorSuite, baseURL string, hasForwardPeer bo
 					outcome.Details = wireDetails
 				}
 			}
-			if err := assertOutcome(v, outcome); err != nil {
+			if err := d.assertOutcome(resolvedCall{Vector: v}, outcome, d.callerHeader()); err != nil {
 				return err
 			}
 			if v.Expect.Timeout {
@@ -474,20 +555,30 @@ func runServerVectors(suite *peer.VectorSuite, baseURL string, hasForwardPeer bo
 		return fmt.Errorf("Step 2 401 body differed between known and unknown interface:\nknown:   %s\nunknown: %s", invalidKnownBody, invalidUnknownBody)
 	}
 	if hasForwardPeer && downstreamRec != nil {
-		if err := verifyDownstreamRequests(suite.SharedToken, forwardedVectors, downstreamRec); err != nil {
+		if err := verifyDownstreamRequestsAs(suite.SharedToken, forwardedVectors, downstreamRec, d.onwardHeader()); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func runServerCmd(suite *peer.VectorSuite, cmdStr string, startupTimeout time.Duration) error {
+// headerValue returns a header from a vector's header map, by case-insensitive name.
+func headerValue(h map[string]string, name string) string {
+	for k, v := range h {
+		if strings.EqualFold(k, name) {
+			return v
+		}
+	}
+	return ""
+}
+
+func runServerCmd(suite *peer.VectorSuite, cmdStr string, startupTimeout time.Duration, d *describedRun, bareCases []ProviderCase) error {
 	// Provide a downstream Go peer so the server under test can pass 2-hop trace forwarding.
-	downstreamSrv, err := peer.NewConformanceServer(wire.ServerConfig{
+	downstreamSrv, err := peer.NewDescribedConformanceServer(wire.ServerConfig{
 		AuthMode:     wire.AuthBearer,
 		SharedToken:  suite.SharedToken,
 		MaxBodyBytes: suite.MaxBodyBytes,
-	}, nil)
+	}, nil, d.peerDescription())
 	if err != nil {
 		return fmt.Errorf("create downstream server: %w", err)
 	}
@@ -495,60 +586,63 @@ func runServerCmd(suite *peer.VectorSuite, cmdStr string, startupTimeout time.Du
 	downstreamTS := httptest.NewServer(downstreamRec)
 	defer downstreamTS.Close()
 
-	port, err := freePort()
+	port, release, err := reservePort()
 	if err != nil {
 		return err
 	}
+	// Deferred before the server's stop, so it runs after the server is gone.
+	defer release()
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
-	cmd, err := startSubprocess(cmdStr, append(os.Environ(),
+	srv, err := startSubprocess(cmdStr, append(os.Environ(),
 		fmt.Sprintf("PORT=%d", port),
 		fmt.Sprintf("CARAVAN_RPC_BIND_ADDR=127.0.0.1:%d", port),
 		"CARAVAN_RPC_SHARED_SECRET="+suite.SharedToken,
 		fmt.Sprintf("CARAVAN_RPC_MAX_BODY_BYTES=%d", suite.MaxBodyBytes),
 		"CARAVAN_CONFORMANCE_DOWNSTREAM_URL="+downstreamTS.URL,
-	))
+	), startupTimeout)
 	if err != nil {
 		return err
 	}
-	defer stopSubprocess(cmd)
+	defer srv.stop()
 
-	if err := waitHealthy(baseURL, startupTimeout); err != nil {
+	if err := srv.waitReady(port, baseURL, startupTimeout); err != nil {
 		return err
 	}
-	return runServerVectors(suite, baseURL, true, downstreamRec)
+	if err := runServerVectors(suite, baseURL, true, downstreamRec, d); err != nil {
+		return err
+	}
+	if err := runCases(suite, baseURL, d, bareCases); err != nil {
+		return err
+	}
+	return stillRunning("server", srv.exited, srv.status)
 }
 
-func runClientCmd(suite *peer.VectorSuite, vectorsPath, cmdStr string) error {
-	downstreamSrv, err := peer.NewConformanceServer(wire.ServerConfig{
-		AuthMode:     wire.AuthBearer,
-		SharedToken:  suite.SharedToken,
-		MaxBodyBytes: suite.MaxBodyBytes,
-	}, nil)
+func runClientCmd(suite *peer.VectorSuite, vectorsPath, cmdStr string, d *describedRun) error {
+	upstreamSrv, upstreamTS, downstreamRec, downstreamTS, err := newPeerPair(suite, d.peerDescription())
 	if err != nil {
-		return fmt.Errorf("create downstream server: %w", err)
+		return err
 	}
-	downstreamRec := peer.NewRequestRecorder(downstreamSrv)
-	downstreamTS := httptest.NewServer(downstreamRec)
+	upstreamTS.Close() // the driver reaches the upstream peer through the fault peer only
 	defer downstreamTS.Close()
 
-	downstreamClient := wire.NewClient(wire.ClientConfig{
-		BaseURL: downstreamTS.URL,
-		Token:   suite.SharedToken,
-	})
-	upstreamSrv, err := peer.NewConformanceServer(wire.ServerConfig{
-		AuthMode:     wire.AuthBearer,
-		SharedToken:  suite.SharedToken,
-		MaxBodyBytes: suite.MaxBodyBytes,
-	}, downstreamClient)
-	if err != nil {
-		return fmt.Errorf("create upstream server: %w", err)
+	calls := asCalls(selectCallVectors(suite, false, false))
+	callerHeader, onwardHeader := peer.InterfaceName, peer.InterfaceName
+	if d != nil {
+		dir, err := os.MkdirTemp("", "caravan-described-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		var set *CallerSet
+		if set, calls, vectorsPath, err = d.callerCalls(suite, dir, false); err != nil {
+			return err
+		}
+		callerHeader, onwardHeader = set.Hops.Request, set.Hops.Onward
 	}
-
-	callVectors := selectCallVectors(suite, false, false)
-	if len(callVectors) == 0 {
+	if len(calls) == 0 {
 		return errors.New("vector suite contains no call vectors")
 	}
-	faultPeer := peer.NewFaultPeer(upstreamSrv, callVectors)
+	faultPeer := peer.NewFaultPeer(upstreamSrv, vectorsOf(calls))
 	faultTS := httptest.NewServer(faultPeer)
 	defer faultTS.Close()
 
@@ -556,13 +650,13 @@ func runClientCmd(suite *peer.VectorSuite, vectorsPath, cmdStr string) error {
 	if err != nil {
 		return err
 	}
-	if err := verifyClientRun(suite, callVectors, faultPeer, stdout); err != nil {
+	if err := verifyClientRun(suite, calls, faultPeer, stdout, callerHeader, d, d.callerDescription()); err != nil {
 		return err
 	}
-	return verifyDownstreamRequests(suite.SharedToken, callVectors, downstreamRec)
+	return verifyDownstreamRequestsAs(suite.SharedToken, vectorsOf(calls), downstreamRec, onwardHeader)
 }
 
-func runPair(suite *peer.VectorSuite, vectorsPath, spec string, startupTimeout time.Duration) error {
+func runPair(suite *peer.VectorSuite, vectorsPath, spec string, startupTimeout time.Duration, d *describedRun) error {
 	left, right, ok := strings.Cut(spec, "=")
 	if !ok {
 		return fmt.Errorf("invalid --pair %q: expected client-name:client-cmd=server-name:server-cmd", spec)
@@ -573,11 +667,11 @@ func runPair(suite *peer.VectorSuite, vectorsPath, spec string, startupTimeout t
 		return fmt.Errorf("invalid --pair %q: expected client-name:client-cmd=server-name:server-cmd", spec)
 	}
 
-	downstreamSrv, err := peer.NewConformanceServer(wire.ServerConfig{
+	downstreamSrv, err := peer.NewDescribedConformanceServer(wire.ServerConfig{
 		AuthMode:     wire.AuthBearer,
 		SharedToken:  suite.SharedToken,
 		MaxBodyBytes: suite.MaxBodyBytes,
-	}, nil)
+	}, nil, d.peerDescription())
 	if err != nil {
 		return fmt.Errorf("create downstream server: %w", err)
 	}
@@ -585,24 +679,41 @@ func runPair(suite *peer.VectorSuite, vectorsPath, spec string, startupTimeout t
 	downstreamTS := httptest.NewServer(downstreamRec)
 	defer downstreamTS.Close()
 
-	port, err := freePort()
+	calls := asCalls(selectCallVectors(suite, true, false))
+	callerHeader, onwardHeader := peer.InterfaceName, peer.InterfaceName
+	if d != nil {
+		dir, err := os.MkdirTemp("", "caravan-described-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		var set *CallerSet
+		if set, calls, vectorsPath, err = d.callerCalls(suite, dir, true); err != nil {
+			return err
+		}
+		callerHeader, onwardHeader = set.Hops.Request, set.Hops.Onward
+	}
+
+	port, release, err := reservePort()
 	if err != nil {
 		return err
 	}
+	// Deferred before the server's stop, so it runs after the server is gone.
+	defer release()
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
-	cmd, err := startSubprocess(serverCmdStr, append(os.Environ(),
+	srv, err := startSubprocess(serverCmdStr, append(os.Environ(),
 		fmt.Sprintf("PORT=%d", port),
 		fmt.Sprintf("CARAVAN_RPC_BIND_ADDR=127.0.0.1:%d", port),
 		"CARAVAN_RPC_SHARED_SECRET="+suite.SharedToken,
 		fmt.Sprintf("CARAVAN_RPC_MAX_BODY_BYTES=%d", suite.MaxBodyBytes),
 		"CARAVAN_CONFORMANCE_DOWNSTREAM_URL="+downstreamTS.URL,
-	))
+	), startupTimeout)
 	if err != nil {
 		return err
 	}
-	defer stopSubprocess(cmd)
+	defer srv.stop()
 
-	if err := waitHealthy(baseURL, startupTimeout); err != nil {
+	if err := srv.waitReady(port, baseURL, startupTimeout); err != nil {
 		return err
 	}
 
@@ -614,59 +725,65 @@ func runPair(suite *peer.VectorSuite, vectorsPath, spec string, startupTimeout t
 	if err != nil {
 		return err
 	}
-	callVectors := selectCallVectors(suite, true, false)
-	if len(callVectors) == 0 {
+	if len(calls) == 0 {
 		return errors.New("vector suite contains no non-fault call vectors")
 	}
 	outcomes, err := parseDriverOutcomes(stdout)
 	if err != nil {
 		return err
 	}
-	if len(outcomes) != len(callVectors) {
-		return fmt.Errorf("expected %d driver outcomes, got %d", len(callVectors), len(outcomes))
+	if len(outcomes) != len(calls) {
+		return fmt.Errorf("expected %d driver outcomes, got %d", len(calls), len(outcomes))
 	}
 	exchanges := proxy.Exchanges()
-	if len(exchanges) != len(callVectors) {
-		return fmt.Errorf("pair proxy observed %d RPC request(s) to selected server, expected %d", len(exchanges), len(callVectors))
+	if len(exchanges) != len(calls) {
+		return fmt.Errorf("pair proxy observed %d RPC request(s) to selected server, expected %d", len(exchanges), len(calls))
 	}
-	for i, v := range callVectors {
+	for i, c := range calls {
+		v := c.Vector
 		if outcomes[i].ID != v.ID {
 			return fmt.Errorf("outcome[%d] id mismatch: expected %q, got %q", i, v.ID, outcomes[i].ID)
 		}
-		if err := assertOutcome(v, outcomes[i]); err != nil {
+		if err := d.assertOutcome(c, outcomes[i], callerHeader); err != nil {
 			return err
 		}
-		if err := verifyRecordedCallRequest(suite, v, exchanges[i].Request); err != nil {
+		if err := verifyRecordedCallRequestAs(suite, v, exchanges[i].Request, callerHeader, d.callerDescription()); err != nil {
 			return err
 		}
-		if err := verifyRecordedServerResponse(v, exchanges[i]); err != nil {
+		if err := verifyRecordedServerResponseWith(v, exchanges[i], d); err != nil {
 			return err
 		}
 	}
-	return verifyDownstreamRequests(suite.SharedToken, callVectors, downstreamRec)
+	if err := verifyDownstreamRequestsAs(suite.SharedToken, vectorsOf(calls), downstreamRec, onwardHeader); err != nil {
+		return err
+	}
+	return stillRunning("server", srv.exited, srv.status)
 }
 
-func verifyClientRun(suite *peer.VectorSuite, callVectors []peer.Vector, fp *peer.FaultPeer, stdout []byte) error {
+// verifyClientRun checks a driver's outcome lines and the requests the fault
+// peer recorded, each carrying callerHeader as X-Caravan-Rpc-Interface.
+func verifyClientRun(suite *peer.VectorSuite, calls []resolvedCall, fp *peer.FaultPeer, stdout []byte, callerHeader string, d *describedRun, argDesc *description.Description) error {
 	outcomes, err := parseDriverOutcomes(stdout)
 	if err != nil {
 		return err
 	}
-	if len(outcomes) != len(callVectors) {
-		return fmt.Errorf("expected %d driver outcomes, got %d", len(callVectors), len(outcomes))
+	if len(outcomes) != len(calls) {
+		return fmt.Errorf("expected %d driver outcomes, got %d", len(calls), len(outcomes))
 	}
 	recorded := fp.Recorded()
-	if len(recorded) != len(callVectors) {
-		return fmt.Errorf("reference peer received %d HTTP request(s), expected %d (zero retries)", len(recorded), len(callVectors))
+	if len(recorded) != len(calls) {
+		return fmt.Errorf("reference peer received %d HTTP request(s), expected %d (zero retries)", len(recorded), len(calls))
 	}
 
-	for i, v := range callVectors {
+	for i, c := range calls {
+		v := c.Vector
 		if outcomes[i].ID != v.ID {
 			return fmt.Errorf("outcome[%d] id mismatch: expected %q, got %q", i, v.ID, outcomes[i].ID)
 		}
-		if err := assertOutcome(v, outcomes[i]); err != nil {
+		if err := d.assertOutcome(c, outcomes[i], callerHeader); err != nil {
 			return err
 		}
-		if err := verifyRecordedCallRequest(suite, v, recorded[i]); err != nil {
+		if err := verifyRecordedCallRequestAs(suite, v, recorded[i], callerHeader, argDesc); err != nil {
 			return err
 		}
 		if v.Expect.Timeout {
@@ -682,6 +799,15 @@ func verifyClientRun(suite *peer.VectorSuite, callVectors []peer.Vector, fp *pee
 }
 
 func verifyRecordedCallRequest(suite *peer.VectorSuite, v peer.Vector, req peer.RecordedRequest) error {
+	return verifyRecordedCallRequestAs(suite, v, req, peer.InterfaceName, nil)
+}
+
+// verifyRecordedCallRequestAs checks a recorded call request, which must carry
+// callerHeader (the caller's actual header) as X-Caravan-Rpc-Interface. In the
+// described run argDesc is the caller's description: an omittable struct
+// field, at any depth of an argument, compares equal absent and null. A nil
+// argDesc is the bare run's comparison.
+func verifyRecordedCallRequestAs(suite *peer.VectorSuite, v peer.Vector, req peer.RecordedRequest, callerHeader string, argDesc *description.Description) error {
 	if req.Method != http.MethodPost {
 		return fmt.Errorf("%s: expected HTTP method POST, got %q", v.ID, req.Method)
 	}
@@ -696,8 +822,8 @@ func verifyRecordedCallRequest(suite *peer.VectorSuite, v peer.Vector, req peer.
 	if req.Headers.Get(wire.HeaderWireVersion) != wire.Version {
 		return fmt.Errorf("%s: expected %s=%s, got %q", v.ID, wire.HeaderWireVersion, wire.Version, req.Headers.Get(wire.HeaderWireVersion))
 	}
-	if req.Headers.Get(wire.HeaderInterface) != peer.InterfaceName {
-		return fmt.Errorf("%s: expected %s=%s, got %q", v.ID, wire.HeaderInterface, peer.InterfaceName, req.Headers.Get(wire.HeaderInterface))
+	if req.Headers.Get(wire.HeaderInterface) != callerHeader {
+		return fmt.Errorf("%s: expected %s=%s, got %q", v.ID, wire.HeaderInterface, callerHeader, req.Headers.Get(wire.HeaderInterface))
 	}
 	expectedToken := suite.SharedToken
 	if v.Token != nil {
@@ -732,6 +858,9 @@ func verifyRecordedCallRequest(suite *peer.VectorSuite, v peer.Vector, req peer.
 		if !ok {
 			return fmt.Errorf("%s: missing recorded argument %q", v.ID, k)
 		}
+		if argDesc != nil {
+			wantVal, gotVal = fillOmittableArg(argDesc, v.Method, k, wantVal), fillOmittableArg(argDesc, v.Method, k, gotVal)
+		}
 		if !fieldEqual(v.Method, k, wantVal, gotVal) {
 			return fmt.Errorf("%s: recorded argument %q mismatch: want %s, got %s", v.ID, k, string(wantVal), string(gotVal))
 		}
@@ -740,6 +869,13 @@ func verifyRecordedCallRequest(suite *peer.VectorSuite, v peer.Vector, req peer.
 }
 
 func verifyRecordedServerResponse(v peer.Vector, ex peer.RecordedExchange) error {
+	return verifyRecordedServerResponseWith(v, ex, nil)
+}
+
+// verifyRecordedServerResponseWith checks a provider's recorded answer; in
+// the described run it compares results as the described run does and applies
+// the identity rule to an interface-mismatch answer.
+func verifyRecordedServerResponseWith(v peer.Vector, ex peer.RecordedExchange, d *describedRun) error {
 	if v.Expect.Timeout {
 		if ex.ResponseStatus != 0 {
 			return fmt.Errorf("%s: expected client deadline expiry with no completed HTTP response, but server returned HTTP %d (%s)", v.ID, ex.ResponseStatus, string(ex.ResponseBody))
@@ -760,7 +896,7 @@ func verifyRecordedServerResponse(v peer.Vector, ex peer.RecordedExchange) error
 		if err != nil {
 			return fmt.Errorf("%s: server 200 success envelope: %w (%s)", v.ID, err, string(ex.ResponseBody))
 		}
-		if !resultEqual(v.Method, v.Expect.Result, resRaw) {
+		if !d.resultEqual(v.Method, v.Expect.Result, resRaw) {
 			return fmt.Errorf("%s: server result mismatch\nwant: %s\ngot:  %s", v.ID, string(v.Expect.Result), string(resRaw))
 		}
 		return nil
@@ -798,6 +934,15 @@ func verifyRecordedServerResponse(v peer.Vector, ex peer.RecordedExchange) error
 	if v.Expect.Message != "" && msg != v.Expect.Message {
 		return fmt.Errorf("%s: server error.message mismatch: want %q, got %q", v.ID, v.Expect.Message, msg)
 	}
+	if v.PeerFault == nil {
+		sent := ""
+		if ex.Request.Headers != nil {
+			sent = ex.Request.Headers.Get(wire.HeaderInterface)
+		}
+		if err := d.checkRefusal(code, msg, sent); err != nil {
+			return fmt.Errorf("%s: %w", v.ID, err)
+		}
+	}
 	if expectDetailsOmitted(v) {
 		if len(details) > 0 {
 			return fmt.Errorf("%s: expected server error.details to be omitted on the wire, got %s", v.ID, string(details))
@@ -811,6 +956,13 @@ func verifyRecordedServerResponse(v peer.Vector, ex peer.RecordedExchange) error
 }
 
 func verifyDownstreamRequests(sharedToken string, callVectors []peer.Vector, downstreamRec *peer.RequestRecorder) error {
+	return verifyDownstreamRequestsAs(sharedToken, callVectors, downstreamRec, peer.InterfaceName)
+}
+
+// verifyDownstreamRequestsAs checks the provider's onward echo_trace requests,
+// each of which must carry onwardHeader (the provider's own identity in the
+// described run) as X-Caravan-Rpc-Interface.
+func verifyDownstreamRequestsAs(sharedToken string, callVectors []peer.Vector, downstreamRec *peer.RequestRecorder, onwardHeader string) error {
 	var expected []peer.Vector
 	for _, v := range callVectors {
 		if v.RequiresForwardPeer && v.PeerFault == nil {
@@ -837,8 +989,8 @@ func verifyDownstreamRequests(sharedToken string, callVectors []peer.Vector, dow
 		if req.Headers.Get(wire.HeaderWireVersion) != wire.Version {
 			return fmt.Errorf("%s: downstream missing %s=%s", v.ID, wire.HeaderWireVersion, wire.Version)
 		}
-		if req.Headers.Get(wire.HeaderInterface) != peer.InterfaceName {
-			return fmt.Errorf("%s: downstream expected %s=%s, got %q", v.ID, wire.HeaderInterface, peer.InterfaceName, req.Headers.Get(wire.HeaderInterface))
+		if req.Headers.Get(wire.HeaderInterface) != onwardHeader {
+			return fmt.Errorf("%s: downstream expected %s=%s, got %q", v.ID, wire.HeaderInterface, onwardHeader, req.Headers.Get(wire.HeaderInterface))
 		}
 		if sharedToken != "" && req.Headers.Get(wire.HeaderAuthorization) != "Bearer "+sharedToken {
 			return fmt.Errorf("%s: downstream unexpected Authorization header %q", v.ID, req.Headers.Get(wire.HeaderAuthorization))
@@ -1181,35 +1333,107 @@ func runDriverCommand(cmdStr, targetURL, vectorsPath string, skipFaults, skipFor
 	return stdout.Bytes(), nil
 }
 
-func startSubprocess(cmdStr string, env []string) (*exec.Cmd, error) {
+// serverProcess is a server under test the runner started.
+type serverProcess struct {
+	cmd       *exec.Cmd
+	announced *announcement
+	exited    chan struct{}
+	once      sync.Once
+}
+
+// startSubprocess starts the server. Its standard error goes to the runner's,
+// and so does each line of its standard output, after the announcement has
+// seen it. exited closes once the server has exited and every line it wrote
+// has been handed on.
+func startSubprocess(cmdStr string, env []string, startupTimeout time.Duration) (*serverProcess, error) {
 	parts := strings.Fields(cmdStr)
 	if len(parts) == 0 {
 		return nil, errors.New("empty server command")
 	}
 	cmd := exec.Command(parts[0], parts[1:]...)
 	cmd.Env = env
-	cmd.Stdout = os.Stderr
+	s := &serverProcess{cmd: cmd, announced: newAnnouncement(), exited: make(chan struct{})}
+	out := &lineWriter{line: func(line string) {
+		s.announced.line(line)
+		fmt.Fprintln(os.Stderr, line)
+	}}
+	cmd.Stdout = out
 	cmd.Stderr = os.Stderr
+	// Bounds Wait when something the server started still holds its output.
+	cmd.WaitDelay = startupTimeout
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	return cmd, nil
+	go func() {
+		_ = cmd.Wait()
+		out.flush()
+		close(s.exited)
+	}()
+	return s, nil
 }
 
-func stopSubprocess(cmd *exec.Cmd) {
-	if cmd == nil || cmd.Process == nil {
-		return
+// lineWriter hands each complete line written to it to line. Only the one
+// goroutine exec starts for the output writes to it.
+type lineWriter struct {
+	buf  []byte
+	line func(string)
+}
+
+func (w *lineWriter) Write(p []byte) (int, error) {
+	w.buf = append(w.buf, p...)
+	for {
+		i := bytes.IndexByte(w.buf, '\n')
+		if i < 0 {
+			break
+		}
+		w.line(strings.TrimSuffix(string(w.buf[:i]), "\r"))
+		w.buf = w.buf[i+1:]
 	}
-	_ = cmd.Process.Kill()
-	_ = cmd.Wait()
+	return len(p), nil
 }
 
-func waitHealthy(baseURL string, timeout time.Duration) error {
-	return waitHealthyUnless(baseURL, timeout, nil)
+// flush hands on a last line that has no newline; call it after Wait.
+func (w *lineWriter) flush() {
+	if len(w.buf) > 0 {
+		w.line(string(w.buf))
+		w.buf = nil
+	}
 }
 
-// waitHealthyUnless is waitHealthy that also gives up once stop is closed (a
-// nil stop never is).
+// status names how the server exited; valid once exited is closed.
+func (s *serverProcess) status() string { return s.cmd.ProcessState.String() }
+
+// stop kills the server and waits for it.
+func (s *serverProcess) stop() {
+	s.once.Do(func() {
+		_ = s.cmd.Process.Kill()
+		<-s.exited
+	})
+}
+
+// waitReady waits until the server has announced that it listens on port,
+// then until it is healthy at baseURL, within timeout in all; it fails at
+// once if the server exits first. Nothing connects to the port before the
+// announcement (listening.go).
+func (s *serverProcess) waitReady(port int, baseURL string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	if err := s.announced.wait("server", port, deadline, s.exited, s.status); err != nil {
+		return err
+	}
+	if err := waitHealthyUnless(baseURL, time.Until(deadline), s.exited); err != nil {
+		select {
+		case <-s.exited:
+			return fmt.Errorf("server exited (%s) before it was healthy", s.status())
+		default:
+			return err
+		}
+	}
+	return nil
+}
+
+// waitHealthyUnless waits until the server at baseURL answers its health
+// check ready, and gives up at the timeout or once stop is closed (a nil stop
+// never is).
 func waitHealthyUnless(baseURL string, timeout time.Duration, stop <-chan struct{}) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -1236,15 +1460,6 @@ func waitHealthyUnless(baseURL string, timeout time.Duration, stop <-chan struct
 		}
 	}
 	return fmt.Errorf("server at %s did not become healthy within %s", baseURL, timeout)
-}
-
-func freePort() (int, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, err
-	}
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port, nil
 }
 
 func doHTTP(ctx context.Context, method, url string, headers map[string]string, body string) (*http.Response, string, error) {

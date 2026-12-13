@@ -1,0 +1,29 @@
+{
+  "$defs": {
+    "Mode": {
+      "enum": [
+        "fast",
+        "safe"
+      ],
+      "type": "string"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "set",
+      "params": [
+        {
+          "default": "slow",
+          "name": "mode",
+          "schema": {
+            "$ref": "#/$defs/Mode"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

@@ -14,7 +14,7 @@ mod support;
 
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -22,6 +22,7 @@ use axum::body::{Body, Bytes, HttpBody};
 use axum::http::{Method, Request, StatusCode};
 use http_body::Frame;
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -33,8 +34,8 @@ use caravan_rpc::codec::{
 use caravan_rpc::mount::Mount;
 use caravan_rpc::{
     ClientOptions, RpcAuthError, RpcContractError, RpcError, RpcRemoteError, RpcTransportError,
-    TraceContext, client_with, current_trace_context, provide, wagon, with_trace_context,
-    with_trace_context_async,
+    TraceContext, WireShape, client_with, current_trace_context, provide, wagon,
+    with_trace_context, with_trace_context_async,
 };
 
 #[wagon]
@@ -70,6 +71,89 @@ struct BetaImpl;
 impl BetaSvc for BetaImpl {
     fn tag(&self) -> Result<String, RpcError> {
         Ok("beta".to_string())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, WireShape)]
+pub struct Node {
+    pub label: String,
+    pub children: Vec<Node>,
+}
+
+/// A wagon declared with a description, at version `1.0.0`: its callers send
+/// `Forest@1.0.0`, and its provider serves that.
+#[wagon(description = "trybuild/descriptions/forest.interface.json")]
+pub trait Forest: Send + Sync {
+    fn grow(&self, root: Node) -> Result<Node, RpcError>;
+}
+
+struct Gardener;
+
+impl Forest for Gardener {
+    fn grow(&self, mut root: Node) -> Result<Node, RpcError> {
+        root.children.push(Node {
+            label: "new".to_string(),
+            children: Vec::new(),
+        });
+        Ok(root)
+    }
+}
+
+fn a_node() -> Node {
+    Node {
+        label: "root".to_string(),
+        children: Vec::new(),
+    }
+}
+
+mod shapes {
+    use caravan_rpc::WireShape;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, WireShape)]
+    pub struct A {
+        name: String,
+        b: Option<Box<inner::B>>,
+    }
+
+    mod inner {
+        use caravan_rpc::WireShape;
+        use serde::{Deserialize, Serialize};
+
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, WireShape)]
+        pub struct B {
+            pub a: Vec<super::A>,
+            pub leaf: Leaf,
+            pub tag: String,
+        }
+
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, WireShape)]
+        pub struct Leaf {
+            pub weight: i64,
+        }
+    }
+
+    pub fn sample() -> A {
+        A {
+            name: "outer".to_string(),
+            b: None,
+        }
+    }
+}
+
+/// A second described wagon, with an asynchronous client.
+#[wagon(description = "trybuild/descriptions/pairs.interface.json")]
+#[async_trait]
+pub trait Pairs: Send + Sync {
+    async fn pair(&self, a: shapes::A) -> Result<shapes::A, RpcError>;
+}
+
+struct Matcher;
+
+#[async_trait]
+impl Pairs for Matcher {
+    async fn pair(&self, a: shapes::A) -> Result<shapes::A, RpcError> {
+        Ok(a)
     }
 }
 
@@ -144,7 +228,12 @@ fn steps_1_through_5_never_poll_request_body() {
 
 async fn steps_1_through_5() {
     provide::<dyn AlphaSvc>(Arc::new(AlphaImpl));
-    let mounted = Mount::new().interface::<dyn AlphaSvc>().build().unwrap();
+    provide::<dyn Forest>(Arc::new(Gardener));
+    let mounted = Mount::new()
+        .interface::<dyn AlphaSvc>()
+        .interface::<dyn Forest>()
+        .build()
+        .unwrap();
     let router: axum::Router = mounted.routes();
     let handle = mounted.handle();
 
@@ -265,27 +354,319 @@ async fn steps_1_through_5() {
         );
     }
 
-    // Step 6: oversized streaming body without Content-Length returns 413.
+    // Step 5 again, with the whole answer: a bare provider and a described one
+    // (`Forest@1.0.0`) refuse a mismatch without reading the body.
+    let described = "provider serves Forest@1.0.0";
+    let step5: Vec<(&str, &str, Option<&str>, String)> = vec![
+        (
+            "bare-missing",
+            "AlphaSvc",
+            None,
+            "missing X-Caravan-Rpc-Interface header; expected AlphaSvc".to_owned(),
+        ),
+        (
+            "bare-with-version",
+            "AlphaSvc",
+            Some("AlphaSvc@1.0.0"),
+            "expected X-Caravan-Rpc-Interface: AlphaSvc".to_owned(),
+        ),
+        (
+            "bare-other-name",
+            "AlphaSvc",
+            Some("BetaSvc"),
+            "expected X-Caravan-Rpc-Interface: AlphaSvc".to_owned(),
+        ),
+        (
+            "described-missing",
+            "Forest",
+            None,
+            format!("missing X-Caravan-Rpc-Interface header; {described}"),
+        ),
+        (
+            "described-bare-name",
+            "Forest",
+            Some("Forest"),
+            format!("interface mismatch: {described}"),
+        ),
+        (
+            "described-other-name",
+            "Forest",
+            Some("Other@1.0.0"),
+            format!("interface mismatch: {described}"),
+        ),
+        (
+            "described-newer-minor",
+            "Forest",
+            Some("Forest@1.1.0"),
+            format!("incompatible caller version 1.1.0; {described}"),
+        ),
+        (
+            "described-other-major",
+            "Forest",
+            Some("Forest@2.0.0"),
+            format!("incompatible caller version 2.0.0; {described}"),
+        ),
+        (
+            "described-two-parts",
+            "Forest",
+            Some("Forest@1.0"),
+            format!("caller version is not M.n.p; {described}"),
+        ),
+        (
+            "described-leading-zero",
+            "Forest",
+            Some("Forest@01.0.0"),
+            format!("caller version is not M.n.p; {described}"),
+        ),
+        (
+            "described-past-the-bound",
+            "Forest",
+            Some("Forest@1.0.9007199254740992"),
+            format!("caller version is not M.n.p; {described}"),
+        ),
+        (
+            "described-second-identity",
+            "Forest",
+            Some("Forest@Forest@1.0.0"),
+            format!("caller version is not M.n.p; {described}"),
+        ),
+    ];
+    for (label, interface, header, message) in step5 {
+        let polled = Arc::new(AtomicBool::new(false));
+        let body = Body::new(SentinelBody {
+            polled: Arc::clone(&polled),
+            data: Some(Bytes::from(vec![b'x'; 1024])),
+        });
+        let mut builder = Request::builder()
+            .method(Method::POST)
+            .uri(format!("/_caravan/rpc/{interface}/{}", if interface == "Forest" { "grow" } else { "ping" }))
+            .header("Content-Type", "application/json")
+            .header(HEADER_WIRE_VERSION, "2")
+            .header(HEADER_AUTHORIZATION, "Bearer secret-token");
+        if let Some(header) = header {
+            builder = builder.header(HEADER_INTERFACE, header);
+        }
+        let resp = router
+            .clone()
+            .oneshot(builder.body(body).expect("build req"))
+            .await
+            .expect("oneshot");
+        let (status, _, payload) = read_response_json(resp).await;
+        assert_eq!(status, 400, "{label}: status");
+        assert_eq!(
+            payload["error"]["code"].as_str(),
+            Some(CODE_INTERFACE_MISMATCH),
+            "{label}: code ({payload})"
+        );
+        assert_eq!(
+            payload["error"]["message"].as_str(),
+            Some(message.as_str()),
+            "{label}: message"
+        );
+        assert!(
+            !polled.load(Ordering::SeqCst),
+            "{label}: body must NOT be polled before Step 6"
+        );
+    }
+
+    // Step 6: oversized streaming body without Content-Length returns 413. The
+    // positive control: the same request with a header the provider serves does
+    // poll the body, for a bare provider and a described one.
     handle.set_draining(false);
-    let polled = Arc::new(AtomicBool::new(false));
-    let body = Body::new(SentinelBody {
-        polled: Arc::clone(&polled),
-        data: Some(Bytes::from(vec![b'a'; 128])),
-    });
-    let req = Request::builder()
-        .method(Method::POST)
-        .uri("/_caravan/rpc/AlphaSvc/ping")
-        .header("Content-Type", "application/json")
-        .header(HEADER_WIRE_VERSION, "2")
-        .header(HEADER_AUTHORIZATION, "Bearer secret-token")
-        .header(HEADER_INTERFACE, "AlphaSvc")
-        .body(body)
-        .expect("build req");
-    let resp = router.clone().oneshot(req).await.expect("oneshot");
-    let (status, _, payload) = read_response_json(resp).await;
-    assert_eq!(status, 413);
-    assert_eq!(payload["error"]["code"].as_str(), Some(CODE_PAYLOAD_TOO_LARGE));
-    assert!(polled.load(Ordering::SeqCst));
+    for (interface, method, header) in [
+        ("AlphaSvc", "ping", "AlphaSvc"),
+        ("Forest", "grow", "Forest@1.0.0"),
+    ] {
+        let polled = Arc::new(AtomicBool::new(false));
+        let body = Body::new(SentinelBody {
+            polled: Arc::clone(&polled),
+            data: Some(Bytes::from(vec![b'a'; 128])),
+        });
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri(format!("/_caravan/rpc/{interface}/{method}"))
+            .header("Content-Type", "application/json")
+            .header(HEADER_WIRE_VERSION, "2")
+            .header(HEADER_AUTHORIZATION, "Bearer secret-token")
+            .header(HEADER_INTERFACE, header)
+            .body(body)
+            .expect("build req");
+        let resp = router.clone().oneshot(req).await.expect("oneshot");
+        let (status, _, payload) = read_response_json(resp).await;
+        assert_eq!(status, 413, "{interface}");
+        assert_eq!(payload["error"]["code"].as_str(), Some(CODE_PAYLOAD_TOO_LARGE));
+        assert!(polled.load(Ordering::SeqCst), "{interface}: control must poll");
+    }
+}
+
+/// Every call a client makes carries the interface identity of its wagon:
+/// `<Interface>@<version>` for a described wagon, the bare name for the rest,
+/// on the blocking and the asynchronous path.
+#[test]
+fn a_caller_sends_its_wagons_identity_on_each_path() {
+    in_child!(
+        "a_caller_sends_its_wagons_identity_on_each_path",
+        &[("CARAVAN_RPC_AUTH", "none")],
+        async {
+            let seen: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+            let recorder = {
+                let seen = Arc::clone(&seen);
+                axum::Router::new().fallback(move |req: axum::extract::Request| {
+                    let seen = Arc::clone(&seen);
+                    async move {
+                        let path = req.uri().path().to_owned();
+                        let header = req
+                            .headers()
+                            .get(HEADER_INTERFACE)
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("<none>")
+                            .to_owned();
+                        seen.lock().unwrap().push((path.clone(), header));
+                        let body = match path.as_str() {
+                            "/_caravan/rpc/Forest/grow" => {
+                                r#"{"ok":true,"result":{"children":[],"label":"x"}}"#
+                            }
+                            "/_caravan/rpc/Pairs/pair" => {
+                                r#"{"ok":true,"result":{"b":null,"name":"x"}}"#
+                            }
+                            "/_caravan/rpc/AlphaSvc/echo" => r#"{"ok":true,"result":"hi"}"#,
+                            _ => r#"{"ok":true,"result":null}"#,
+                        };
+                        axum::response::Response::builder()
+                            .status(StatusCode::OK)
+                            .header(HEADER_WIRE_VERSION, "2")
+                            .header("Content-Type", "application/json")
+                            .body(Body::from(body))
+                            .unwrap()
+                    }
+                })
+            };
+            let base = format!("http://127.0.0.1:{}", spawn_router(recorder).await);
+
+            let forest = client_with::<dyn Forest>(ClientOptions::new().url(&base)).unwrap();
+            forest.grow(a_node()).unwrap();
+            let pairs = client_with::<dyn Pairs>(ClientOptions::new().url(&base)).unwrap();
+            pairs.pair(shapes::sample()).await.unwrap();
+            let alpha = client_with::<dyn AlphaSvc>(ClientOptions::new().url(&base)).unwrap();
+            assert_eq!(alpha.echo("hi".into()).unwrap(), "hi");
+            let fault = client_with::<dyn Fault>(ClientOptions::new().url(&base)).unwrap();
+            fault.other().await.unwrap();
+
+            let seen = seen.lock().unwrap().clone();
+            let expected: Vec<(String, String)> = [
+                ("/_caravan/rpc/Forest/grow", "Forest@1.0.0"),
+                ("/_caravan/rpc/Pairs/pair", "Pairs@1.0.0"),
+                ("/_caravan/rpc/AlphaSvc/echo", "AlphaSvc"),
+                ("/_caravan/rpc/Fault/other", "Fault"),
+            ]
+            .into_iter()
+            .map(|(p, h)| (p.to_owned(), h.to_owned()))
+            .collect();
+            assert_eq!(seen, expected);
+        }
+    )
+}
+
+/// What a described provider answers when the interface header is a word of
+/// its own answer, or holds bytes that are not visible ASCII: the answers the
+/// Go and Python providers give, and never the caller's text.
+#[test]
+fn a_described_provider_answers_odd_interface_headers_like_the_other_sdks() {
+    in_child!(
+        "a_described_provider_answers_odd_interface_headers_like_the_other_sdks",
+        &[("CARAVAN_RPC_AUTH", "none")],
+        async {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+            provide::<dyn Forest>(Arc::new(Gardener));
+            let mounted = Mount::new().interface::<dyn Forest>().build().unwrap();
+            let port = support::serve_routes(mounted.routes()).await;
+            let serves = "provider serves Forest@1.0.0";
+            let cases: Vec<(&[u8], String)> = vec![
+                (b"serves", "Forest@1.0.0".to_owned()),
+                (b"mismatch:", "Forest@1.0.0".to_owned()),
+                (b"\x80\xff", format!("interface mismatch: {serves}")),
+                (b"\xc3\xa9", format!("interface mismatch: {serves}")),
+                (b"Forest@1.0.0\x80", format!("caller version is not M.n.p; {serves}")),
+                (b"Forest@1.\xe9.0", format!("caller version is not M.n.p; {serves}")),
+                (b"Forest\t@1.0.0", format!("interface mismatch: {serves}")),
+            ];
+            for (value, message) in cases {
+                let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+                let body = br#"{"args":{}}"#;
+                let mut request = format!(
+                    "POST /_caravan/rpc/Forest/grow HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
+                     Content-Type: application/json\r\nX-Caravan-Rpc-Version: 2\r\n\
+                     Content-Length: {}\r\nX-Caravan-Rpc-Interface: ",
+                    body.len()
+                )
+                .into_bytes();
+                request.extend_from_slice(value);
+                request.extend_from_slice(b"\r\n\r\n");
+                request.extend_from_slice(body);
+                stream.write_all(&request).await.unwrap();
+                let mut answer = Vec::new();
+                stream.read_to_end(&mut answer).await.unwrap();
+                let text = String::from_utf8_lossy(&answer).into_owned();
+                let (head, payload) = text.split_once("\r\n\r\n").expect("a response");
+                assert!(head.starts_with("HTTP/1.1 400"), "{value:?}: {head}");
+                let payload: Value = serde_json::from_str(payload).expect("a JSON body");
+                assert_eq!(
+                    payload["error"]["code"].as_str(),
+                    Some(CODE_INTERFACE_MISMATCH),
+                    "{value:?}"
+                );
+                assert_eq!(payload["error"]["message"].as_str(), Some(message.as_str()), "{value:?}");
+            }
+        }
+    )
+}
+
+/// A described caller and a described provider of the same wagon meet over a
+/// real socket, blocking and asynchronous, and a call outside what the provider
+/// serves is refused with the provider's identity.
+#[test]
+fn described_callers_and_providers_meet_over_the_wire() {
+    in_child!(
+        "described_callers_and_providers_meet_over_the_wire",
+        &[("CARAVAN_RPC_AUTH", "none")],
+        async {
+            provide::<dyn Forest>(Arc::new(Gardener));
+            provide::<dyn Pairs>(Arc::new(Matcher));
+            let mounted = Mount::new()
+                .interface::<dyn Forest>()
+                .interface::<dyn Pairs>()
+                .build()
+                .unwrap();
+            let port = support::serve_routes(mounted.routes()).await;
+            let base = format!("http://127.0.0.1:{port}");
+
+            let forest = client_with::<dyn Forest>(ClientOptions::new().url(&base)).unwrap();
+            let grown = forest.grow(a_node()).unwrap();
+            assert_eq!(grown.children.len(), 1);
+            let pairs = client_with::<dyn Pairs>(ClientOptions::new().url(&base)).unwrap();
+            assert_eq!(pairs.pair(shapes::sample()).await.unwrap(), shapes::sample());
+
+            // A caller of a newer minor, sent by hand, is refused.
+            let http = reqwest::Client::new();
+            let refused = http
+                .post(format!("{base}/_caravan/rpc/Forest/grow"))
+                .header("Content-Type", "application/json")
+                .header(HEADER_WIRE_VERSION, "2")
+                .header(HEADER_INTERFACE, "Forest@1.1.0")
+                .body(r#"{"args":{}}"#)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(refused.status().as_u16(), 400);
+            let payload: Value = refused.json().await.unwrap();
+            assert_eq!(payload["error"]["code"].as_str(), Some(CODE_INTERFACE_MISMATCH));
+            assert_eq!(
+                payload["error"]["message"].as_str(),
+                Some("incompatible caller version 1.1.0; provider serves Forest@1.0.0")
+            );
+        }
+    )
 }
 
 /// A client of `I` at `url` with `token`, after the caller checks.

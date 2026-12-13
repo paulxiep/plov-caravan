@@ -1,0 +1,41 @@
+error[E0080]: evaluation panicked: parameter `data` of `boxed` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there; a `Vec<u8>` is bytes on the wire only as a parameter's or a result's type itself, or inside `Option`, `Vec`, `HashMap` and `BTreeMap` written in the signature
+  --> tests/trybuild/fail/description_bytes_serde_signature.rs:13:27
+   |
+13 |     fn boxed(&self, data: Box<Vec<u8>>) -> Result<Box<Vec<u8>>, RpcError>;
+   |                           ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: the result of `boxed` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there; a `Vec<u8>` is bytes on the wire only as a parameter's or a result's type itself, or inside `Option`, `Vec`, `HashMap` and `BTreeMap` written in the signature
+  --> tests/trybuild/fail/description_bytes_serde_signature.rs:13:51
+   |
+13 |     fn boxed(&self, data: Box<Vec<u8>>) -> Result<Box<Vec<u8>>, RpcError>;
+   |                                                   ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: parameter `data` of `alias` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there; a `Vec<u8>` is bytes on the wire only as a parameter's or a result's type itself, or inside `Option`, `Vec`, `HashMap` and `BTreeMap` written in the signature
+  --> tests/trybuild/fail/description_bytes_serde_signature.rs:14:27
+   |
+14 |     fn alias(&self, data: Raw) -> Result<Raw, RpcError>;
+   |                           ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: the result of `alias` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there; a `Vec<u8>` is bytes on the wire only as a parameter's or a result's type itself, or inside `Option`, `Vec`, `HashMap` and `BTreeMap` written in the signature
+  --> tests/trybuild/fail/description_bytes_serde_signature.rs:14:42
+   |
+14 |     fn alias(&self, data: Raw) -> Result<Raw, RpcError>;
+   |                                          ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: parameter `data` of `listed` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there; a `Vec<u8>` is bytes on the wire only as a parameter's or a result's type itself, or inside `Option`, `Vec`, `HashMap` and `BTreeMap` written in the signature
+  --> tests/trybuild/fail/description_bytes_serde_signature.rs:15:28
+   |
+15 |     fn listed(&self, data: Vec<Box<Vec<u8>>>) -> Result<Option<Box<Vec<u8>>>, RpcError>;
+   |                            ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: the result of `listed` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there; a `Vec<u8>` is bytes on the wire only as a parameter's or a result's type itself, or inside `Option`, `Vec`, `HashMap` and `BTreeMap` written in the signature
+  --> tests/trybuild/fail/description_bytes_serde_signature.rs:15:57
+   |
+15 |     fn listed(&self, data: Vec<Box<Vec<u8>>>) -> Result<Option<Box<Vec<u8>>>, RpcError>;
+   |                                                         ^^^^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: parameter `data` of `spelled` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there; a `Vec<u8>` is bytes on the wire only as a parameter's or a result's type itself, or inside `Option`, `Vec`, `HashMap` and `BTreeMap` written in the signature
+  --> tests/trybuild/fail/description_bytes_serde_signature.rs:16:29
+   |
+16 |     fn spelled(&self, data: Vec<core::primitive::u8>) -> Result<(), RpcError>;
+   |                             ^^^ evaluation of `_::_` failed here

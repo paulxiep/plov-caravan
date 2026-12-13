@@ -1,0 +1,29 @@
+error[E0080]: evaluation panicked: WagonError: the details type of `UploadError::Plain` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there
+  --> tests/trybuild/fail/description_bytes_serde_details.rs:12:39
+   |
+12 |     Plain { message: String, details: Vec<u8> },
+   |                                       ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: WagonError: the details type of `UploadError::List` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there
+  --> tests/trybuild/fail/description_bytes_serde_details.rs:13:38
+   |
+13 |     List { message: String, details: Vec<Vec<u8>> },
+   |                                      ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: WagonError: the details type of `UploadError::Map` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there
+  --> tests/trybuild/fail/description_bytes_serde_details.rs:14:37
+   |
+14 |     Map { message: String, details: HashMap<String, Vec<u8>> },
+   |                                     ^^^^^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: WagonError: the details type of `UploadError::Boxed` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there
+  --> tests/trybuild/fail/description_bytes_serde_details.rs:15:39
+   |
+15 |     Boxed { message: String, details: Box<Vec<u8>> },
+   |                                       ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: WagonError: the details type of `UploadError::Alias` holds a `Vec<u8>` (itself, or inside an Option, a Box, a list or a map, or through a type alias), which Serde writes as a list of integers, not as bytes; write `caravan_rpc::Bytes` there
+  --> tests/trybuild/fail/description_bytes_serde_details.rs:16:39
+   |
+16 |     Alias { message: String, details: Raw },
+   |                                       ^^^ evaluation of `_::_` failed here

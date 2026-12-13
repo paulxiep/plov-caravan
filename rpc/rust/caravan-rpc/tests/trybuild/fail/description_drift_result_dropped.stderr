@@ -1,0 +1,5 @@
+error: ../descriptions/drift.interface.json: methods.count has a result, but `count` returns ()
+  --> tests/trybuild/fail/description_drift_result_dropped.rs:12:39
+   |
+12 |     fn count(&self, n: i64) -> Result<(), RpcError>;
+   |                                       ^^

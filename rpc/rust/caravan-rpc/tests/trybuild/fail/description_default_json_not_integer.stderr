@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: ../descriptions/default-retries.interface.json: methods.run.params.retries has a default whose value 3.0 is not an integer token (digits alone, with no fraction and no exponent), and the number there in parameter `retries` of `run` is an `i64`, which holds an integer, so a call that leaves the argument out could not be given the default
+ --> tests/trybuild/fail/description_default_json_not_integer.rs:7:53
+  |
+7 |     fn run(&self, #[default(json = "3.0")] retries: i64) -> Result<String, RpcError>;
+  |                                                     ^^^ evaluation of `_::_` failed here

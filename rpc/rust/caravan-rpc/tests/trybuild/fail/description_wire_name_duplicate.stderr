@@ -1,0 +1,11 @@
+error: two methods of this #[wagon] trait have the wire name "ping"
+ --> tests/trybuild/fail/description_wire_name_duplicate.rs:9:8
+  |
+9 |     fn ping_again(&self) -> Result<(), caravan_rpc::RpcError>;
+  |        ^^^^^^^^^^
+
+error: two parameters of this method have the wire name "self_"
+  --> tests/trybuild/fail/description_wire_name_duplicate.rs:17:33
+   |
+17 |         #[wire(name = "self_")] other: String,
+   |                                 ^^^^^

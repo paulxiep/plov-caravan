@@ -1,0 +1,19 @@
+error: include_interface! takes one string literal: the path of an interface description, relative to the source file that holds the call, such as include_interface!("payments.interface.json")
+ --> tests/trybuild/fail/generate_usage.rs:3:5
+  |
+3 |     caravan_rpc::include_interface!();
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `caravan_rpc::include_interface` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: include_interface! takes one string literal: the path of an interface description, relative to the source file that holds the call, such as include_interface!("payments.interface.json")
+ --> tests/trybuild/fail/generate_usage.rs:8:37
+  |
+8 |     caravan_rpc::include_interface!(PATH);
+  |                                     ^^^^
+
+error: include_interface! takes one string literal: the path of an interface description, relative to the source file that holds the call, such as include_interface!("payments.interface.json")
+  --> tests/trybuild/fail/generate_usage.rs:12:76
+   |
+12 |     caravan_rpc::include_interface!("../../generate/calls.interface.json", "again");
+   |                                                                            ^^^^^^^

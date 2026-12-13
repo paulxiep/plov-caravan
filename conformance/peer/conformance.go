@@ -16,9 +16,28 @@ import (
 	"time"
 
 	"github.com/paulxiep/caravan/conformance/wire"
+	"github.com/paulxiep/caravan/conformance/wire/description"
 )
 
 const InterfaceName = "Conformance"
+
+// LoadDescription reads a Conformance interface description file with the
+// reader of wire/interface.md. The described peer and the described run take
+// their identities ("Conformance@<M.n.p>") from it.
+func LoadDescription(path string) (*description.Description, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	d, err := description.Read(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if d.Name != InterfaceName {
+		return nil, fmt.Errorf("%s: describes %q, not %s", path, d.Name, InterfaceName)
+	}
+	return d, nil
+}
 
 type EchoScalars struct {
 	S     string  `json:"s"`
@@ -60,14 +79,31 @@ type TraceReport struct {
 	Forwarded   *ForwardedTrace `json:"forwarded"`
 }
 
-// NewConformanceServer creates a Wire 2 server hosting the Conformance interface.
+// NewConformanceServer creates a Wire 2 server hosting the undescribed
+// Conformance interface: it serves the bare header "Conformance" only.
 func NewConformanceServer(cfg wire.ServerConfig, downstream *wire.Client) (*wire.Server, error) {
+	return NewDescribedConformanceServer(cfg, downstream, nil)
+}
+
+// NewDescribedConformanceServer creates a Wire 2 server hosting Conformance
+// with the identity of desc: Step 5 serves callers of the same major and a
+// minor not above desc's, and the onward echo_trace call sends desc's
+// identity. A nil desc is the undescribed peer of NewConformanceServer.
+func NewDescribedConformanceServer(cfg wire.ServerConfig, downstream *wire.Client, desc *description.Description) (*wire.Server, error) {
 	srv, err := wire.NewServer(cfg)
 	if err != nil {
 		return nil, err
 	}
+	version, onwardHeader := "", ""
+	if desc != nil {
+		if desc.Name != InterfaceName {
+			return nil, fmt.Errorf("description names %q, not %s", desc.Name, InterfaceName)
+		}
+		version, onwardHeader = desc.Version.String(), desc.Identity()
+	}
 	srv.RegisterInterface(wire.InterfaceSpec{
-		Name: InterfaceName,
+		Name:    InterfaceName,
+		Version: version,
 		Methods: map[string]wire.MethodFunc{
 			"ping":             handlePing,
 			"echo_scalars":     handleEchoScalars,
@@ -76,7 +112,7 @@ func NewConformanceServer(cfg wire.ServerConfig, downstream *wire.Client) (*wire
 			"echo_collections": handleEchoCollections,
 			"fail_logical":     handleFailLogical,
 			"async_echo":       handleAsyncEcho,
-			"echo_trace":       makeHandleEchoTrace(downstream),
+			"echo_trace":       makeHandleEchoTrace(downstream, onwardHeader),
 		},
 	})
 	return srv, nil
@@ -422,7 +458,9 @@ func handleAsyncEcho(ctx context.Context, args map[string]json.RawMessage) (any,
 	return text, nil, nil
 }
 
-func makeHandleEchoTrace(downstream *wire.Client) wire.MethodFunc {
+// makeHandleEchoTrace forwards with onwardHeader as X-Caravan-Rpc-Interface:
+// the peer's own identity when it is described, the bare name when empty.
+func makeHandleEchoTrace(downstream *wire.Client, onwardHeader string) wire.MethodFunc {
 	return func(ctx context.Context, args map[string]json.RawMessage) (any, *wire.ErrorBody, error) {
 		if err := rejectUnknownArgs(args, "forward", "text"); err != nil {
 			return nil, nil, err
@@ -453,7 +491,7 @@ func makeHandleEchoTrace(downstream *wire.Client) wire.MethodFunc {
 				return nil, nil, errors.New("downstream peer not configured")
 			}
 			var sub TraceReport
-			if err := downstream.Call(ctx, InterfaceName, InterfaceName, "echo_trace", map[string]any{
+			if err := downstream.Call(ctx, InterfaceName, onwardHeader, "echo_trace", map[string]any{
 				"forward": false,
 				"text":    text,
 			}, &sub); err != nil {
@@ -532,6 +570,10 @@ type DriverOutcome struct {
 	Code     string          `json:"code,omitempty"`
 	Message  string          `json:"message,omitempty"`
 	Details  json.RawMessage `json:"details,omitempty"`
+	// Declared is written, in the described run, by a caller built from its
+	// description on a remote error: true for the declared (typed) error,
+	// false for the generic remote error.
+	Declared *bool `json:"declared,omitempty"`
 }
 
 // RecordedRequest captures one HTTP request seen by FaultPeer or RequestRecorder.
@@ -1142,6 +1184,13 @@ func ValidateVectorSuite(suite *VectorSuite) error {
 // RunGoClientDriver runs the reference Go Wire 2 client over all selected call vectors
 // and emits JSONL DriverOutcome lines to out.
 func RunGoClientDriver(baseURL, vectorsPath string, skipFaults, skipForward bool, out io.Writer) error {
+	return RunGoClientDriverAs(baseURL, vectorsPath, InterfaceName, skipFaults, skipForward, out)
+}
+
+// RunGoClientDriverAs is RunGoClientDriver sending ifaceHeader as
+// X-Caravan-Rpc-Interface: "Conformance" for the bare run, or the caller's
+// identity "Conformance@<M.n.p>" in the described run.
+func RunGoClientDriverAs(baseURL, vectorsPath, ifaceHeader string, skipFaults, skipForward bool, out io.Writer) error {
 	suite, err := LoadVectorSuite(vectorsPath)
 	if err != nil {
 		return err
@@ -1185,7 +1234,7 @@ func RunGoClientDriver(baseURL, vectorsPath string, skipFaults, skipForward bool
 			}
 		}
 		var resultRaw json.RawMessage
-		err := client.Call(ctx, InterfaceName, InterfaceName, v.Method, callArgs, &resultRaw)
+		err := client.Call(ctx, InterfaceName, ifaceHeader, v.Method, callArgs, &resultRaw)
 		var outcome DriverOutcome
 		if err == nil {
 			outcome = DriverOutcome{

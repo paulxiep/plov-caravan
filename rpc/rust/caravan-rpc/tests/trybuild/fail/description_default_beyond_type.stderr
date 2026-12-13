@@ -1,0 +1,65 @@
+error[E0080]: evaluation panicked: ../descriptions/defaults-beyond-type.interface.json: methods.plain.params.v has a default whose value 300 does not fit `u8`, which holds 0 to 255 (the Rust type there in parameter `v` of `plain`), so a call that leaves the argument out could not be given the default
+  --> tests/trybuild/fail/description_default_beyond_type.rs:28:49
+   |
+28 |     fn plain(&self, #[default(json = "300")] v: u8) -> Result<(), RpcError>;
+   |                                                 ^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: ../descriptions/defaults-beyond-type.interface.json: methods.field.params.v has a default whose value 300 (at `.retries`) does not fit `u8`, which holds 0 to 255 (the Rust type there in parameter `v` of `field`), so a call that leaves the argument out could not be given the default
+  --> tests/trybuild/fail/description_default_beyond_type.rs:29:63
+   |
+29 |     fn field(&self, #[default(json = "{\"retries\":300}")] v: Policy) -> Result<(), RpcError>;
+   |                                                               ^^^^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: ../descriptions/defaults-beyond-type.interface.json: methods.list.params.v has a default whose value 70000 (at `[1]`) does not fit `u16`, which holds 0 to 65535 (the Rust type there in parameter `v` of `list`), so a call that leaves the argument out could not be given the default
+  --> tests/trybuild/fail/description_default_beyond_type.rs:30:54
+   |
+30 |     fn list(&self, #[default(json = "[1,70000]")] v: Vec<u16>) -> Result<(), RpcError>;
+   |                                                      ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: ../descriptions/defaults-beyond-type.interface.json: methods.map.params.v has a default whose value -129 (at `["b"]`) does not fit `i8`, which holds -128 to 127 (the Rust type there in parameter `v` of `map`), so a call that leaves the argument out could not be given the default
+  --> tests/trybuild/fail/description_default_beyond_type.rs:31:64
+   |
+31 |     fn map(&self, #[default(json = "{\"a\":1,\"b\":-129}")] v: HashMap<String, i8>) -> Result<(), RpcError>;
+   |                                                                ^^^^^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: ../descriptions/defaults-beyond-type.interface.json: methods.option.params.v has a default whose value 256 does not fit `u8`, which holds 0 to 255 (the Rust type there in parameter `v` of `option`), so a call that leaves the argument out could not be given the default
+  --> tests/trybuild/fail/description_default_beyond_type.rs:32:50
+   |
+32 |     fn option(&self, #[default(json = "256")] v: Option<u8>) -> Result<(), RpcError>;
+   |                                                  ^^^^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: ../descriptions/defaults-beyond-type.interface.json: methods.deep.params.v has a default whose value 999 (at `.steps[1].n`) does not fit `u8`, which holds 0 to 255 (the Rust type there in parameter `v` of `deep`), so a call that leaves the argument out could not be given the default
+  --> tests/trybuild/fail/description_default_beyond_type.rs:33:80
+   |
+33 |     fn deep(&self, #[default(json = "{\"steps\":[{\"n\":1},{\"n\":999}]}")] v: Plan) -> Result<(), RpcError>;
+   |                                                                                ^^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: ../descriptions/defaults-beyond-type.interface.json: methods.negative.params.v has a default whose value -1 does not fit `u32`, which holds 0 to 4294967295 (the Rust type there in parameter `v` of `negative`), so a call that leaves the argument out could not be given the default
+  --> tests/trybuild/fail/description_default_beyond_type.rs:34:51
+   |
+34 |     fn negative(&self, #[default(json = "-1")] v: u32) -> Result<(), RpcError>;
+   |                                                   ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: ../descriptions/defaults-beyond-type.interface.json: methods.wide.params.v has a default whose value -2147483649 does not fit `i32`, which holds -2147483648 to 2147483647 (the Rust type there in parameter `v` of `wide`), so a call that leaves the argument out could not be given the default
+  --> tests/trybuild/fail/description_default_beyond_type.rs:35:56
+   |
+35 |     fn wide(&self, #[default(json = "-2147483649")] v: i32) -> Result<(), RpcError>;
+   |                                                        ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: ../descriptions/defaults-beyond-type.interface.json: methods.unsigned.params.v has a default whose value -1 does not fit `u64`, which holds 0 to 9007199254740991 (the Rust type there in parameter `v` of `unsigned`), so a call that leaves the argument out could not be given the default
+  --> tests/trybuild/fail/description_default_beyond_type.rs:36:51
+   |
+36 |     fn unsigned(&self, #[default(json = "-1")] v: u64) -> Result<(), RpcError>;
+   |                                                   ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: ../descriptions/defaults-beyond-type.interface.json: methods.overflow.params.v has a default whose value 1e+40 is not a value of `f32`: it is out of its range (the Rust type there in parameter `v` of `overflow`), so a call that leaves the argument out could not be given the default
+  --> tests/trybuild/fail/description_default_beyond_type.rs:37:54
+   |
+37 |     fn overflow(&self, #[default(json = "1e+40")] v: f32) -> Result<(), RpcError>;
+   |                                                      ^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: ../descriptions/defaults-beyond-type.interface.json: methods.rounded.params.v has a default whose value 0.1 is not a value of `f32`: it would be rounded (the Rust type there in parameter `v` of `rounded`), so a call that leaves the argument out could not be given the default
+  --> tests/trybuild/fail/description_default_beyond_type.rs:38:51
+   |
+38 |     fn rounded(&self, #[default(json = "0.1")] v: f32) -> Result<(), RpcError>;
+   |                                                   ^^^ evaluation of `_::_` failed here

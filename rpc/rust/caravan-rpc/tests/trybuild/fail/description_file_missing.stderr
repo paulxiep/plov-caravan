@@ -1,0 +1,5 @@
+error: cannot read interface description ../descriptions/not-exported-yet.interface.json ($DIR/tests/trybuild/fail/../descriptions/not-exported-yet.interface.json): No such file or directory (os error 2); to create it, add an example whose main calls caravan_rpc::export::<dyn Ledger>(std::env::args().nth(1).as_deref()) (with the trait's path in your crate; an example sees the items of a library target, not of a binary, so the trait is in a library; the 1.0.0 in the command is the version to publish), and run `CARAVAN_EXPORT=1 cargo run --example export -- 1.0.0`
+ --> tests/trybuild/fail/description_file_missing.rs:4:23
+  |
+4 | #[wagon(description = "../descriptions/not-exported-yet.interface.json")]
+  |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

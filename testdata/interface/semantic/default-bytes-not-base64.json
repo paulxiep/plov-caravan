@@ -1,0 +1,21 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "store",
+      "params": [
+        {
+          "default": "not base64",
+          "name": "blob",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

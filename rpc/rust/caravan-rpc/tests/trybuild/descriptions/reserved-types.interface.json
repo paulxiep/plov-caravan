@@ -1,0 +1,55 @@
+{
+  "$defs": {
+    "Mode": {
+      "enum": [
+        "Self",
+        "self"
+      ],
+      "type": "string"
+    },
+    "Self": {
+      "additionalProperties": false,
+      "properties": {
+        "crate": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "self": {
+          "type": "string"
+        },
+        "super": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "crate",
+        "mode",
+        "self",
+        "super"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "self",
+      "params": [
+        {
+          "name": "self",
+          "schema": {
+            "$ref": "#/$defs/Self"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Self"
+      }
+    }
+  ],
+  "name": "Self",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

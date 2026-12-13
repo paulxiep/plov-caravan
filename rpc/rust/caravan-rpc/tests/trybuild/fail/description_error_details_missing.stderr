@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: ../descriptions/charges.interface.json: errors.CardDeclined is declared with details, but `ChargeError::CardDeclined` has no `details` field
+  --> tests/trybuild/fail/description_error_details_missing.rs:28:60
+   |
+28 |     fn charge(&self, amount_cents: i64) -> Result<Receipt, ChargeError>;
+   |                                                            ^^^^^^^^^^^ evaluation of `_::_` failed here

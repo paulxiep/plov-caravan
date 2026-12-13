@@ -1,0 +1,206 @@
+{
+  "$defs": {
+    "A": {
+      "additionalProperties": false,
+      "properties": {
+        "b": {
+          "$ref": "#/$defs/B"
+        }
+      },
+      "required": [
+        "b"
+      ],
+      "type": "object"
+    },
+    "B": {
+      "additionalProperties": false,
+      "properties": {
+        "c": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/C"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "c"
+      ],
+      "type": "object"
+    },
+    "C": {
+      "additionalProperties": false,
+      "properties": {
+        "a": {
+          "$ref": "#/$defs/A"
+        }
+      },
+      "required": [
+        "a"
+      ],
+      "type": "object"
+    },
+    "Node": {
+      "additionalProperties": false,
+      "properties": {
+        "children": {
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "type": "array"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Node"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "children"
+      ],
+      "type": "object"
+    },
+    "P": {
+      "additionalProperties": false,
+      "properties": {
+        "q": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Q"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "q"
+      ],
+      "type": "object"
+    },
+    "Q": {
+      "additionalProperties": false,
+      "properties": {
+        "p": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/P"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Tree": {
+      "additionalProperties": false,
+      "properties": {
+        "kids": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Tree"
+          },
+          "type": "object"
+        },
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tree"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kids"
+      ],
+      "type": "object"
+    },
+    "X": {
+      "additionalProperties": false,
+      "properties": {
+        "ys": {
+          "items": {
+            "$ref": "#/$defs/Y"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "ys"
+      ],
+      "type": "object"
+    },
+    "Y": {
+      "additionalProperties": false,
+      "properties": {
+        "xs": {
+          "items": {
+            "$ref": "#/$defs/X"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "xs"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "walk",
+      "params": [
+        {
+          "name": "a",
+          "schema": {
+            "$ref": "#/$defs/A"
+          }
+        },
+        {
+          "name": "node",
+          "schema": {
+            "$ref": "#/$defs/Node"
+          }
+        },
+        {
+          "name": "p",
+          "schema": {
+            "$ref": "#/$defs/P"
+          }
+        },
+        {
+          "name": "tree",
+          "schema": {
+            "$ref": "#/$defs/Tree"
+          }
+        },
+        {
+          "name": "x",
+          "schema": {
+            "$ref": "#/$defs/X"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Node"
+      }
+    }
+  ],
+  "name": "Graphs",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

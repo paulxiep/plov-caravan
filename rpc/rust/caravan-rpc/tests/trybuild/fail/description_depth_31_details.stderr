@@ -1,0 +1,5 @@
+error: ../descriptions/depth-31-details.interface.json: errors.Deep.details: the path through $defs.Details.field nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+  --> tests/trybuild/fail/description_depth_31_details.rs:28:23
+   |
+28 | #[wagon(description = "../descriptions/depth-31-details.interface.json")]
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

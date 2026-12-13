@@ -1,0 +1,26 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "tag",
+      "params": [
+        {
+          "default": [
+            "a",
+            "b"
+          ],
+          "name": "tags",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

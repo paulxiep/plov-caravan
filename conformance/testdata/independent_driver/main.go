@@ -1,6 +1,10 @@
 // Command independent_driver is a clean-room external client driver written
 // solely against wire/wire-v2.md using only the Go standard library (zero
 // imports from caravan/conformance or caravan/conformance/wire).
+//
+// With --description it speaks for the interface description in that file:
+// it reads only the file's "name" and "version" and sends
+// X-Caravan-Rpc-Interface: <name>@<version> instead of the bare name.
 package main
 
 import (
@@ -57,11 +61,22 @@ func main() {
 	vectorsPath := flag.String("vectors", "", "Path to Wire 2 vectors JSON.")
 	skipFaults := flag.Bool("skip-faults", false, "Skip vectors with peer_fault set.")
 	skipForward := flag.Bool("skip-forward", false, "Skip vectors requiring a downstream peer.")
+	descriptionPath := flag.String("description", "", "Interface description this caller speaks for; sends <name>@<version> instead of the bare name.")
 	flag.Parse()
 
 	if *targetURL == "" || *vectorsPath == "" {
-		fmt.Fprintln(os.Stderr, "usage: independent_driver --target-url <url> --vectors <path>")
+		fmt.Fprintln(os.Stderr, "usage: independent_driver --target-url <url> --vectors <path> [--description <file>]")
 		os.Exit(2)
+	}
+
+	interfaceHeader := "Conformance"
+	if *descriptionPath != "" {
+		identity, err := readIdentity(*descriptionPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "read description: %v\n", err)
+			os.Exit(1)
+		}
+		interfaceHeader = identity
 	}
 
 	raw, err := os.ReadFile(*vectorsPath)
@@ -94,7 +109,7 @@ func main() {
 		if *skipForward && v.RequiresForwardPeer {
 			continue
 		}
-		out := executeCall(httpClient, base, vf.SharedToken, v)
+		out := executeCall(httpClient, base, vf.SharedToken, interfaceHeader, v)
 		if err := enc.Encode(out); err != nil {
 			fmt.Fprintf(os.Stderr, "encode outcome: %v\n", err)
 			os.Exit(1)
@@ -102,7 +117,28 @@ func main() {
 	}
 }
 
-func executeCall(hc *http.Client, baseURL, defaultToken string, v vector) outcome {
+// readIdentity returns "<name>@<version>" from an interface description. It
+// reads those two members and nothing else; the description's other content
+// is for callers that decode by it.
+func readIdentity(path string) (string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	var d struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return "", err
+	}
+	if d.Name == "" || d.Version == "" {
+		return "", fmt.Errorf("%s: no \"name\" or \"version\"", path)
+	}
+	return d.Name + "@" + d.Version, nil
+}
+
+func executeCall(hc *http.Client, baseURL, defaultToken, interfaceHeader string, v vector) outcome {
 	omit := make(map[string]struct{}, len(v.OmitArgs))
 	for _, k := range v.OmitArgs {
 		omit[k] = struct{}{}
@@ -132,7 +168,7 @@ func executeCall(hc *http.Client, baseURL, defaultToken string, v vector) outcom
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Caravan-Rpc-Version", "2")
-	req.Header.Set("X-Caravan-Rpc-Interface", "Conformance")
+	req.Header.Set("X-Caravan-Rpc-Interface", interfaceHeader)
 	token := defaultToken
 	if v.Token != nil {
 		token = *v.Token

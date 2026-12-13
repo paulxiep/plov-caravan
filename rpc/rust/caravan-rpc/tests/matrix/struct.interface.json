@@ -1,0 +1,546 @@
+{
+  "$defs": {
+    "Holder": {
+      "additionalProperties": false,
+      "properties": {
+        "a": {
+          "$ref": "#/$defs/Leaf"
+        },
+        "b": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Leaf"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "c": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Leaf"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "d": {
+          "items": {
+            "$ref": "#/$defs/Leaf"
+          },
+          "type": "array"
+        },
+        "e": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Leaf"
+          },
+          "type": "object"
+        },
+        "f": {
+          "$ref": "#/$defs/Inner"
+        },
+        "g": {
+          "items": {
+            "$ref": "#/$defs/Inner"
+          },
+          "type": "array"
+        },
+        "h": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Inner"
+          },
+          "type": "object"
+        },
+        "i": {
+          "$ref": "#/$defs/Leaf"
+        }
+      },
+      "required": [
+        "a",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "i"
+      ],
+      "type": "object"
+    },
+    "Inner": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "$ref": "#/$defs/Leaf"
+        }
+      },
+      "required": [
+        "v"
+      ],
+      "type": "object"
+    },
+    "Leaf": {
+      "additionalProperties": false,
+      "properties": {
+        "n": {
+          "type": "integer"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "n"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "Boxed": {
+      "details": {
+        "$ref": "#/$defs/Leaf"
+      }
+    },
+    "Deep": {
+      "details": {
+        "items": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Leaf"
+          },
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "Hash": {
+      "details": {
+        "additionalProperties": {
+          "$ref": "#/$defs/Leaf"
+        },
+        "type": "object"
+      }
+    },
+    "List": {
+      "details": {
+        "items": {
+          "$ref": "#/$defs/Leaf"
+        },
+        "type": "array"
+      }
+    },
+    "Plain": {
+      "details": {
+        "$ref": "#/$defs/Leaf"
+      }
+    },
+    "Tree": {
+      "details": {
+        "additionalProperties": {
+          "$ref": "#/$defs/Leaf"
+        },
+        "type": "object"
+      }
+    },
+    "Whole": {
+      "details": {
+        "$ref": "#/$defs/Holder"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "boxed",
+      "params": [
+        {
+          "default": {
+            "n": 7,
+            "note": "x"
+          },
+          "name": "v",
+          "schema": {
+            "$ref": "#/$defs/Leaf"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Leaf"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "deep",
+      "params": [
+        {
+          "default": [
+            {
+              "k": {
+                "n": 7,
+                "note": "x"
+              }
+            }
+          ],
+          "name": "v",
+          "schema": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/$defs/Leaf"
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Leaf"
+          },
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "fail",
+      "params": [
+        {
+          "name": "which",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "details",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "hash",
+      "params": [
+        {
+          "default": {
+            "k": {
+              "n": 7,
+              "note": "x"
+            }
+          },
+          "name": "v",
+          "schema": {
+            "additionalProperties": {
+              "$ref": "#/$defs/Leaf"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "$ref": "#/$defs/Leaf"
+        },
+        "type": "object"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "list",
+      "params": [
+        {
+          "default": [
+            {
+              "n": 7,
+              "note": "x"
+            }
+          ],
+          "name": "v",
+          "schema": {
+            "items": {
+              "$ref": "#/$defs/Leaf"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "$ref": "#/$defs/Leaf"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "opt",
+      "params": [
+        {
+          "default": {
+            "n": 7,
+            "note": "x"
+          },
+          "name": "v",
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Leaf"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ],
+      "result": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Leaf"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "opt_list",
+      "params": [
+        {
+          "default": [
+            {
+              "n": 7,
+              "note": "x"
+            }
+          ],
+          "name": "v",
+          "schema": {
+            "items": {
+              "$ref": "#/$defs/Leaf"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "$ref": "#/$defs/Leaf"
+        },
+        "type": [
+          "array",
+          "null"
+        ]
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "plain",
+      "params": [
+        {
+          "default": {
+            "n": 7,
+            "note": "x"
+          },
+          "name": "v",
+          "schema": {
+            "$ref": "#/$defs/Leaf"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Leaf"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "tree",
+      "params": [
+        {
+          "default": {
+            "k": {
+              "n": 7,
+              "note": "x"
+            }
+          },
+          "name": "v",
+          "schema": {
+            "additionalProperties": {
+              "$ref": "#/$defs/Leaf"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "$ref": "#/$defs/Leaf"
+        },
+        "type": "object"
+      }
+    },
+    {
+      "errors": [
+        "Boxed",
+        "Deep",
+        "Hash",
+        "List",
+        "Plain",
+        "Tree",
+        "Whole"
+      ],
+      "name": "whole",
+      "params": [
+        {
+          "default": {
+            "a": {
+              "n": 7,
+              "note": "x"
+            },
+            "b": {
+              "n": 7,
+              "note": "x"
+            },
+            "c": {
+              "n": 7,
+              "note": "x"
+            },
+            "d": [
+              {
+                "n": 7,
+                "note": "x"
+              }
+            ],
+            "e": {
+              "k": {
+                "n": 7,
+                "note": "x"
+              }
+            },
+            "f": {
+              "v": {
+                "n": 7,
+                "note": "x"
+              }
+            },
+            "g": [
+              {
+                "v": {
+                  "n": 7,
+                  "note": "x"
+                }
+              }
+            ],
+            "h": {
+              "k": {
+                "v": {
+                  "n": 7,
+                  "note": "x"
+                }
+              }
+            },
+            "i": {
+              "n": 7,
+              "note": "x"
+            }
+          },
+          "name": "v",
+          "schema": {
+            "$ref": "#/$defs/Holder"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Holder"
+      }
+    }
+  ],
+  "name": "MatrixStruct",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

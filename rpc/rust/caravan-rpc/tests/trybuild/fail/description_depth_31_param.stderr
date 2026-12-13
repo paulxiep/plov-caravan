@@ -1,0 +1,5 @@
+error: ../descriptions/depth-31-param.interface.json: method `take`, parameter `value`: the type nests 31 levels, counting each list, map and nullable level and each struct it enters, and Rust typed bindings support at most 30 along one path; the description is valid, but deeper than this SDK supports
+  --> tests/trybuild/fail/description_depth_31_param.rs:18:27
+   |
+18 |     fn take(&self, value: Deep) -> Result<i64, caravan_rpc::RpcError>;
+   |                           ^^^^

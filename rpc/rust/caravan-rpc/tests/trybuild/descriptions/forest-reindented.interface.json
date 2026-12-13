@@ -1,0 +1,43 @@
+{
+    "$defs": {
+        "Node": {
+            "additionalProperties": false,
+            "properties": {
+                "children": {
+                    "items": {
+                        "$ref": "#/$defs/Node"
+                    },
+                    "type": "array"
+                },
+                "label": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "children",
+                "label"
+            ],
+            "type": "object"
+        }
+    },
+    "format": "build.caravanserai.interface",
+    "methods": [
+        {
+            "name": "grow",
+            "params": [
+                {
+                    "name": "root",
+                    "schema": {
+                        "$ref": "#/$defs/Node"
+                    }
+                }
+            ],
+            "result": {
+                "$ref": "#/$defs/Node"
+            }
+        }
+    ],
+    "name": "Forest",
+    "schemaVersion": "0.1.0",
+    "version": "2.0.0"
+}

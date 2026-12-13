@@ -10,10 +10,11 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/paulxiep/caravan/conformance/wire/description"
 )
 
 // AuthMode controls Step 2 bearer authentication behavior on a Server.
@@ -328,51 +329,103 @@ func checkBearerToken(authHeader, expected string, hasExpected bool) bool {
 	return hasProvided && hasExpected && eq
 }
 
+// checkInterfaceHeader is Step 5. A bare provider (no version) serves only
+// the bare name. A described provider serves "<Interface>@<M.n.p>" of the
+// same name and major with a minor not above its own; every refusal names
+// the provider's identity exactly once, as a token, and none repeats the
+// caller's header as a token of its own (a valid caller version alone may
+// appear).
 func checkInterfaceHeader(header, ifaceName, providerVersion string) error {
+	if providerVersion == "" {
+		return checkBareInterfaceHeader(header, ifaceName)
+	}
+	identity := ifaceName + "@" + providerVersion
+	message := describedRefusal(header, ifaceName, providerVersion, identity)
+	if message == "" {
+		return nil
+	}
+	return errors.New(withoutEcho(message, header, identity))
+}
+
+// checkBareInterfaceHeader is Step 5 for a provider with no version: it
+// serves only the bare name, in its long-standing wording.
+func checkBareInterfaceHeader(header, ifaceName string) error {
 	if header == "" {
 		return fmt.Errorf("missing %s header", HeaderInterface)
 	}
-	if providerVersion == "" {
-		if header != ifaceName {
-			return fmt.Errorf("expected %s: %s", HeaderInterface, ifaceName)
-		}
-		return nil
-	}
-	callerIface, callerVer, hasAt := strings.Cut(header, "@")
-	if !hasAt || callerIface != ifaceName {
-		return fmt.Errorf("interface mismatch: provider serves %s@%s", ifaceName, providerVersion)
-	}
-	pMaj, pMin, _, err := parseSemver(providerVersion)
-	if err != nil {
-		return fmt.Errorf("invalid provider version %q", providerVersion)
-	}
-	cMaj, cMin, _, err := parseSemver(callerVer)
-	if err != nil {
-		return fmt.Errorf("invalid caller version %q; provider serves %s@%s", callerVer, ifaceName, providerVersion)
-	}
-	if cMaj != pMaj || cMin > pMin {
-		return fmt.Errorf("incompatible caller version %s; provider serves %s@%s", callerVer, ifaceName, providerVersion)
+	if header != ifaceName {
+		return fmt.Errorf("expected %s: %s", HeaderInterface, ifaceName)
 	}
 	return nil
 }
 
-func parseSemver(v string) (int, int, int, error) {
-	parts := strings.Split(v, ".")
-	if len(parts) != 3 {
-		return 0, 0, 0, errors.New("expected M.n.p")
+// describedRefusal is the refusal sentence of a described provider for
+// header, or "" when the header is served.
+func describedRefusal(header, ifaceName, providerVersion, identity string) string {
+	if header == "" {
+		return fmt.Sprintf("missing %s header; provider serves %s", HeaderInterface, identity)
 	}
-	var components [3]int
-	for i, part := range parts {
-		if part == "" || part[0] < '0' || part[0] > '9' || (len(part) > 1 && part[0] == '0') {
-			return 0, 0, 0, errors.New("invalid version component")
-		}
-		n, err := strconv.Atoi(part)
-		if err != nil {
-			return 0, 0, 0, errors.New("invalid version component")
-		}
-		components[i] = n
+	provider, err := description.ParseVersion(providerVersion)
+	if err != nil {
+		return fmt.Sprintf("provider version is not M.n.p; provider serves %s", identity)
 	}
-	return components[0], components[1], components[2], nil
+	callerIface, callerVer, hasAt := strings.Cut(header, "@")
+	if !hasAt || callerIface != ifaceName {
+		return fmt.Sprintf("interface mismatch: provider serves %s", identity)
+	}
+	caller, err := description.ParseVersion(callerVer)
+	if err != nil {
+		return fmt.Sprintf("caller version is not M.n.p; provider serves %s", identity)
+	}
+	if !provider.Serves(caller) {
+		return fmt.Sprintf("incompatible caller version %s; provider serves %s", caller, identity)
+	}
+	return ""
+}
+
+// inIdentity reports whether b can belong to an identity: a letter, a digit,
+// "@", ".", "_", "-" or "+".
+func inIdentity(b byte) bool {
+	return b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' || b >= '0' && b <= '9' ||
+		b == '@' || b == '.' || b == '_' || b == '-' || b == '+'
+}
+
+// tokenAt is the offset of the first occurrence of tok in text that is a
+// token of its own (bounded on both sides by the ends of text or a character
+// outside inIdentity), or -1.
+func tokenAt(text, tok string) int {
+	for start := 0; tok != "" && start < len(text); {
+		j := strings.Index(text[start:], tok)
+		if j < 0 {
+			break
+		}
+		at := start + j
+		end := at + len(tok)
+		if (at == 0 || !inIdentity(text[at-1])) && (end == len(text) || !inIdentity(text[end])) {
+			return at
+		}
+		start = at + 1
+	}
+	return -1
+}
+
+// withoutEcho is message, unless it repeats the caller's header as a token of
+// its own. named is what the answer must name (the provider's identity); it is
+// taken out before looking, so a header that contains it is not mistaken for
+// an echo. A message whose prose happens to spell the header (a header
+// "serves", say) gives way to named alone.
+func withoutEcho(message, header, named string) string {
+	if header == "" {
+		return message
+	}
+	rest := message
+	if at := tokenAt(message, named); at >= 0 {
+		rest = message[:at] + " " + message[at+len(named):]
+	}
+	if tokenAt(rest, header) >= 0 {
+		return named
+	}
+	return message
 }
 
 func writeWireError(w http.ResponseWriter, status int, code, message string) {

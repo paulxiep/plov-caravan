@@ -1,0 +1,5 @@
+error: ../descriptions/drift.interface.json: methods.ping is described, but this trait has no method with that wire name
+  --> tests/trybuild/fail/description_drift_method_missing.rs:11:11
+   |
+11 | pub trait Drift: Send + Sync {
+   |           ^^^^^

@@ -1,10 +1,8 @@
 error[E0603]: module `__caravan_ledger_wire_client` is private
   --> tests/trybuild/fail/no_dispatch_outside_the_declaring_module.rs:19:21
    |
-19 |     let _ = wagons::__caravan_ledger_wire_client::Method::balance;
-   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^          ------- unit variant `balance` is not publicly re-exported
-   |                     |
-   |                     private module
+19 |     let _ = wagons::__caravan_ledger_wire_client::__CaravanMethod::balance;
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ private module    ------- unit variant `balance` is not publicly re-exported
    |
 note: the module `__caravan_ledger_wire_client` is defined here
   --> tests/trybuild/fail/no_dispatch_outside_the_declaring_module.rs:9:5

@@ -1,0 +1,5 @@
+error: WagonError: a declared error has two fields, `message: String` and, when the description declares details, `details: T`; `LimitExceeded` has `retry_after`
+ --> tests/trybuild/fail/description_error_field_other.rs:6:38
+  |
+6 |     LimitExceeded { message: String, retry_after: i64 },
+  |                                      ^^^^^^^^^^^^^^^^

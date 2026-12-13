@@ -1,0 +1,25 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "move",
+      "params": [
+        {
+          "name": "to",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "from",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

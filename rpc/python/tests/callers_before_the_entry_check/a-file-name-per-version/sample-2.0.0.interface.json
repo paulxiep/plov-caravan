@@ -1,0 +1,84 @@
+{
+  "$defs": {
+    "Gone": {
+      "enum": [
+        "x"
+      ],
+      "type": "string"
+    },
+    "Item": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "Kind": {
+      "enum": [
+        "a",
+        "b"
+      ],
+      "type": "string"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "add",
+      "params": [
+        {
+          "name": "item",
+          "schema": {
+            "$ref": "#/$defs/Item"
+          }
+        },
+        {
+          "default": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "name": "note",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "name": "gone",
+      "params": [
+        {
+          "name": "g",
+          "schema": {
+            "$ref": "#/$defs/Gone"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "kind",
+      "params": [
+        {
+          "name": "k",
+          "schema": {
+            "$ref": "#/$defs/Kind"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "2.0.0"
+}

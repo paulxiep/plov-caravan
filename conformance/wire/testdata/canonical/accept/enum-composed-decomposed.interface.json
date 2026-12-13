@@ -1,0 +1,28 @@
+{
+  "$defs": {
+    "Spelling": {
+      "enum": [
+        "é",
+        "é"
+      ],
+      "type": "string"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "set",
+      "params": [
+        {
+          "name": "value",
+          "schema": {
+            "$ref": "#/$defs/Spelling"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Sample",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}
