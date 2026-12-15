@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Marker text in strings, comments, docstrings, raw strings and doc comments is never a marker."
+}

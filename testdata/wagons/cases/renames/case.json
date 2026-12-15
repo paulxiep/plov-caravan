@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "An import that renames the SDK's marker or crate is not followed: one warning at the import, nothing for the renamed use."
+}

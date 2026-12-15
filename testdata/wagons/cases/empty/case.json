@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A tree with no Python or Rust file gives an empty list."
+}

@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Every directory below the root is scanned; rows sort by the bytes of the path, so rules.rs comes before rules/discounts.rs."
+}

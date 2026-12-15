@@ -1,0 +1,5 @@
+{
+  "dir": ["app"],
+  "exclude": ["app/vendor"],
+  "shows": "A description under an exclusion is outside the scan; nothing below the exclusion is read."
+}

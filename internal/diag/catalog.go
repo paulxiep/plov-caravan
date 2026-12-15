@@ -1,0 +1,96 @@
+package diag
+
+// Code is one entry of the catalog: a diagnostic code with its area, severity
+// and one-line meaning. Its fields are unexported and the only values are the
+// package variables below, so a code outside the catalog cannot be built by
+// accident. The zero Code is not in the catalog; New gives it an empty code.
+type Code struct {
+	name     string
+	area     string
+	severity Severity
+	meaning  string
+}
+
+// String returns the code, "<area>.<name>".
+func (c Code) String() string { return c.name }
+
+// Area returns the part of the code before the dot.
+func (c Code) Area() string { return c.area }
+
+// Severity returns the severity every diagnostic of this code carries.
+func (c Code) Severity() Severity { return c.severity }
+
+// Meaning returns the one-line meaning of the code.
+func (c Code) Meaning() string { return c.meaning }
+
+func entry(area, name string, s Severity, meaning string) Code {
+	return Code{name: area + "." + name, area: area, severity: s, meaning: meaning}
+}
+
+// The area "wagons": the wagon list.
+var (
+	WagonsOptionsInvalid         = entry("wagons", "options-invalid", SeverityError, "an invalid Dir or Exclude entry in the options (library only)")
+	WagonsRootUnreadable         = entry("wagons", "root-unreadable", SeverityError, "a component of the starting directory is missing, a link, or not a directory, or the directory cannot be listed")
+	WagonsPathUnreadable         = entry("wagons", "path-unreadable", SeverityError, "a directory cannot be listed, a source file cannot be read or is too large, or a name cannot be written as a portable path")
+	WagonsSourceMalformed        = entry("wagons", "source-malformed", SeverityError, "a source file cannot be split into tokens")
+	WagonsMarkerMalformed        = entry("wagons", "marker-malformed", SeverityError, "a marker repeats an argument, has an unknown argument, or has a combination the SDK refuses")
+	WagonsMarkerNotLiteral       = entry("wagons", "marker-not-literal", SeverityError, "a marker argument or pin cannot be established from literals")
+	WagonsMarkerConflict         = entry("wagons", "marker-conflict", SeverityError, "two markers on one class or trait state different facts")
+	WagonsNameInvalid            = entry("wagons", "name-invalid", SeverityError, "the interface name is not valid")
+	WagonsDescriptionName        = entry("wagons", "description-name", SeverityError, "the description path is empty or absolute, does not end .interface.json, or has no name before it")
+	WagonsDescriptionOutsideScan = entry("wagons", "description-outside-scan", SeverityError, "the description path leaves the root, passes through a link, or falls below an exclusion")
+	WagonsDescriptionMissing     = entry("wagons", "description-missing", SeverityError, "there is no regular file at the description path")
+	WagonsDescriptionUnreadable  = entry("wagons", "description-unreadable", SeverityError, "the description cannot be read or is too large")
+	WagonsDescriptionInvalid     = entry("wagons", "description-invalid", SeverityError, "the description reader refuses the bytes")
+	WagonsNameMismatch           = entry("wagons", "name-mismatch", SeverityError, "the description's name is not the marker's")
+	WagonsMarkerNotListed        = entry("wagons", "marker-not-listed", SeverityWarning, "a marker is outside what the scan can list, so nothing is listed for it")
+)
+
+// catalog lists every code, in the order of the contract's table.
+var catalog = []Code{
+	WagonsOptionsInvalid,
+	WagonsRootUnreadable,
+	WagonsPathUnreadable,
+	WagonsSourceMalformed,
+	WagonsMarkerMalformed,
+	WagonsMarkerNotLiteral,
+	WagonsMarkerConflict,
+	WagonsNameInvalid,
+	WagonsDescriptionName,
+	WagonsDescriptionOutsideScan,
+	WagonsDescriptionMissing,
+	WagonsDescriptionUnreadable,
+	WagonsDescriptionInvalid,
+	WagonsNameMismatch,
+	WagonsMarkerNotListed,
+}
+
+// areas lists the areas the catalog uses.
+var areas = []string{"wagons"}
+
+// Codes returns a copy of the catalog.
+func Codes() []Code { return append([]Code(nil), catalog...) }
+
+// Areas returns a copy of the list of areas the catalog uses.
+func Areas() []string { return append([]string(nil), areas...) }
+
+// Lookup returns the catalog entry for a code string.
+func Lookup(code string) (Code, bool) {
+	for _, c := range catalog {
+		if c.name == code {
+			return c, true
+		}
+	}
+	return Code{}, false
+}
+
+// New builds a Diagnostic of a catalog code: Code and Severity come from the
+// catalog. The caller sets File, Line, Column, Pointer and Hint as needed. A
+// zero Code (not in the catalog) gives an empty Code and SeverityError.
+func New(c Code, message string) Diagnostic {
+	sev := c.severity
+	if sev == 0 {
+		sev = SeverityError
+	}
+	return Diagnostic{Severity: sev, Code: c.name, Message: message}
+}

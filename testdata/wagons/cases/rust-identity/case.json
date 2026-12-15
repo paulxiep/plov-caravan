@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Rust identity: use crate::wagon, a local mod caravan_rpc beside use caravan_rpc::wagon and beside the glob (warned at the mod), extern crate as caravan_rpc, a module that does not inherit, a file macro named include_interface are warned; use ::caravan_rpc::wagon still holds beside a local mod; another crate's path is silent."
+}

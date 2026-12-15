@@ -1,0 +1,5 @@
+{
+  "dir": ["app"],
+  "exclude": ["app/vendor", "app/tests", "app/vendor", "lib", "app/gone"],
+  "shows": "Exclusions are echoed relative to the root, deduplicated and sorted; one outside the root is absent, one naming nothing is present; nothing below them is read."
+}

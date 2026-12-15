@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Two SDK markers stating equal facts give one row at the first; stating different facts, a conflict and no row."
+}

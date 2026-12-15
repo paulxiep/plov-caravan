@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Rust R1: bare, qualified and absolute paths, local and identity, name = \"...\", a raw description literal, attributes, doc comments and visibility between, and a trait in an inline module with its own use."
+}

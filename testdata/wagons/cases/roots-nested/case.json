@@ -1,0 +1,5 @@
+{
+  "dir": [".", "app"],
+  "exclude": [],
+  "shows": "One tree scanned from two roots, one inside the other: one record per root, in argument order, every path relative to its own root."
+}

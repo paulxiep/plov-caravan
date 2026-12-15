@@ -1,0 +1,5 @@
+{
+  "dir": ["app"],
+  "exclude": [],
+  "shows": "A description reached through .. outside the root is refused, even when the path comes back into the root."
+}

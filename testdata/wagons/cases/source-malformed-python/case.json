@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A Python file that cannot be split into tokens gives one error at the token and nothing else from that file."
+}

@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"wagons.marker-malformed","column":1,"file":"a.py","message":"the marker is not in a form the SDK documents","severity":"error"}],"excluded":[],"format":"build.caravanserai.wagons","root":".","schemaVersion":"0.1.0","wagons":[]}

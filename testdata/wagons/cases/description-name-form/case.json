@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A description literal that is empty, absolute, not ending .interface.json (compared byte for byte) or with nothing before that suffix is refused in both languages."
+}

@@ -1,0 +1,5 @@
+{
+  "dir": [".", "app"],
+  "exclude": ["app"],
+  "shows": "The same two roots with app excluded: echoed as app for the outer root and as . for app itself, where nothing is read."
+}

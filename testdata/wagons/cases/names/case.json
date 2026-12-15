@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Names: lower-case and underscored ASCII names kept where the rule allows; 128 characters kept, 129 refused; non-ASCII refused; Rust r# removed; a Rust name that is not portable refused unless local."
+}

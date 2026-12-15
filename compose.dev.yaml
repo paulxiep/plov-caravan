@@ -59,6 +59,25 @@ services:
         node tools/schema-check/check.ts schema/interface.json testdata/interface/schema
         node tools/schema-check/check.ts schema/interface.json testdata/interface/semantic
 
+        # 2d. The wagon list: schema/wagons.json against its structural fixtures and against every record of every expected
+        #     list (one record per line, so each line is checked as its own file); then the byte check, which needs no
+        #     schema: each expected list is its RFC 8785 bytes, sorted as the format states, with known codes, and every
+        #     code is shown by a case or named in the README as constructed by the test.
+        node tools/schema-check/check.ts schema/wagons.json testdata/wagons/schema
+        mkdir /tmp/wagons-records
+        manifest="{"; sep=""
+        for f in testdata/wagons/cases/*/expected.json; do
+          c=$$(basename "$$(dirname "$$f")"); n=0
+          while IFS= read -r line; do
+            n=$$((n+1)); printf '%s\n' "$$line" > "/tmp/wagons-records/$$c-$$n.json"
+            manifest="$$manifest$$sep\"$$c-$$n.json\":{\"schema\":\"accept\"}"; sep=","
+          done < "$$f"
+        done
+        printf '%s}\n' "$$manifest" > /tmp/wagons-records/expect.json
+        node tools/schema-check/check.ts schema/wagons.json /tmp/wagons-records
+        (cd tools/schema-check && node --test wagons-bytes.test.ts)
+        node tools/schema-check/wagons-bytes.ts testdata/wagons/cases testdata/wagons/README.md
+
         # 3. Verify conformance kit, Go reference peer, and independent external driver.
         go -C conformance vet ./...
         go -C conformance test -race -v ./... ./testdata/independent_driver
@@ -285,5 +304,11 @@ services:
         cat /tmp/export-build.log
         grep -q '^test result: ok\. 8 passed; 0 failed;' /tmp/export-build.log || { echo "FAIL: expected 8 passed; 0 failed" >&2; exit 1; }
 
-        # 9. Verify existing compiler tests remain green.
-        go test ./internal/...
+        # 9. The compiler's packages and the root package (diagnostics and errors): vet, tests with the race detector,
+        #    and no panic( in the non-test Go files of internal/diag and the root package.
+        go vet .
+        go test -race ./internal/... .
+        test -d internal/diag
+        if grep -nE 'panic[[:space:]]*\(' /dev/null $$(find internal/diag -name '*.go' ! -name '*_test.go') $$(find . -maxdepth 1 -name '*.go' ! -name '*_test.go'); then
+          echo "FAIL: panic( in a non-test Go file of internal/diag or the root package" >&2; exit 1
+        fi

@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Every Rust argument fault, one error each, for #[wagon(...)] and include_interface!; a fault inside cfg_attr stands at the # of the whole attribute."
+}

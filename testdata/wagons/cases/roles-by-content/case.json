@@ -1,0 +1,5 @@
+{
+  "dir": [".", "callers/billing", "mixed", "web"],
+  "exclude": [],
+  "shows": "What a file holds decides, never its folder's name: a provider below callers/ gives a row; code that only calls gives rows for a hand-written trait and for include_interface! without caller, and none with caller; a crate that declares one interface and calls another gives one row. The same from the outer root and from each inner one."
+}

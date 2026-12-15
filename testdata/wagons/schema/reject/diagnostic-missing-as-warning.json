@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"wagons.description-missing","column":1,"file":"a.py","line":4,"message":"there is no description at \"x.interface.json\"","severity":"warning"}],"excluded":[],"format":"build.caravanserai.wagons","root":".","schemaVersion":"0.1.0","wagons":[]}

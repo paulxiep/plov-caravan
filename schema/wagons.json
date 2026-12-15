@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://caravanserai.build/schema/wagons.json",
+  "title": "Caravan wagon list, format build.caravanserai.wagons 0.1.0",
+  "description": "The structure of one wagon-list record: the wagons declared in the source below one root, and the scan's diagnostics. JSON Schema sees parsed values, so it cannot express the rest, which wire/wagons.md states: the byte form (RFC 8785 plus one line feed); the order of wagons (by file, then line, then position in the line) and of diagnostics (by file, absent first, then line, column, code, message); that each declaration gives at most one row and one diagnostic; that a row's facts follow the marker rules; that a description's digest is the SHA-256 of its file; that excluded is sorted; and which severity a code not yet known to this version carries.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["diagnostics", "excluded", "format", "root", "schemaVersion", "wagons"],
+  "properties": {
+    "diagnostics": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/diagnostic" }
+    },
+    "excluded": {
+      "description": "The exclusions applied within root, relative to root; \".\" when root itself is excluded, and then nothing is read.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "anyOf": [
+          { "const": "." },
+          { "$ref": "#/$defs/relativePath" }
+        ]
+      }
+    },
+    "format": { "const": "build.caravanserai.wagons" },
+    "root": {
+      "description": "The directory scanned, exactly as given.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\u0000]+$"
+    },
+    "schemaVersion": { "const": "0.1.0" },
+    "wagons": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/wagon" }
+    }
+  },
+  "if": {
+    "required": ["excluded"],
+    "properties": { "excluded": { "type": "array", "contains": { "const": "." } } }
+  },
+  "then": {
+    "properties": { "wagons": { "type": "array", "maxItems": 0 } }
+  },
+  "$defs": {
+    "relativePath": {
+      "description": "A slash-separated path relative to root: no empty, \".\" or \"..\" component, no backslash, colon or NUL.",
+      "type": "string",
+      "pattern": "^(?!\\.\\.?(/|$))[^/\\\\:\\u0000]+(/(?!\\.\\.?(/|$))[^/\\\\:\\u0000]+)*$"
+    },
+    "wagon": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "file", "interface", "language", "line", "markedLocal"],
+      "properties": {
+        "description": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/description" }
+          ]
+        },
+        "file": { "$ref": "#/$defs/relativePath" },
+        "interface": {
+          "description": "An ASCII identifier of at most 128 characters; the portable interface name whenever description is not null.",
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "language": {
+          "description": "python or rust in this version; an open value, so a later SDK adds rows with a new value.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*$"
+        },
+        "line": { "type": "integer", "minimum": 1 },
+        "markedLocal": { "type": "boolean" }
+      },
+      "if": {
+        "properties": { "description": { "type": "object" } }
+      },
+      "then": {
+        "properties": { "interface": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" } }
+      }
+    },
+    "description": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digest", "path", "version"],
+      "properties": {
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "path": {
+          "allOf": [
+            { "$ref": "#/$defs/relativePath" },
+            { "type": "string", "pattern": "(^|/)[^/]+\\.interface\\.json$" }
+          ]
+        },
+        "version": {
+          "description": "M.n.p as wire/interface.md states it; a reader also bounds each component.",
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,15})\\.(0|[1-9][0-9]{0,15})\\.(0|[1-9][0-9]{0,15})$"
+        }
+      }
+    },
+    "diagnostic": {
+      "description": "A finding. column needs line, and line needs file. The listing never sets pointer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message", "severity"],
+      "properties": {
+        "code": {
+          "description": "<area>.<name>; never reused. wagons.options-invalid is returned without a record, so it never appears in one.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*$",
+          "not": { "const": "wagons.options-invalid" }
+        },
+        "column": {
+          "description": "Counted in UTF-8 bytes from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "file": { "$ref": "#/$defs/relativePath" },
+        "hint": { "type": "string", "minLength": 1 },
+        "line": { "type": "integer", "minimum": 1 },
+        "message": { "type": "string", "minLength": 1 },
+        "severity": { "enum": ["error", "warning"] }
+      },
+      "dependentRequired": {
+        "column": ["line"],
+        "line": ["file"]
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["code"],
+            "properties": { "code": { "const": "wagons.marker-not-listed" } }
+          },
+          "then": {
+            "properties": { "severity": { "const": "warning" } }
+          }
+        },
+        {
+          "if": {
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "enum": [
+                  "wagons.root-unreadable",
+                  "wagons.path-unreadable",
+                  "wagons.source-malformed",
+                  "wagons.marker-malformed",
+                  "wagons.marker-not-literal",
+                  "wagons.marker-conflict",
+                  "wagons.name-invalid",
+                  "wagons.description-name",
+                  "wagons.description-outside-scan",
+                  "wagons.description-missing",
+                  "wagons.description-unreadable",
+                  "wagons.description-invalid",
+                  "wagons.name-mismatch"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": { "severity": { "const": "error" } }
+          }
+        }
+      ]
+    }
+  }
+}

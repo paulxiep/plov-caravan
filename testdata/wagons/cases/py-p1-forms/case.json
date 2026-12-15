@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Python P1: @wagon bare and called, qualified by caravan_rpc, by an alias from import caravan_rpc as Q, and imported in a parenthesized list."
+}
