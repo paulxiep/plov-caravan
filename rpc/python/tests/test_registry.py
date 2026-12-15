@@ -52,8 +52,12 @@ def test_provide_rejects_non_wagon_interface():
 
 
 def test_lookup_unregistered_raises_clear_error():
-    with pytest.raises(LookupError, match="LLMExtraction"):
+    with pytest.raises(LookupError) as raised:
         _registry.lookup(LLMExtraction)
+    assert str(raised.value) == (
+        "LLMExtraction has no provider in this process; provide one where LLMExtraction is declared, "
+        "or name a remote one in its CARAVAN_RPC_PEER_LLM_EXTRACTION setting."
+    )
 
 
 def test_provide_last_write_wins():

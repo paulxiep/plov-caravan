@@ -1,5 +1,5 @@
 //! Integration tests for the `caravan-rpc` inproc registry, dispatch mode
-//! selection, `#[wagon(local)]` / `#[wagon(identity)]`, and `WagonMetadata`.
+//! selection, plain traits, and `WagonMetadata`.
 
 #![allow(dead_code)]
 
@@ -34,7 +34,7 @@ fn provide_then_client_returns_registered_impl() {
     assert_eq!(g.greet("world".to_string()).unwrap(), "HELLO, WORLD!");
     assert_eq!(
         wagon_metadata("Greeter"),
-        Some(&WagonMetadata::__new("Greeter", false, None))
+        Some(&WagonMetadata::__new("Greeter", None))
     );
 }
 
@@ -81,7 +81,12 @@ trait NeverRegistered: Send + Sync {
 fn client_reports_a_missing_provider_when_called() {
     let c = client::<dyn NeverRegistered>();
     let err = c.unreachable().unwrap_err();
-    assert!(err.to_string().contains("no impl registered"), "{err}");
+    assert!(
+        err.to_string().contains(
+            "NeverRegistered has no provider in this process: provide one where NeverRegistered is declared, or name a remote one in CARAVAN_RPC_PEER_NEVER_REGISTERED"
+        ),
+        "{err}"
+    );
 }
 
 #[wagon]
@@ -350,14 +355,22 @@ fn distinct_traits_are_keyed_independently() {
     assert_eq!(client::<dyn BetaSeam>().tag().unwrap(), "beta");
 }
 
-#[wagon(local)]
+/// An interface that stays in its process is an ordinary trait: an associated
+/// constant and a borrowed result are ordinary Rust, and Caravan knows nothing
+/// of it.
 trait LocalCounter: Send + Sync {
+    const START: usize;
+    fn label(&self) -> &str;
     fn get(&self) -> usize;
     fn incr(&self);
 }
 
-struct AtomicCounter(std::sync::atomic::AtomicUsize);
+struct AtomicCounter(std::sync::atomic::AtomicUsize, String);
 impl LocalCounter for AtomicCounter {
+    const START: usize = 0;
+    fn label(&self) -> &str {
+        &self.1
+    }
     fn get(&self) -> usize {
         self.0.load(std::sync::atomic::Ordering::SeqCst)
     }
@@ -366,70 +379,58 @@ impl LocalCounter for AtomicCounter {
     }
 }
 
-#[wagon(identity)]
-trait LegacyIdentitySeam: Send + Sync {
-    fn peek(&self) -> &str;
-}
-
 #[test]
-fn local_and_identity_wagons_register_metadata_and_run_inproc() {
-    provide::<dyn LocalCounter>(Arc::new(AtomicCounter(0.into())));
+fn a_plain_trait_is_ordinary_rust_and_not_a_wagon() {
+    let counter = AtomicCounter(AtomicCounter::START.into(), "hits".to_string());
+    let shared: Arc<dyn LocalCounterObject> = Arc::new(Holder(counter));
+    shared.bump();
+    shared.bump();
+    assert_eq!(shared.read(), ("hits", 2));
 
-    let a = client::<dyn LocalCounter>();
-    let b = client::<dyn LocalCounter>();
-    a.incr();
-    b.incr();
-    assert_eq!(a.get(), 2);
-    assert_eq!(b.get(), 2);
-
-    assert_eq!(
-        wagon_metadata("LocalCounter"),
-        Some(&WagonMetadata::__new("LocalCounter", true, None))
+    assert_eq!(wagon_metadata("LocalCounter"), None);
+    let expected = format!(
+        "{} is not a #[wagon] trait, so it has no client",
+        std::any::type_name::<dyn LocalCounterObject>()
     );
-    assert_eq!(
-        wagon_metadata("LegacyIdentitySeam"),
-        Some(&WagonMetadata::__new("LegacyIdentitySeam", true, None))
-    );
+    match client_with::<dyn LocalCounterObject>(ClientOptions::new()) {
+        Err(e @ ClientError::NotAWagon(_)) => assert_eq!(e.to_string(), expected),
+        other => panic!("expected NotAWagon, got {:?}", other.map(|_| ())),
+    }
+    assert!(try_client::<dyn LocalCounterObject>().is_none());
+    let panicked = std::panic::catch_unwind(|| client::<dyn LocalCounterObject>())
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(panicked.downcast_ref::<String>(), Some(&expected));
 }
 
-#[wagon(local)]
-trait LocalVersion: Send + Sync {
-    fn version(&self) -> i64;
+/// The object-safe view of the counter the test shares.
+trait LocalCounterObject: Send + Sync {
+    fn bump(&self);
+    fn read(&self) -> (&str, usize);
 }
 
-struct Version(i64);
-impl LocalVersion for Version {
-    fn version(&self) -> i64 {
-        self.0
+struct Holder<C>(C);
+impl<C: LocalCounter> LocalCounterObject for Holder<C> {
+    fn bump(&self) {
+        self.0.incr();
+    }
+    fn read(&self) -> (&str, usize) {
+        (self.0.label(), self.0.get())
     }
 }
 
-/// The documented exception for a `#[wagon(local)]` trait: its client is the
-/// provider registered when the client was built. Building it before
-/// `provide` panics (and `client_with` says so); after a replacement, a saved
-/// client keeps the provider it was built with and a new client gets the
-/// replacement.
-#[cfg(all(feature = "client", feature = "server"))]
+/// The SDK's own resource declarations register as wagons, and are
+/// declarations: this code may provide them.
 #[test]
-fn a_local_only_client_is_the_provider_registered_when_built() {
-    in_child!(
-        "a_local_only_client_is_the_provider_registered_when_built",
-        &[],
-        async {
-            let early = std::panic::catch_unwind(|| client::<dyn LocalVersion>());
-            let message = early.map(|_| ()).unwrap_err();
-            let message = message.downcast_ref::<String>().unwrap();
-            assert!(message.contains("no impl registered"), "{message}");
-            assert!(matches!(
-                client_with::<dyn LocalVersion>(ClientOptions::new()),
-                Err(ClientError::NoProvider(_))
-            ));
-
-            provide::<dyn LocalVersion>(Arc::new(Version(1)));
-            let saved = client::<dyn LocalVersion>();
-            provide::<dyn LocalVersion>(Arc::new(Version(2)));
-            assert_eq!(saved.version(), 1);
-            assert_eq!(client::<dyn LocalVersion>().version(), 2);
-        }
-    )
+fn the_resource_declarations_register() {
+    fn declared<T: ?Sized + caravan_rpc::Servable>() {}
+    declared::<dyn caravan_rpc::BlobStore>();
+    declared::<dyn caravan_rpc::MessageQueue>();
+    for name in ["BlobStore", "MessageQueue"] {
+        assert_eq!(
+            wagon_metadata(name),
+            Some(&WagonMetadata::__new(name, None)),
+            "{name}"
+        );
+    }
 }

@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Every Python argument fault but the retired local (py-retired-local), one error each (**x and *x included); a marker with two faults reports the malformed one first."
+}

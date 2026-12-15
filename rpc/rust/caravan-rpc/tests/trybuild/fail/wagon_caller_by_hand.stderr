@@ -1,0 +1,5 @@
+error: #[wagon(caller)] is not an argument of #[wagon]: a trait written with #[wagon] declares its interface. To call an interface declared elsewhere, generate its caller from the published description with include_interface!("<file>.interface.json", caller)
+ --> tests/trybuild/fail/wagon_caller_by_hand.rs:4:9
+  |
+4 | #[wagon(caller)]
+  |         ^^^^^^

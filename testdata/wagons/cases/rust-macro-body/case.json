@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A marker written inside a macro body is warned and not listed, whatever the macro expands to."
+}

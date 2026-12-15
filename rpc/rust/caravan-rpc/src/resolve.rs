@@ -166,7 +166,6 @@ pub enum Phase {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Registration {
     pub interface: String,
-    pub local_only: bool,
     pub provided: bool,
     pub version: Option<String>,
 }
@@ -234,7 +233,6 @@ pub enum RefusalCode {
     SettingCollision,
     PeersInvalid,
     IndirectionUnset,
-    LocalOnly,
     AuthInvalid,
     AuthProviderOnHttp,
     BindInvalid,
@@ -252,12 +250,11 @@ pub enum RefusalCode {
 
 impl RefusalCode {
     /// Every refusal code.
-    pub const ALL: [RefusalCode; 15] = [
+    pub const ALL: [RefusalCode; 14] = [
         RefusalCode::RoleInvalid,
         RefusalCode::SettingCollision,
         RefusalCode::PeersInvalid,
         RefusalCode::IndirectionUnset,
-        RefusalCode::LocalOnly,
         RefusalCode::AuthInvalid,
         RefusalCode::AuthProviderOnHttp,
         RefusalCode::BindInvalid,
@@ -277,7 +274,6 @@ impl RefusalCode {
             RefusalCode::SettingCollision => "setting-collision",
             RefusalCode::PeersInvalid => "peers-invalid",
             RefusalCode::IndirectionUnset => "indirection-unset",
-            RefusalCode::LocalOnly => "local-only",
             RefusalCode::AuthInvalid => "auth-invalid",
             RefusalCode::AuthProviderOnHttp => "auth-provider-on-http",
             RefusalCode::BindInvalid => "bind-invalid",
@@ -1250,22 +1246,8 @@ pub fn resolve(inputs: Inputs<'_>) -> Result<Snapshot, Refusal> {
         clients.insert(name.clone(), client);
     }
 
-    // 5. local-only (caller side)
-    let split_local: Vec<String> = known
-        .iter()
-        .filter(|(name, reg)| {
-            reg.local_only
-                && (callees[**name].is_remote()
-                    || clients.get(**name).is_some_and(Callee::is_remote))
-        })
-        .map(|(name, _)| name.to_string())
-        .collect();
-    if !split_local.is_empty() {
-        return Err(Refusal::new(RefusalCode::LocalOnly, split_local));
-    }
-
     if !serve_phase || served.is_empty() {
-        // 15. token-invalid (the clients being built)
+        // 13. token-invalid (the clients being built)
         check_credentials(settings, explicit, &clients, None)?;
         return Ok(Snapshot {
             role,
@@ -1280,7 +1262,7 @@ pub fn resolve(inputs: Inputs<'_>) -> Result<Snapshot, Refusal> {
 
     let mounted = serve_args.is_some_and(|a| a.mounted);
 
-    // 6. auth-invalid, 7. auth-provider-on-http
+    // 5. auth-invalid, 6. auth-provider-on-http
     let (auth_mode, auth_from) = match get(settings, AUTH) {
         Some(raw) => (
             AuthMode::parse(raw).ok_or_else(|| Refusal::new(RefusalCode::AuthInvalid, [AUTH]))?,
@@ -1298,7 +1280,7 @@ pub fn resolve(inputs: Inputs<'_>) -> Result<Snapshot, Refusal> {
         return Err(Refusal::new(RefusalCode::AuthProviderOnHttp, [AUTH]));
     }
 
-    // 8. bind-invalid, 9. bind-missing, 10. bind-conflict
+    // 7. bind-invalid, 8. bind-missing, 9. bind-conflict
     let mut bind: Option<Bind> = None;
     if runtime == Runtime::Process && !mounted {
         let port_raw = get(settings, PORT);
@@ -1357,7 +1339,7 @@ pub fn resolve(inputs: Inputs<'_>) -> Result<Snapshot, Refusal> {
         });
     }
 
-    // 11. body-limit-invalid
+    // 10. body-limit-invalid
     let body_raw = get(settings, MAX_BODY_BYTES);
     let body_setting = match body_raw {
         None => None,
@@ -1389,7 +1371,7 @@ pub fn resolve(inputs: Inputs<'_>) -> Result<Snapshot, Refusal> {
         }
     };
 
-    // 12. no-provider
+    // 11. no-provider
     let unprovided: Vec<&String> = served
         .iter()
         .filter(|n| known.get(n.as_str()).is_none_or(|r| !r.provided))
@@ -1398,16 +1380,7 @@ pub fn resolve(inputs: Inputs<'_>) -> Result<Snapshot, Refusal> {
         return Err(Refusal::new(RefusalCode::NoProvider, unprovided.into_iter().cloned()));
     }
 
-    // 13. local-only (serving side)
-    let local_served: Vec<&String> = served
-        .iter()
-        .filter(|n| known[n.as_str()].local_only)
-        .collect();
-    if !local_served.is_empty() {
-        return Err(Refusal::new(RefusalCode::LocalOnly, local_served.into_iter().cloned()));
-    }
-
-    // 14. token-missing
+    // 12. token-missing
     let mut tokens: BTreeMap<String, String> = BTreeMap::new();
     if auth_mode == AuthMode::Bearer {
         let mut missing: Vec<&String> = Vec::new();
@@ -1426,7 +1399,7 @@ pub fn resolve(inputs: Inputs<'_>) -> Result<Snapshot, Refusal> {
         }
     }
 
-    // 15. token-invalid (the clients being built, and each served token)
+    // 13. token-invalid (the clients being built, and each served token)
     check_credentials(settings, explicit, &clients, Some(&tokens))?;
 
     let mut served_sorted = served;
@@ -1447,7 +1420,7 @@ pub fn resolve(inputs: Inputs<'_>) -> Result<Snapshot, Refusal> {
     })
 }
 
-/// Check 15, `token-invalid`: every selected, non-empty bearer credential
+/// Check 13, `token-invalid`: every selected, non-empty bearer credential
 /// must follow [`valid_credential`]. Selected means what the caller's order
 /// picks for each client being built (an explicit argument included) and what
 /// the server's order picks for each served interface; a credential an earlier

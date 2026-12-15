@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Rust R3: a marker inside cfg_attr, nested to any depth, is read with its arguments without evaluating the predicate; cfg_attr holding no marker gives nothing."
+}

@@ -128,7 +128,7 @@ fn method(name: String, params: Vec<Param>) -> Method {
 fn described(item: ItemTrait, desc: Description) -> TokenStream2 {
     let lit = LitStr::new("sizes.interface.json", Span::call_site());
     let args = WagonArgs {
-        local: false,
+        caller: false,
         description: Some(lit.clone()),
         name: None,
     };
@@ -382,7 +382,7 @@ const CONSTRUCTS: [Construct; 17] = [
             .collect();
         let desc = description(vec![method("m".into(), params)], types);
         let lit = LitStr::new("sizes.interface.json", Span::call_site());
-        let code = crate::generate::generated(&lit, &desc);
+        let code = crate::generate::generated(&lit, &desc, false);
         let file: syn::File = syn::parse2(code.clone()).expect("the generated code parses");
         let mut item = file
             .items

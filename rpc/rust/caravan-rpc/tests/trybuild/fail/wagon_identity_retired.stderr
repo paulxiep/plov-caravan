@@ -1,0 +1,5 @@
+error: #[wagon(identity)] is retired: every wagon can be called across processes. For an interface that must stay in its process, remove #[wagon] and use an ordinary trait; to keep it a wagon, give it a wire-compatible contract and write #[wagon]
+ --> tests/trybuild/fail/wagon_identity_retired.rs:4:9
+  |
+4 | #[wagon(identity)]
+  |         ^^^^^^^^

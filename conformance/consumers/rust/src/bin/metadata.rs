@@ -7,12 +7,7 @@ use caravan_consumer as _;
 fn main() {
     for name in ["Bell", "Cache", "Orchard", "Tally"] {
         match caravan_rpc::wagon_metadata(name) {
-            Some(m) => println!(
-                "{} local_only={} version={}",
-                m.interface_name,
-                m.local_only,
-                m.version.unwrap_or("none")
-            ),
+            Some(m) => println!("{} version={}", m.interface_name, m.version.unwrap_or("none")),
             None => println!("{name} not registered"),
         }
     }

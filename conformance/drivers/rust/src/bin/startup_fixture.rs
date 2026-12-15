@@ -167,21 +167,6 @@ impl Conformance for FixtureConformance {
     }
 }
 
-/// A wagon marked local: settings that split it are a refusal.
-#[wagon(local)]
-#[allow(dead_code)]
-trait LocalLedger: Send + Sync {
-    fn balance(&self, account: &str) -> i64;
-}
-
-struct LocalLedgerImpl;
-
-impl LocalLedger for LocalLedgerImpl {
-    fn balance(&self, _account: &str) -> i64 {
-        0
-    }
-}
-
 /// A wagon this fixture declares and never provides.
 #[wagon]
 #[allow(dead_code)]
@@ -278,7 +263,6 @@ async fn main() {
     }
     let (entry, rest) = (argv[1].as_str(), &argv[2..]);
     std::thread::spawn(read_controls);
-    provide::<dyn LocalLedger>(Arc::new(LocalLedgerImpl));
     let status = match entry {
         "cli" => serve_command(rest).await,
         "run" => {

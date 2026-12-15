@@ -1,0 +1,3 @@
+@wagon
+class Unbound:
+    def run(self) -> None: ...

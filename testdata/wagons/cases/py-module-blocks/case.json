@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Markers in the bodies of module-level if, else, try and with are in module scope; both branches are listed as written."
+}

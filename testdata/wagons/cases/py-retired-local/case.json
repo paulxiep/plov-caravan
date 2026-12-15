@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "The retired Python local, with True, False or a value that is not a literal, in a stacked decorator or a call, is marker-malformed and gives no row; of two malformed arguments the first in the text is reported, and malformed comes before not-literal; inside a function only the position warning, and under a shadowed name only the identity warning."
+}

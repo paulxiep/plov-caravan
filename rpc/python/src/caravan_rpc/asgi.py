@@ -56,7 +56,7 @@ import weakref
 from collections.abc import Awaitable, Callable, MutableMapping, Sequence
 from typing import Any
 
-from . import _resolve, _startup
+from . import _pinned, _resolve, _startup
 from ._wire import ROUTE_PREFIX, InFlightLease, RequestFields, WireServer
 
 Scope = MutableMapping[str, Any]
@@ -295,7 +295,11 @@ def mount(app: ASGIApp, *interfaces: type) -> CaravanMount:
     Runs the start-up contract's serving checks now, against the registrations
     made by now, and raises :class:`caravan_rpc.StartupRefusal` on a refusal.
     The routes report ready once mounted; use ``.handle`` to change that.
+    A generated caller among ``interfaces`` raises ``TypeError`` first: it
+    can only call.
     """
+    for cls in interfaces:
+        _pinned.refuse_caller(cls, "mount")
     plan = _startup.prepare(
         runtime="process",
         serve_args=_resolve.ServeArgs(

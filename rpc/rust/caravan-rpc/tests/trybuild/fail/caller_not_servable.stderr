@@ -1,0 +1,65 @@
+error[E0277]: the interface is generated with include_interface!("…", caller), so it can only be called
+  --> tests/trybuild/fail/caller_not_servable.rs:25:15
+   |
+25 |     provide::<dyn Billing>(Arc::new(Fake));
+   |               ^^^^^^^^^^^ a generated caller cannot be provided or served
+   |
+   = help: the trait `caravan_rpc::__macro_support::MayServe` is not implemented for `caravan_rpc::__macro_support::Caller`
+   = note: to provide or serve the interface, use the code that declares it: the trait marked #[wagon], or include_interface!("…") without `caller`
+   = note: required for `dyn Billing` to implement `Servable`
+note: required by a bound in `caravan_rpc::provide`
+  --> src/lib.rs
+   |
+   | pub fn provide<T: ?Sized + Servable + Send + Sync + 'static>(impl_: Arc<T>) {
+   |                            ^^^^^^^^ required by this bound in `provide`
+
+error[E0277]: the interface is generated with include_interface!("…", caller), so it can only be called
+  --> tests/trybuild/fail/caller_not_servable.rs:26:38
+   |
+26 |     let _ = Serve::new().interface::<dyn Billing>();
+   |                          ---------   ^^^^^^^^^^^ a generated caller cannot be provided or served
+   |                          |
+   |                          required by a bound introduced by this call
+   |
+   = help: the trait `caravan_rpc::__macro_support::MayServe` is not implemented for `caravan_rpc::__macro_support::Caller`
+   = note: to provide or serve the interface, use the code that declares it: the trait marked #[wagon], or include_interface!("…") without `caller`
+   = note: required for `dyn Billing` to implement `Servable`
+note: required by a bound in `caravan_rpc::Serve::interface`
+  --> src/startup.rs
+   |
+   |         pub fn interface<T: ?Sized + crate::Servable + 'static>(mut self) -> Self {
+   |                                      ^^^^^^^^^^^^^^^ required by this bound in `Serve::interface`
+
+error[E0277]: the interface is generated with include_interface!("…", caller), so it can only be called
+  --> tests/trybuild/fail/caller_not_servable.rs:27:38
+   |
+27 |     let _ = Mount::new().interface::<dyn Billing>();
+   |                          ---------   ^^^^^^^^^^^ a generated caller cannot be provided or served
+   |                          |
+   |                          required by a bound introduced by this call
+   |
+   = help: the trait `caravan_rpc::__macro_support::MayServe` is not implemented for `caravan_rpc::__macro_support::Caller`
+   = note: to provide or serve the interface, use the code that declares it: the trait marked #[wagon], or include_interface!("…") without `caller`
+   = note: required for `dyn Billing` to implement `Servable`
+note: required by a bound in `Mount::interface`
+  --> src/mount.rs
+   |
+   |     pub fn interface<T: ?Sized + crate::Servable + 'static>(mut self) -> Self {
+   |                                  ^^^^^^^^^^^^^^^ required by this bound in `Mount::interface`
+
+error[E0277]: the interface is generated with include_interface!("…", caller), so it can only be called
+  --> tests/trybuild/fail/caller_not_servable.rs:28:48
+   |
+28 |     let _ = FunctionAdapter::new().interface::<dyn Billing>();
+   |                                    ---------   ^^^^^^^^^^^ a generated caller cannot be provided or served
+   |                                    |
+   |                                    required by a bound introduced by this call
+   |
+   = help: the trait `caravan_rpc::__macro_support::MayServe` is not implemented for `caravan_rpc::__macro_support::Caller`
+   = note: to provide or serve the interface, use the code that declares it: the trait marked #[wagon], or include_interface!("…") without `caller`
+   = note: required for `dyn Billing` to implement `Servable`
+note: required by a bound in `FunctionAdapter::interface`
+  --> src/function.rs
+   |
+   |     pub fn interface<T: ?Sized + crate::Servable + 'static>(mut self) -> Self {
+   |                                  ^^^^^^^^^^^^^^^ required by this bound in `FunctionAdapter::interface`

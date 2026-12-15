@@ -27,7 +27,7 @@ func TestStartupVectorsInRepositoryParse(t *testing.T) {
 	}
 	for _, id := range []string{
 		"token-setting-only-caller", "token-setting-only-server", "function-auth-unset-is-provider",
-		"local-only-split-on-pure-caller", "phase-serve-provide-after-client",
+		"inproc-entry-on-pure-caller", "phase-serve-provide-after-client",
 	} {
 		found := false
 		for _, rc := range suite.Resolve {
@@ -46,8 +46,8 @@ const minimalSuite = `{
   "casing": [{"interface": "S3BlobStore", "suffix": "S3_BLOB_STORE"}],
   "resolve": [{
     "id": "r1", "description": "d", "runtime": "process", "phase": "client",
-    "settings": {}, "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
-    "expect": {"outcome": "refusal", "code": "local-only", "names": ["Billing"]}
+    "settings": {}, "registrations": [{"interface": "Billing", "provided": false, "version": null}],
+    "expect": {"outcome": "refusal", "code": "no-provider", "names": ["Billing"]}
   }],
   "process": [{
     "id": "p1", "description": "d", "entry": "run", "settings": {"PORT": "{port}"},
@@ -59,11 +59,11 @@ const minimalSuite = `{
   }],
   "sequence": [{
     "id": "s1", "description": "d", "runtime": "process", "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s"},
-    "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+    "registrations": [{"interface": "Billing", "provided": false, "version": null}],
     "steps": [
       {"resolve": {"phase": "client", "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "local", "reason": "self"}}}}}},
       {"environment": {"CARAVAN_RPC_SHARED_SECRET": ""}},
-      {"register": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}]},
+      {"register": [{"interface": "Billing", "provided": true, "version": null}]},
       {"resolve": {"phase": "serve", "expect": {"outcome": "snapshot", "snapshot": {
         "role": {"kind": "serve", "interfaces": ["Billing"]}, "served": ["Billing"],
         "bind": {"address": "0.0.0.0:8080", "from": "default"},
@@ -95,20 +95,42 @@ func TestStartupVectorsMinimalParses(t *testing.T) {
 	}
 }
 
-// TestStartupVectorsKnowDescriptionCodes: checks 17 and 18 are refusal codes a
+// TestStartupVectorsKnowDescriptionCodes: checks 15 and 16 are refusal codes a
 // resolve or process case may expect; a near miss is still unknown.
 func TestStartupVectorsKnowDescriptionCodes(t *testing.T) {
 	for _, code := range []string{"description-invalid", "description-mismatch"} {
-		for _, at := range []string{`"code": "local-only"`, `"code": "token-missing"`} {
+		for _, at := range []string{`"code": "no-provider"`, `"code": "token-missing"`} {
 			text := strings.Replace(minimalSuite, at, `"code": "`+code+`"`, 1)
 			if _, err := ParseStartupSuite([]byte(text)); err != nil {
 				t.Errorf("%s in place of %s: %v", code, at, err)
 			}
 		}
 	}
-	text := strings.Replace(minimalSuite, `"code": "local-only"`, `"code": "description-missing"`, 1)
+	text := strings.Replace(minimalSuite, `"code": "no-provider"`, `"code": "description-missing"`, 1)
 	if _, err := ParseStartupSuite([]byte(text)); err == nil || !strings.Contains(err.Error(), "unknown refusal code") {
 		t.Errorf("description-missing: got %v, want an unknown refusal code", err)
+	}
+}
+
+// TestStartupRefusesLocalOnly: a registration is {interface, provided,
+// version}, so a localOnly member is an unknown field, and local-only is not a
+// refusal code.
+func TestStartupRefusesLocalOnly(t *testing.T) {
+	cases := []struct{ name, old, new, want string }{
+		{"registration with localOnly", `{"interface": "Billing", "provided": false`,
+			`{"interface": "Billing", "localOnly": false, "provided": false`, `unknown field "localOnly"`},
+		{"refusal code local-only", `"code": "no-provider"`, `"code": "local-only"`, "unknown refusal code"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			text := strings.Replace(minimalSuite, tc.old, tc.new, 1)
+			if text == minimalSuite {
+				t.Fatalf("edit %q did not apply", tc.old)
+			}
+			if _, err := ParseStartupSuite([]byte(text)); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want an error containing %q", err, tc.want)
+			}
+		})
 	}
 }
 
@@ -145,15 +167,15 @@ func TestStartupVectorsRejectBadFixtures(t *testing.T) {
 		{"unknown resolve field", `"runtime": "process"`, `"runtime": "process", "mode": "x"`},
 		{"unknown runtime", `"runtime": "process"`, `"runtime": "container"`},
 		{"unknown phase", `"phase": "client"`, `"phase": "boot"`},
-		{"unknown refusal code", `"code": "local-only"`, `"code": "local-forbidden"`},
+		{"unknown refusal code", `"code": "no-provider"`, `"code": "local-forbidden"`},
 		{"unsorted names", `"names": ["Billing"]`, `"names": ["Billing", "Accounts"]`},
 		{"duplicate id", `"id": "p1"`, `"id": "r1"`},
 		{"registration missing field", `"provided": false, "version": null`, `"provided": false`},
 		{"registration bad version", `"version": null`, `"version": "1.0"`},
-		{"unknown snapshot key", `"expect": {"outcome": "refusal", "code": "local-only", "names": ["Billing"]}`,
+		{"unknown snapshot key", `"expect": {"outcome": "refusal", "code": "no-provider", "names": ["Billing"]}`,
 			`"expect": {"outcome": "snapshot", "snapshot": {"roles": {}}}`},
-		{"snapshot with code", `"expect": {"outcome": "refusal", "code": "local-only", "names": ["Billing"]}`,
-			`"expect": {"outcome": "snapshot", "snapshot": {"served": []}, "code": "local-only"}`},
+		{"snapshot with code", `"expect": {"outcome": "refusal", "code": "no-provider", "names": ["Billing"]}`,
+			`"expect": {"outcome": "snapshot", "snapshot": {"served": []}, "code": "no-provider"}`},
 		{"unknown outcome", `"outcome": "refusal"`, `"outcome": "error"`},
 		{"missing settings", `"settings": {}, "registrations"`, `"registrations"`},
 		{"unknown step", `{"control": "release-ready"}`, `{"control": "release-everything"}`},
@@ -184,7 +206,7 @@ func TestStartupVectorsRejectBadFixtures(t *testing.T) {
       {"environment": {}}, {"resolve": {"phase": "client"`},
 		{"sequence step with two actions", `{"environment": {"CARAVAN_RPC_SHARED_SECRET": ""}}`,
 			`{"environment": {"CARAVAN_RPC_SHARED_SECRET": ""}, "register": []}`},
-		{"sequence empty register", `{"register": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}]}`,
+		{"sequence empty register", `{"register": [{"interface": "Billing", "provided": true, "version": null}]}`,
 			`{"register": []}`},
 		{"sequence without serve", `{"resolve": {"phase": "serve"`, `{"resolve": {"phase": "client"`},
 		{"sequence bad environment name", `{"CARAVAN_RPC_SHARED_SECRET": ""}`, `{"BAD-NAME": ""}`},

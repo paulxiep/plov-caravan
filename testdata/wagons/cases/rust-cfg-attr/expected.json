@@ -1,0 +1,1 @@
+{"diagnostics":[],"excluded":[],"format":"build.caravanserai.wagons","root":".","schemaVersion":"0.1.0","wagons":[{"description":null,"file":"src/lib.rs","interface":"Search","language":"rust","line":3},{"description":null,"file":"src/lib.rs","interface":"SearchIndex","language":"rust","line":8}]}

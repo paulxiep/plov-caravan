@@ -32,6 +32,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from . import provide
+from ._pinned import caller_of
 from ._startup import ServingHandle, serve_standalone
 from ._startup import serve as _serve_in_code
 from ._wire import (
@@ -342,7 +343,10 @@ def main(
     interface_cls, impl_class = _resolve_interface_and_impl(
         args.interface, args.impl, args.interface_module
     )
-    provide(interface_cls, impl_class())
+    # A generated caller can have no provider: nothing is constructed or
+    # registered, and the serving checks refuse it (no-provider).
+    if caller_of(interface_cls) is None:
+        provide(interface_cls, impl_class())
 
     def _announce(handle: ServingHandle) -> None:
         host, port = handle.address

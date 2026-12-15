@@ -6,7 +6,7 @@
 * The version grammar and its bound, header side.
 * No body read before a Step 5 answer, at each server path's dispatch.
 * The header a caller sends, per path and per hop, with and without a version.
-* Checks 17 and 18: a description verdict refuses every serving entry and is a
+* Checks 15 and 16: a description verdict refuses every serving entry and is a
   contract error on a caller.
 
 A wagon's version is set through the registry here, as a description does.
@@ -295,7 +295,7 @@ def test_registry_version_follows_the_grammar() -> None:
     assert _registry.version_of(Billing) == "1.2.9007199254740991"
     _registry.set_version(Billing, None)
     assert _registry.identity_of(Billing) == "Billing"
-    assert ("Billing", False, False, None) in _registry.known()
+    assert ("Billing", False, None) in _registry.known()
 
 
 def test_wire_server_refuses_a_version_outside_the_grammar() -> None:
@@ -730,7 +730,7 @@ def test_function_hops_carry_their_callee_identity(monkeypatch, billing_version,
 
 
 # --------------------------------------------------------------------------- #
-# Checks 17 and 18
+# Checks 15 and 16
 # --------------------------------------------------------------------------- #
 
 V = _resolve.DescriptionVerdict
@@ -747,7 +747,7 @@ def test_description_refusal_order_and_names() -> None:
     assert _resolve.description_refusal(mixed) == _resolve.Refusal(
         "description-mismatch", ("Billing", "Ledger")
     )
-    # Check 17 before check 18, naming only what fails it.
+    # Check 15 before check 16, naming only what fails it.
     first = _resolve.description_refusal([*mixed, V("Zeta", "description-invalid", "missing")])
     assert first == _resolve.Refusal("description-invalid", ("Zeta",))
     assert first.line() == "caravan-rpc: refused: description-invalid: Zeta"

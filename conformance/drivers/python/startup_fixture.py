@@ -83,18 +83,6 @@ class FixtureConformance(ConformanceImpl):
         return await super().async_echo(text, delay_ms)
 
 
-@wagon(local=True)
-class LocalLedger:
-    """A wagon marked local: settings that split it are a refusal."""
-
-    def balance(self, account: str) -> int: ...
-
-
-class LocalLedgerImpl:
-    def balance(self, account: str) -> int:
-        return 0
-
-
 @wagon
 class Unprovided:
     """A wagon this fixture declares and never provides."""
@@ -134,7 +122,6 @@ def _entry(argv: list[str]) -> int:
         return 64
     entry, rest = argv[1], argv[2:]
     threading.Thread(target=_read_controls, daemon=True).start()
-    provide(LocalLedger, LocalLedgerImpl())
     if entry == "cli":
         from caravan_rpc.serve import main as serve_command
 

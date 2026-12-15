@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"wagons.path-unreadable","file":"big.py","message":"the file is larger than 4194304 bytes and was not read","severity":"error"}],"excluded":[],"format":"build.caravanserai.wagons","root":".","schemaVersion":"0.1.0","wagons":[]}

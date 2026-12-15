@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Names: lower-case and underscored ASCII names kept in Python without a description; 128 characters kept, 129 refused; non-ASCII refused; Rust r# removed; every Rust name must be portable, and name = \"...\" replaces an identifier that is not."
+}

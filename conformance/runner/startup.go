@@ -43,7 +43,7 @@ var (
 // Refusal codes, in the order the resolver checks them (startup-v2.md §11).
 var startupRefusalCodes = map[string]bool{
 	"role-invalid": true, "bind-invalid": true, "bind-missing": true, "bind-conflict": true,
-	"no-provider": true, "local-only": true, "token-missing": true, "token-invalid": true, "auth-invalid": true,
+	"no-provider": true, "token-missing": true, "token-invalid": true, "auth-invalid": true,
 	"auth-provider-on-http": true, "peers-invalid": true, "indirection-unset": true,
 	"setting-collision": true, "body-limit-invalid": true, "type-unsupported": true,
 	"description-invalid": true, "description-mismatch": true,
@@ -72,7 +72,6 @@ type CasingCase struct {
 
 type Registration struct {
 	Interface string          `json:"interface"`
-	LocalOnly *bool           `json:"localOnly"`
 	Provided  *bool           `json:"provided"`
 	Version   json.RawMessage `json:"version"`
 }
@@ -382,7 +381,7 @@ func requireRegistrationKeys(raw json.RawMessage) error {
 		return errors.New("registrations must be an array of objects")
 	}
 	for j, reg := range regs {
-		for _, key := range []string{"interface", "localOnly", "provided", "version"} {
+		for _, key := range []string{"interface", "provided", "version"} {
 			if _, ok := reg[key]; !ok {
 				return fmt.Errorf("registrations[%d]: missing required field %q", j, key)
 			}
@@ -513,8 +512,8 @@ func validateRegistrations(regs []Registration, known map[string]bool) error {
 			return fmt.Errorf("invalid registration interface %q", reg.Interface)
 		}
 		known[reg.Interface] = true
-		if reg.LocalOnly == nil || reg.Provided == nil {
-			return fmt.Errorf("registration %q needs localOnly and provided", reg.Interface)
+		if reg.Provided == nil {
+			return fmt.Errorf("registration %q needs provided", reg.Interface)
 		}
 		if !isNull(reg.Version) {
 			var v string

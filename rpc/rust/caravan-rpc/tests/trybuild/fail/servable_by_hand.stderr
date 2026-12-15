@@ -1,0 +1,21 @@
+error[E0119]: conflicting implementations of trait `caravan_rpc::__macro_support::Wagon` for type `(dyn by_role::Billing + 'static)`
+  --> tests/trybuild/fail/servable_by_hand.rs:14:5
+   |
+14 |     caravan_rpc::include_interface!("../../caller/billing.interface.json", caller);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ conflicting implementation for `(dyn by_role::Billing + 'static)`
+15 |
+16 |     impl caravan_rpc::__macro_support::Wagon for dyn Billing {
+   |     -------------------------------------------------------- first implementation here
+   |
+   = note: this error originates in the attribute macro `::caravan_rpc::wagon` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0119]: conflicting implementations of trait `Servable` for type `(dyn by_bound::Billing + 'static)`
+  --> tests/trybuild/fail/servable_by_hand.rs:10:5
+   |
+10 |     impl caravan_rpc::Servable for dyn Billing {}
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: conflicting implementation in crate `caravan_rpc`:
+           - impl<T> Servable for T
+             where T: caravan_rpc::__macro_support::Wagon, <T as caravan_rpc::__macro_support::Wagon>::Role: caravan_rpc::__macro_support::MayServe, T: ?Sized, <T as caravan_rpc::__macro_support::Wagon>::Role: ?Sized;
+   = note: upstream crates may add a new impl of trait `caravan_rpc::__macro_support::MayServe` for type `caravan_rpc::__macro_support::Caller` in future versions

@@ -35,7 +35,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from . import _codec, _interface, _registry
+from . import _codec, _interface, _pinned, _registry
 from ._description import Version
 from ._errors import BadArgumentError, RpcDeclaredError, RpcRemoteError
 from ._trace import trace_context
@@ -513,9 +513,13 @@ class WireServer:
         ``version`` is the ``M.n.p`` of the interface's description: Step 5
         then serves ``<name>@<M.k.q>`` callers it is compatible with. Without
         it the route serves the bare name only.
+
+        A generated caller raises ``TypeError``, with or without ``impl``, and
+        adds no route: it can only call.
         """
         if not getattr(interface_cls, "__caravan_wagon__", False):
             raise TypeError(f"{interface_cls.__name__} is not @wagon-decorated")
+        _pinned.refuse_caller(interface_cls, "register")
         if version is not None and parse_version(version) is None:
             raise ValueError(f"{interface_cls.__name__}: version {version!r} is not M.n.p")
         _codec.bind_interface(interface_cls)

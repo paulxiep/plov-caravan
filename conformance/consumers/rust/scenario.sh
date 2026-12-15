@@ -216,7 +216,7 @@ passes "$C" "$T/3-version.log" build -v --bin metadata
 says "$T/3-version.log" "Dirty caravan-consumer v0.1.0 ($C): the file \`src/tally.interface.json\` has changed"
 says "$T/3-version.log" "Compiling caravan-consumer v0.1.0"
 "$TD/metadata" > "$T/3-metadata.log"
-says "$T/3-metadata.log" "Tally local_only=false version=1.1.0"
+says "$T/3-metadata.log" "Tally version=1.1.0"
 echo "OK: only tally.interface.json's version changed: the generated wagon now registers Tally at 1.1.0"
 edit "$C/src/tally.interface.json" '/^  "methods": \[$/a\
     {\
@@ -448,17 +448,16 @@ passes "$C" "$T/8-build.log" build --bin metadata
 "$TD/metadata" > "$T/8-metadata.log"
 cat "$T/8-metadata.log"
 printf '%s\n' \
-  "Bell local_only=false version=none" \
-  "Cache local_only=true version=none" \
-  "Orchard local_only=false version=1.0.0" \
-  "Tally local_only=false version=1.0.0" > "$T/8-expected"
+  "Bell version=none" \
+  "Cache not registered" \
+  "Orchard version=1.0.0" \
+  "Tally version=1.0.0" > "$T/8-expected"
 cmp -s "$T/8-metadata.log" "$T/8-expected" || fail_with "$T/8-metadata.log" "the metadata is not as expected"
-echo "OK: an ordinary, a local, a hand-described and a generated wagon register, with the described ones' version"
+echo "OK: an ordinary, a hand-described and a generated wagon register, with the described ones' version; an ordinary trait does not"
 cat > "$C/examples/metadata_literal.rs" << 'EOF'
 fn main() {
     let _ = caravan_rpc::WagonMetadata {
         interface_name: "Bell",
-        local_only: false,
         version: None,
     };
 }

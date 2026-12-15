@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"wagons.marker-not-listed","column":1,"file":"a.py","line":4,"message":"the marker is not on a class","severity":"error"}],"excluded":[],"format":"build.caravanserai.wagons","root":".","schemaVersion":"0.1.0","wagons":[]}

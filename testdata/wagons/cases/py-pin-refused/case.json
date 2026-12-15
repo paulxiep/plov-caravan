@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Each pin a generated caller would not write (None, a bare annotation, del, inside an if, a constant bound twice, a constant rebound in the class body, a module-scope target) is an error at the marker."
+}

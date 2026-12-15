@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "The marker's own name (a class, __name__, or Rust name = \"...\") must equal the description's name."
+}

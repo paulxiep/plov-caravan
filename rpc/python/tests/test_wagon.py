@@ -10,7 +10,9 @@ from __future__ import annotations
 import inspect
 from dataclasses import dataclass
 
-from caravan_rpc import wagon
+import pytest
+
+from caravan_rpc import _registry, wagon
 
 
 # ---------------------------------------------------------------------------
@@ -145,3 +147,71 @@ def test_wagon_excludes_underscore_methods():
         def __dunder__(self) -> int: ...
 
     assert set(WithUnderscored.__caravan_methods__) == {"public"}
+
+
+# ---------------------------------------------------------------------------
+# The calling forms.
+
+def test_wagon_takes_the_class_by_position_by_name_or_not_at_all():
+    class ByPosition:
+        def run(self) -> None: ...
+
+    class ByName:
+        def run(self) -> None: ...
+
+    class Later:
+        def run(self) -> None: ...
+
+    assert wagon(ByPosition, description=None) is ByPosition
+    assert wagon(cls=ByName) is ByName
+    assert wagon(cls=None, description=None)(Later) is Later
+    assert {ByPosition, ByName, Later} <= set(_registry.wagon_classes())
+
+
+# ---------------------------------------------------------------------------
+# The retired ``local`` argument.
+
+def test_local_false_is_retired_with_the_remedy_to_leave_it_out():
+    with pytest.raises(TypeError) as raised:
+        wagon(local=False)  # type: ignore[call-overload]
+    assert str(raised.value) == "@wagon(local=False): the local argument is retired; leave it out."
+
+
+@pytest.mark.parametrize("value", [True, "yes"], ids=["True", "another value"])
+def test_any_other_local_is_retired_with_the_remedy_for_an_in_process_interface(value):
+    known = _registry.wagon_classes()
+    with pytest.raises(TypeError) as raised:
+
+        @wagon(local=value)  # type: ignore[call-overload]
+        class Ledger:
+            def balance(self, account: str) -> int: ...
+
+    assert str(raised.value) == (
+        f"@wagon(local={value!r}): the local argument is retired, because every wagon can be called "
+        "across processes. For an interface that must stay in its process, remove @wagon and use an "
+        "ordinary class; to make it a wagon, give it a wire-compatible contract and write @wagon."
+    )
+    assert _registry.wagon_classes() == known
+
+
+def test_an_unrelated_unknown_keyword_keeps_the_ordinary_error():
+    with pytest.raises(TypeError, match=r"^wagon\(\) got an unexpected keyword argument 'locale'$"):
+        wagon(locale=True)  # type: ignore[call-overload]
+
+
+def test_a_marked_wagon_carries_no_local_attribute():
+    @wagon
+    class Greet:
+        def hi(self, who: str) -> str: ...
+
+    assert not hasattr(Greet, "__caravan_local__")
+
+
+def test_a_plain_class_works_without_caravan():
+    class Ledger:
+        def balance(self, account: str) -> int:
+            return 7
+
+    assert Ledger().balance("a") == 7
+    assert not hasattr(Ledger, "__caravan_wagon__")
+    assert Ledger not in _registry.wagon_classes()

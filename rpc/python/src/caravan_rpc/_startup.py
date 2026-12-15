@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from http.server import ThreadingHTTPServer
 from typing import Any, NoReturn
 
-from . import _codec, _interface, _registry, _resolve
+from . import _codec, _interface, _pinned, _registry, _resolve
 from ._errors import ContractBindingError, RpcContractError
 from ._wire import AUTH_BEARER, WireServer
 
@@ -126,10 +126,11 @@ def function_adapter_configured() -> bool:
         return all(source.get(name) for name in _FUNCTION_ADAPTER_BOOTSTRAP)
 
 
-def registrations() -> list[_resolve.Registration]:
+def registrations(selected: Sequence[type] = ()) -> list[_resolve.Registration]:
+    """The resolver's registrations; each class in ``selected`` needs a provider of its own."""
     return [
-        _resolve.Registration(name, local_only, provided, version)
-        for name, local_only, provided, version in _registry.known()
+        _resolve.Registration(name, provided, version)
+        for name, provided, version in _registry.known(selected)
     ]
 
 
@@ -211,7 +212,7 @@ def refuse_and_exit(exc: StartupRefusal) -> NoReturn:
 
 
 # --------------------------------------------------------------------------- #
-# Interface descriptions: checks 17 and 18
+# Interface descriptions: checks 15 and 16
 # --------------------------------------------------------------------------- #
 
 
@@ -241,7 +242,7 @@ def description_contract_error(verdict: _resolve.DescriptionVerdict) -> RpcContr
 
 
 def refuse_descriptions(verdicts: Sequence[_resolve.DescriptionVerdict]) -> None:
-    """Checks 17 and 18: raise :class:`StartupRefusal` if any verdict fails.
+    """Checks 15 and 16: raise :class:`StartupRefusal` if any verdict fails.
 
     The refusal line names the interfaces only; the first failing verdict's
     contract error, which carries the detail, is the refusal's cause.
@@ -297,7 +298,7 @@ def resolve_client(
             serving=serving,
         )
     )
-    # The resolver checked the credential this client would send (check 15).
+    # The resolver checked the credential this client would send (check 13).
     callee = snapshot.clients[name]
     if callee.token_from is None:
         token_value = None
@@ -333,7 +334,10 @@ def prepare(
     This is the one serving path: the standalone listener, a mount and the
     function adapter all build their wire server here, from the snapshot. The
     served routes resolve their provider from the process registry at call
-    time, as ``client(I)`` does; ``no-provider`` is still checked now.
+    time, as ``client(I)`` does; ``no-provider`` is still checked now. Each of
+    ``classes`` needs a provider of its own: one registered for another class
+    of the same name does not count. A name only a role gives is served by the
+    class of that name that has a provider.
 
     ``with_settings`` resolves against the given settings instead of the
     process snapshot (an embedding host, or a test server); nothing else in the
@@ -348,7 +352,7 @@ def prepare(
             settings=snap,
             runtime=runtime,
             phase="serve",
-            registrations=registrations(),
+            registrations=registrations(classes),
             explicit=_resolve.Explicit(serve=serve_args),
         )
     )
@@ -376,7 +380,7 @@ def prepare(
             _resolve.Refusal("type-unsupported", tuple(sorted(set(unsupported))))
         ) from first_error
 
-    # Checks 17 and 18: each bound wagon's code against its committed
+    # Checks 15 and 16: each bound wagon's code against its committed
     # description, before a port opens, a mount is ready or a handler is used.
     refuse_descriptions(description_verdicts(bound))
 
@@ -582,8 +586,11 @@ def serve(
 
     Binds ``port`` if given, else ``PORT``, else ``CARAVAN_RPC_BIND_ADDR``,
     else ``0.0.0.0:8080``; returns after the drain a stop signal begins. A
-    refusal exits with status 2 before any socket opens.
+    refusal exits with status 2 before any socket opens. A generated caller
+    among ``interfaces`` raises ``TypeError`` first: it can only call.
     """
+    for cls in interfaces:
+        _pinned.refuse_caller(cls, "serve")
     status = serve_standalone(interfaces, port=port, before_ready=before_ready)
     if status != 0:
         raise SystemExit(status)

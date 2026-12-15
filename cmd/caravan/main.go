@@ -10,6 +10,7 @@
 //	caravan check    [--config=path]                 phases 1–2; exit 1 on schema errors
 //	caravan spec     [--config=path] [--target=name] phases 1–3 (or 1–4 with --target); JSON to stdout
 //	caravan compile  --target=name [--config=path]   phases 1–4 + placeholder files in <output_dir>/<target>/generated/ (yaml `output_dir:`, default `caravan-out/`)
+//	caravan wagons   [--json] [--exclude dir]... [dir...] the wagons the source declares; the format is wire/wagons.md
 //	caravan --version | -v                           print version
 //
 // M1 fills the Emit phase for the docker-compose override target.
@@ -44,6 +45,8 @@ func main() {
 		os.Exit(runCompile(os.Args[2:]))
 	case "up":
 		os.Exit(runUp(os.Args[2:]))
+	case "wagons":
+		os.Exit(runWagons(os.Args[2:], os.Stdout, os.Stderr))
 	case "down":
 		os.Exit(runDown(os.Args[2:]))
 	case "--version", "-v", "version":
@@ -66,6 +69,7 @@ Subcommands:
   compile  [--target=name] [--config=path] phases 1–4 + write artifacts to <output_dir>/<target>/generated/ (default target from caravan.yaml's default_target)
   up       [--target=name] [--config=path] ECR build/push + tofu init+apply on the on-disk HCL (Fargate targets only)
   down     [--target=name] [--config=path] tofu destroy on the on-disk HCL (Fargate targets only)
+  wagons   [--json] [--exclude dir]... [dir...] list the wagons the Python and Rust source declares (see `+"`caravan wagons --help`"+`)
 
 Flags:
   --config=PATH    path to caravan.yaml (default: ./caravan.yaml)

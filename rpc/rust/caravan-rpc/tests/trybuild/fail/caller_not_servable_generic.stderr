@@ -1,0 +1,14 @@
+error[E0277]: the interface is generated with include_interface!("…", caller), so it can only be called
+  --> tests/trybuild/fail/caller_not_servable_generic.rs:13:21
+   |
+13 |     let _ = mount::<dyn billing::Billing>();
+   |                     ^^^^^^^^^^^^^^^^^^^^ a generated caller cannot be provided or served
+   |
+   = help: the trait `caravan_rpc::__macro_support::MayServe` is not implemented for `caravan_rpc::__macro_support::Caller`
+   = note: to provide or serve the interface, use the code that declares it: the trait marked #[wagon], or include_interface!("…") without `caller`
+   = note: required for `dyn Billing` to implement `Servable`
+note: required by a bound in `mount`
+  --> tests/trybuild/fail/caller_not_servable_generic.rs:8:22
+   |
+ 8 | fn mount<T: ?Sized + caravan_rpc::Servable + 'static>() -> Mount {
+   |                      ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `mount`

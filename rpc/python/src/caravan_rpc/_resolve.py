@@ -42,7 +42,6 @@ REFUSAL_CODES = (
     "bind-missing",
     "bind-conflict",
     "no-provider",
-    "local-only",
     "token-missing",
     "token-invalid",
     "auth-invalid",
@@ -56,7 +55,7 @@ REFUSAL_CODES = (
     "description-mismatch",
 )
 
-# Checks 17 and 18 (spec §4.3): a wagon's committed interface description.
+# Checks 15 and 16 (spec §4.3): a wagon's committed interface description.
 DESCRIPTION_INVALID = "description-invalid"
 DESCRIPTION_MISMATCH = "description-mismatch"
 
@@ -152,7 +151,6 @@ class Registration:
     """One wagon known to the process in this phase."""
 
     interface: str
-    local_only: bool = False
     provided: bool = False
     version: str | None = None
 
@@ -230,7 +228,7 @@ class DescriptionVerdict:
 
 
 def description_refusal(verdicts: Sequence[DescriptionVerdict]) -> Refusal | None:
-    """Checks 17 and 18 (spec §4.3) over the verdicts of the wagons being bound.
+    """Checks 15 and 16 (spec §4.3) over the verdicts of the wagons being bound.
 
     ``description-invalid`` first, then ``description-mismatch``; each names
     every interface that fails it, sorted and without repeats. ``None`` when
@@ -383,7 +381,7 @@ def _check_credentials(
     clients: Mapping[str, Callee],
     served: Mapping[str, str],
 ) -> None:
-    """Check 15, ``token-invalid``: every selected, non-empty bearer credential.
+    """Check 13, ``token-invalid``: every selected, non-empty bearer credential.
 
     Selected means what the caller's order picks for each client being built
     (an explicit argument included) and what the server's order picks for each
@@ -764,18 +762,8 @@ def _resolve(
         else:
             clients[name] = base
 
-    # 5. local-only (caller side)
-    split_local = [
-        name
-        for name, reg in known.items()
-        if reg.local_only
-        and (callees[name].remote or (name in clients and clients[name].remote))
-    ]
-    if split_local:
-        raise _Refused("local-only", split_local)
-
     if phase == "client" or not served:
-        # 15. token-invalid (the clients being built)
+        # 13. token-invalid (the clients being built)
         _check_credentials(settings, explicit, clients, {})
         return Snapshot(
             role=role,
@@ -789,7 +777,7 @@ def _resolve(
 
     mounted = serve_args is not None and serve_args.mounted
 
-    # 6. auth-invalid, 7. auth-provider-on-http
+    # 5. auth-invalid, 6. auth-provider-on-http
     auth_raw = _get(settings, AUTH)
     if auth_raw is not None and auth_raw not in AUTH_MODES:
         raise _Refused("auth-invalid", [AUTH])
@@ -800,7 +788,7 @@ def _resolve(
     if auth_mode == "provider" and runtime != "function":
         raise _Refused("auth-provider-on-http", [AUTH])
 
-    # 8. bind-invalid, 9. bind-missing, 10. bind-conflict
+    # 7. bind-invalid, 8. bind-missing, 9. bind-conflict
     bind: Bind | None = None
     if runtime == "process" and not mounted:
         port_raw = _get(settings, PORT)
@@ -832,7 +820,7 @@ def _resolve(
             else:
                 bind = Bind(host or DEFAULT_HOST, 8080, "default")
 
-    # 11. body-limit-invalid
+    # 10. body-limit-invalid
     body_raw = _get(settings, MAX_BODY_BYTES)
     if body_raw is not None and not _POSITIVE_INT_RE.fullmatch(body_raw):
         raise _Refused("body-limit-invalid", [MAX_BODY_BYTES])
@@ -843,17 +831,12 @@ def _resolve(
     else:
         body = BodyLimit(DEFAULT_MAX_BODY_BYTES, "default")
 
-    # 12. no-provider
+    # 11. no-provider
     unprovided = [n for n in served if n not in known or not known[n].provided]
     if unprovided:
         raise _Refused("no-provider", unprovided)
 
-    # 13. local-only (serving side)
-    local_served = [n for n in served if known[n].local_only]
-    if local_served:
-        raise _Refused("local-only", local_served)
-
-    # 14. token-missing
+    # 12. token-missing
     tokens: dict[str, str] = {}
     if auth_mode == "bearer":
         missing: list[str] = []
@@ -868,7 +851,7 @@ def _resolve(
         if missing:
             raise _Refused("token-missing", missing)
 
-    # 15. token-invalid (the clients being built, and each served token)
+    # 13. token-invalid (the clients being built, and each served token)
     _check_credentials(settings, explicit, clients, tokens)
 
     return Snapshot(

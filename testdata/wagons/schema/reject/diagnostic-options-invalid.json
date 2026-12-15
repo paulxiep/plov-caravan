@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"wagons.options-invalid","message":"there is no directory \"nowhere\"","severity":"error"}],"excluded":[],"format":"build.caravanserai.wagons","root":"nowhere","schemaVersion":"0.1.0","wagons":[]}

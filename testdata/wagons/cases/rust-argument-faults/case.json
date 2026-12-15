@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Every Rust argument fault but the retired arguments (rust-retired-local), one error each, for #[wagon(...)] and include_interface!, name with no value included; a fault inside cfg_attr stands at the # of the whole attribute."
+}

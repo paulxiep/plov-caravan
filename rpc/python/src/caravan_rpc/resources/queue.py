@@ -17,7 +17,7 @@ import time
 import uuid
 from urllib.parse import urlparse
 
-from .. import wagon
+from caravan_rpc import wagon
 
 
 @wagon

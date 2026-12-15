@@ -39,3 +39,10 @@ conformance/consumers/rust/** text eol=lf
 # their bytes. Placed after the general rules above so it wins, including over
 # the `*.interface.json` rule.
 conformance/wire/testdata/canonical/reject/** binary
+
+# The wagon-list fixtures: each expected.json is compared byte for byte with a
+# scanner's output, and the columns and lines in it count the bytes of the
+# sources beside it, so a checkout must not add a carriage return to any file
+# there. The format document shows records in the same form.
+testdata/wagons/** text eol=lf
+wire/wagons.md text eol=lf

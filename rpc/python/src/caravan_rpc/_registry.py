@@ -1,11 +1,10 @@
 """Process registries: wagon metadata and the implementations provided for them.
 
 ``@wagon`` records each interface's metadata here when the class is decorated
-(its name, whether it is marked ``local=True`` and, for a wagon with a
-committed description, its version); ``provide(I, impl)``
-registers the implementation. The start-up resolver reads both as its
-``registrations`` input: every known wagon with ``{interface, localOnly,
-provided, version}``. The proxy returned by ``client(I)`` looks up the
+(its name and, for a wagon with a committed description, its version);
+``provide(I, impl)`` registers the implementation. The start-up resolver
+reads both as its ``registrations`` input: every known wagon with
+``{interface, provided, version}``. The proxy returned by ``client(I)`` looks up the
 implementation here when dispatch for ``I`` is local.
 
 Thread-safe via a module-level lock. The registries are process-global by
@@ -15,10 +14,13 @@ design — every process builds its own.
 from __future__ import annotations
 
 import threading
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 from typing import Any
 
 from ._description import Version
+from ._pinned import refuse_caller
+from ._resolve import PEER_PREFIX, setting_suffix
 
 _lock = threading.Lock()
 _impls: dict[type, Any] = {}
@@ -37,7 +39,6 @@ class WagonMeta:
     """
 
     name: str
-    local_only: bool
     version: str | None = None
 
     @property
@@ -51,10 +52,10 @@ def _bump() -> None:
     _generation += 1
 
 
-def record_wagon(interface_cls: type, *, local_only: bool) -> None:
+def record_wagon(interface_cls: type) -> None:
     """Record ``interface_cls`` as a known wagon (called by ``@wagon``)."""
     with _lock:
-        _wagons[interface_cls] = WagonMeta(interface_cls.__name__, local_only)
+        _wagons[interface_cls] = WagonMeta(interface_cls.__name__)
         _bump()
 
 
@@ -96,20 +97,18 @@ def identity_of(interface_cls: type) -> str:
     return interface_cls.__name__ if meta is None else meta.identity
 
 
-def is_local_only(interface_cls: type) -> bool:
-    with _lock:
-        meta = _wagons.get(interface_cls)
-    return bool(meta and meta.local_only)
+def known(selected: Collection[type] = ()) -> list[tuple[str, bool, str | None]]:
+    """Every known wagon as ``(interface, provided, version)``.
 
-
-def known() -> list[tuple[str, bool, bool, str | None]]:
-    """Every known wagon as ``(interface, local_only, provided, version)``."""
+    A name counts as provided when a class of that name has an implementation.
+    ``selected`` are the classes a process was asked to serve: each one's name
+    counts as provided only when that class itself has an implementation, not
+    another class of the same name.
+    """
     with _lock:
         provided = {cls.__name__ for cls in _impls}
-        return [
-            (meta.name, meta.local_only, meta.name in provided, meta.version)
-            for meta in _wagons.values()
-        ]
+        provided -= {cls.__name__ for cls in selected if cls not in _impls}
+        return [(meta.name, meta.name in provided, meta.version) for meta in _wagons.values()]
 
 
 def wagon_classes() -> list[type]:
@@ -136,7 +135,8 @@ def provided_class(name: str) -> type | None:
 def register(interface_cls: type, impl: Any) -> None:
     """Register ``impl`` as the provider for ``interface_cls``.
 
-    Raises ``TypeError`` if ``interface_cls`` is not a ``@wagon``-decorated class.
+    Raises ``TypeError``, changing nothing, if ``interface_cls`` is not a
+    ``@wagon``-decorated class or is a generated caller, which can only call.
     Re-registering an interface replaces the prior impl (last-write-wins) — this
     is intentional for test isolation; production code should ``provide()`` once.
     """
@@ -145,29 +145,30 @@ def register(interface_cls: type, impl: Any) -> None:
             f"{interface_cls.__name__} is not @wagon-decorated; "
             "decorate the interface class with @wagon before calling provide()."
         )
+    refuse_caller(interface_cls, "provide")
     with _lock:
         _impls[interface_cls] = impl
         if interface_cls not in _wagons:
-            _wagons[interface_cls] = WagonMeta(
-                interface_cls.__name__, bool(getattr(interface_cls, "__caravan_local__", False))
-            )
+            _wagons[interface_cls] = WagonMeta(interface_cls.__name__)
         _bump()
 
 
 def lookup(interface_cls: type) -> Any:
     """Return the registered impl for ``interface_cls``.
 
-    Raises ``LookupError`` if no impl is registered. The proxy converts this
-    into a clearer error message naming the missing interface.
+    Raises ``LookupError`` if no impl is registered: an in-process call, or a
+    served route, has nothing to call.
     """
     with _lock:
         try:
             return _impls[interface_cls]
         except KeyError:
-            raise LookupError(
-                f"no impl registered for @wagon interface {interface_cls.__name__}; "
-                f"call provide({interface_cls.__name__}, <impl>) at process startup."
-            ) from None
+            pass
+    name = interface_cls.__name__
+    raise LookupError(
+        f"{name} has no provider in this process; provide one where {name} is declared, "
+        f"or name a remote one in its {PEER_PREFIX}{setting_suffix(name)} setting."
+    )
 
 
 def clear() -> None:

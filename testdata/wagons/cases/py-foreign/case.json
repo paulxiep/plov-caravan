@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A name qualified by another package is silent; a bare wagon imported from another package is warned at the import."
+}

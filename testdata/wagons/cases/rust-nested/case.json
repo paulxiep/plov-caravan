@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Rust markers inside a function, an impl, a trait body or a block are warned; one before a struct or a function is not on a trait; a malformed marker inside a function gives only the warning."
+}

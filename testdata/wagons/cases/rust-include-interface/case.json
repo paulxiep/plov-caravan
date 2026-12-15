@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Rust R2: include_interface! with one argument, a trailing comma, the three delimiters, in the file and in inline modules; with caller, with or without a trailing comma, it gives no row."
+}

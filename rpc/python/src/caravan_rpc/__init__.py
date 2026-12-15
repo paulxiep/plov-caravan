@@ -13,7 +13,7 @@ from __future__ import annotations
 import inspect
 import sys
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, overload
 
 from . import _generated as _generated  # the entry check every generated caller begins with
 from . import _interface, _pinned, _registry
@@ -38,17 +38,38 @@ if TYPE_CHECKING:
     from ._startup import serve as serve
 
 
-def wagon(cls=None, *, local: bool = False, description: str | None = None):
-    """Mark a class as a seam interface: ``@wagon`` or ``@wagon(local=True)``.
+# The default of ``local``: the argument was not given.
+_NOT_GIVEN: Any = object()
+
+
+def _retired_local(value: object) -> str:
+    """The remedy for ``@wagon(local=...)``, an argument that is retired."""
+    if value is False:
+        return "@wagon(local=False): the local argument is retired; leave it out."
+    return (
+        f"@wagon(local={value!r}): the local argument is retired, because every wagon can be called "
+        "across processes. For an interface that must stay in its process, remove @wagon and use an "
+        "ordinary class; to make it a wagon, give it a wire-compatible contract and write @wagon."
+    )
+
+
+@overload
+def wagon[C: type](cls: C, *, description: str | None = None) -> C: ...
+
+
+@overload
+def wagon[C: type](cls: None = None, *, description: str | None = None) -> Callable[[C], C]: ...
+
+
+def wagon(cls: Any = None, *, description: str | None = None, local: Any = _NOT_GIVEN) -> Any:
+    """Mark a class as a seam interface: ``@wagon`` or ``@wagon(description=...)``.
 
     Captures public method signatures (both ``def`` and ``async def``) on the
     class for later use by the Wire 2 codec, and records the wagon's metadata
     for the start-up resolver. The class itself is returned unchanged for
-    ``isinstance`` purposes.
-
-    ``local=True`` marks a wagon that can never be split: settings that would
-    send its calls over the wire, or serve it, are a start-up refusal
-    (``local-only``) naming it.
+    ``isinstance`` purposes. A wagon declared with it can be provided, served
+    and called; the settings say which process serves it. (A caller generated
+    from a description can only call.)
 
     ``description="<name>.interface.json"`` names the wagon's committed
     interface description (``wire/interface.md``), a path relative to the
@@ -59,6 +80,8 @@ def wagon(cls=None, *, local: bool = False, description: str | None = None):
     it before the wagon is served or called remotely, and the wagon is served
     and called as ``<Interface>@<version>``, the version written in the file.
     """
+    if local is not _NOT_GIVEN:
+        raise TypeError(_retired_local(local))
     caller = sys._getframe(1)
     described = None
     if description is not None:
@@ -75,14 +98,13 @@ def wagon(cls=None, *, local: bool = False, description: str | None = None):
         if _pinned.pin_of(target) is not None:
             target.__caravan_entry__ = entry
         target.__caravan_wagon__ = True
-        target.__caravan_local__ = bool(local)
         target.__caravan_description__ = described
         target.__caravan_methods__ = {
             name: inspect.signature(member)
             for name, member in inspect.getmembers(target, predicate=inspect.isfunction)
             if not name.startswith("_")
         }
-        _registry.record_wagon(target, local_only=bool(local))
+        _registry.record_wagon(target)
         return target
 
     if cls is None:
@@ -111,7 +133,8 @@ def raises[F: Callable[..., Any]](*errors: type[RpcDeclaredError]) -> Callable[[
 def provide(interface_cls, impl):
     """Register ``impl`` as the provider for ``interface_cls`` in this process.
 
-    Raises ``TypeError`` if ``interface_cls`` is not ``@wagon``-decorated.
+    Raises ``TypeError`` if ``interface_cls`` is not ``@wagon``-decorated, or
+    is a caller generated from a description, which can only call.
     """
     _registry.register(interface_cls, impl)
 

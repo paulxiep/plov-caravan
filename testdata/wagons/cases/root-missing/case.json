@@ -1,0 +1,5 @@
+{
+  "dir": ["nowhere"],
+  "exclude": [],
+  "shows": "A root that does not exist gives a record with no wagons and one root-unreadable."
+}

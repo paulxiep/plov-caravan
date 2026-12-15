@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "An escape that cannot be decoded in a marker's literal is that marker's error; the file's other markers are kept."
+}

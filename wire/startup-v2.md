@@ -16,9 +16,9 @@
 | A host that starts a process (a compiler, Compose, a container platform, a function platform) | Settings (§3), roles (§5), binding (§6), authentication (§7), lifecycle and exit status (§9), refusal codes (§11). |
 | A caller with no SDK | Names (§2); the caller's settings in §3 (`CARAVAN_RPC_PEER_<S>`, `CARAVAN_RPC_TOKEN_<S>`, `CARAVAN_RPC_SHARED_SECRET`); the caller's token order (§7.2); the request address (§8); and the wire itself (`wire-v2.md`). |
 
-Not covered: the interface description format ([`interface.md`](interface.md)), the interface version rule (`wire-v2.md` §2 and Step 5), and how a host provisions credentials. How a description that is invalid or disagrees with the code refuses start-up is checks 17 and 18 (§4.3).
+Not covered: the interface description format ([`interface.md`](interface.md)), the interface version rule (`wire-v2.md` §2 and Step 5), and how a host provisions credentials. How a description that is invalid or disagrees with the code refuses start-up is checks 15 and 16 (§4.3).
 
-**Status by SDK.** The Python and Rust SDKs follow this contract; the Rust SDK checks an interface description when the program is built, so checks 17 and 18 (§4.3) are Python's only.
+**Status by SDK.** The Python and Rust SDKs follow this contract; the Rust SDK checks an interface description when the program is built, so checks 15 and 16 (§4.3) are Python's only.
 
 ---
 
@@ -75,7 +75,7 @@ Each SDK has a **pure resolver**. It performs no I/O.
 | `settings` | The process settings, read **once** (§4.1). |
 | `runtime` | `process`, or `function` when the process entered through the SDK's function adapter (Python: `caravan_rpc.lambda_handler`). |
 | `phase` | `client`: the caller checks, run at each `client(I)`. `serve`: the serving checks, run when serving begins (`run`, `serve`, mounting, the function adapter); they repeat the caller checks. |
-| `registrations` | Every wagon known in that phase: `{interface, localOnly, provided, version}`. A wagon is known when it is declared (for example `@wagon`), whether or not it is provided. |
+| `registrations` | Every wagon known in that phase: `{interface, provided, version}`. A wagon is known when it is declared (for example `@wagon`), whether or not it is provided. |
 | `explicit` | Arguments in code (§4.2). |
 | `serving` | Phase `client` only: the interfaces the process serves now, or nothing before serving has begun (§8). |
 
@@ -86,7 +86,7 @@ The output is a **snapshot** or a **refusal** `{code, names}`.
 The settings are read at the first of `run`, `serve`, mounting, the function adapter or `client()`, and never again. A later change to the environment is not seen by anything in that process. Registrations are read at each phase, so:
 
 * a `provide` made after the first `client()` is served;
-* a wagon marked local-only after a client was built is refused at serve time.
+* a wagon declared after a client was built is checked at serve time: one whose setting suffix collides is refused then.
 
 A function adapter's bootstrap settings (§3) say whether the process is a function at all. Checking for them does not read the settings.
 
@@ -115,29 +115,27 @@ The checks run in this order; the first that fails refuses. The refusal names ev
 | 2 | `setting-collision` | both | interfaces |
 | 3 | `peers-invalid` | both | settings |
 | 4 | `indirection-unset` | both | the indirected settings |
-| 5 | `local-only` (caller side) | both | interfaces |
-| 6 | `auth-invalid` | serve | `CARAVAN_RPC_AUTH` |
-| 7 | `auth-provider-on-http` | serve | `CARAVAN_RPC_AUTH` |
-| 8 | `bind-invalid` | serve, standalone | `PORT`, `CARAVAN_RPC_BIND_ADDR` |
-| 9 | `bind-missing` | serve, standalone | `CARAVAN_RPC_BIND_ADDR` |
-| 10 | `bind-conflict` | serve, standalone | `CARAVAN_RPC_BIND_ADDR`, `PORT` |
-| 11 | `body-limit-invalid` | serve | `CARAVAN_RPC_MAX_BODY_BYTES` |
-| 12 | `no-provider` | serve | interfaces |
-| 13 | `local-only` (serving side) | serve | interfaces |
-| 14 | `token-missing` | serve | interfaces |
-| 15 | `token-invalid` | both | settings, or `token` for the explicit argument |
-| 16 | `type-unsupported` | serve (boot) | interfaces |
-| 17 | `description-invalid` | serve (boot) | interfaces |
-| 18 | `description-mismatch` | serve (boot) | interfaces |
+| 5 | `auth-invalid` | serve | `CARAVAN_RPC_AUTH` |
+| 6 | `auth-provider-on-http` | serve | `CARAVAN_RPC_AUTH` |
+| 7 | `bind-invalid` | serve, standalone | `PORT`, `CARAVAN_RPC_BIND_ADDR` |
+| 8 | `bind-missing` | serve, standalone | `CARAVAN_RPC_BIND_ADDR` |
+| 9 | `bind-conflict` | serve, standalone | `CARAVAN_RPC_BIND_ADDR`, `PORT` |
+| 10 | `body-limit-invalid` | serve | `CARAVAN_RPC_MAX_BODY_BYTES` |
+| 11 | `no-provider` | serve | interfaces |
+| 12 | `token-missing` | serve | interfaces |
+| 13 | `token-invalid` | both | settings, or `token` for the explicit argument |
+| 14 | `type-unsupported` | serve (boot) | interfaces |
+| 15 | `description-invalid` | serve (boot) | interfaces |
+| 16 | `description-mismatch` | serve (boot) | interfaces |
 
-Checks 6–14 run only when something is served; a process with no role that serves nothing reads no serving setting. Check 15 applies the credential grammar (§7.4) to each selected, non-empty bearer credential: at the caller, the one each client being built would send, an explicit `token` argument included; at serve, each served interface's token, and the caller's for any explicit client. Check 16 is the SDK's type binding of every served interface and every split callee, run at boot after the resolver.
+Checks 5–12 run only when something is served; a process with no role that serves nothing reads no serving setting. Check 13 applies the credential grammar (§7.4) to each selected, non-empty bearer credential: at the caller, the one each client being built would send, an explicit `token` argument included; at serve, each served interface's token, and the caller's for any explicit client. An SDK registers no provider for a generated caller (Rust: `include_interface!("…", caller)`; Python: a class written by `describe generate`), so a process that holds an interface only as a caller is refused by check 11 when its settings ask it to serve it. Check 14 is the SDK's type binding of every served interface and every split callee, run at boot after the resolver.
 
-Checks 17 and 18 belong to an SDK that compares code with its description when the process starts (Python). An SDK that makes that comparison when the program is built (Rust) reports a disagreement as a build error and never emits these two codes.
+Checks 15 and 16 belong to an SDK that compares code with its description when the process starts (Python). An SDK that makes that comparison when the program is built (Rust) reports a disagreement as a build error and never emits these two codes.
 
-They apply to every served interface and every split callee whose wagon names a committed interface description ([`interface.md`](interface.md)); a wagon with no description is not checked. They run at boot, after check 16 has bound the types and before a port opens, a mount is ready or a function adapter's handler is used:
+They apply to every served interface and every split callee whose wagon names a committed interface description ([`interface.md`](interface.md)); a wagon with no description is not checked. They run at boot, after check 14 has bound the types and before a port opens, a mount is ready or a function adapter's handler is used:
 
-* **17, `description-invalid`**: the description file is missing, is not in the exact form (any diagnostic of [`interface.md`](interface.md) §13, an unused entry included), or describes another interface.
-* **18, `description-mismatch`**: the code disagrees with the file. The description derived from the code, written in the exact form, is compared with the file's bytes; any difference refuses.
+* **15, `description-invalid`**: the description file is missing, is not in the exact form (any diagnostic of [`interface.md`](interface.md) §13, an unused entry included), or describes another interface.
+* **16, `description-mismatch`**: the code disagrees with the file. The description derived from the code, written in the exact form, is compared with the file's bytes; any difference refuses.
 
 The stderr line names the interfaces, as for every refusal (§9.3), for example `caravan-rpc: refused: description-mismatch: Billing`; it never carries the fault itself. Where the refusal is raised to the application (a mount, the function adapter), the fault (the diagnostic, or the difference) comes with it (Python: the `StartupRefusal`'s cause).
 
@@ -283,10 +281,6 @@ Table entries:
 
 **Request address.** A base address names the same callee with or without its optional trailing `/`. A caller removes that `/`, if present, and then appends the absolute wire path (`wire-v2.md` §1): `http://billing:9000` and `http://billing:9000/` both give `http://billing:9000/_caravan/rpc/Billing/charge`.
 
-**Local-only.** A wagon declared local-only (`@wagon(local=True)` in Python) must never be split. Settings or an explicit url that make it remote are `local-only` at the caller; serving it is `local-only` at the server.
-
-**Local-only clients.** The call-time choice in row 1 holds for every wagon that can be split. A local-only wagon is never split, and an SDK whose local-only interfaces may return values no proxy can forward (Rust: borrowed values) may hand out, for a local-only wagon only, the provider itself as its client: the provider registered when the client is built. Building such a client before a provider is registered is an error, and a client built before a provider is replaced keeps the old one; a client built afterwards gets the replacement. Rust's `#[wagon(local)]` clients work this way.
-
 ---
 
 ## 9. Lifecycle
@@ -363,7 +357,6 @@ Mounting adds the wire routes to an application that owns its own listener.
 | `setting-collision` | Two known interfaces share a setting suffix. |
 | `peers-invalid` | `CARAVAN_RPC_PEERS`, a `PEER_<S>`, or an address a `urlSetting` names is invalid. |
 | `indirection-unset` | A `urlSetting` or `tokenSetting` names an unset or empty setting. |
-| `local-only` | A local-only wagon would be split, as a caller or as a server. |
 | `auth-invalid` | `CARAVAN_RPC_AUTH` is not `bearer`, `none` or `provider`. |
 | `auth-provider-on-http` | `provider` on a process listener, standalone or mounted. |
 | `bind-invalid` | `PORT` or `CARAVAN_RPC_BIND_ADDR` is set and invalid. |

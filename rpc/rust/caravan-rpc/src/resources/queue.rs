@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
-use crate::wagon;
+use caravan_rpc::wagon;
 
 /// Errors from the MessageQueue seam. Serde-serializable for over-the-
 /// wire dispatch; `serde_json::Error` is converted to `Json(String)` at

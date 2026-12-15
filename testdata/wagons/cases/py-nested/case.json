@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Markers on a class inside a def or class, on a def, and a call inside a def are warned and not listed; a rebinding inside a function is not a module-scope binding; a malformed marker in an unlisted position gives only the warning; a class body or a parameter that rebinds wagon does not hide a nested class or a call; a bare reference is warned at the reference; a module-level class beside them is listed."
+}

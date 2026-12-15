@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Two declarations with one name are both kept, with no diagnostic."
+}

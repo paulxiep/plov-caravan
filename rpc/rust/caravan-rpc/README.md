@@ -349,6 +349,16 @@ pub mod billing {
 }
 ```
 
+The code this generates declares the interface: it may provide and serve it, as a hand-written `#[wagon]` trait may, even if this crate only calls it. Code that only calls an interface declared elsewhere writes `caller`:
+
+```rust
+pub mod billing {
+    caravan_rpc::include_interface!("billing.interface.json", caller);
+}
+```
+
+A caller can only call. It is generated and checked against the file in the same way, registers the interface with the file's version, and has the client, the call builders and the outbound transport; it has no server handler and does not implement `caravan_rpc::Servable`, so `provide`, `Serve::interface`, `Mount::interface` and `FunctionAdapter::interface` do not compile for it. A role that names it is refused `no-provider`. A trait written by hand with `#[wagon]` is always a declaration; `#[wagon(caller)]` is refused.
+
 The path is a string literal relative to the source file that holds the call (here `src/billing.interface.json`); an absolute path is refused. The build tracks the file, so replacing it alone rebuilds the crate, and code that no longer agrees with it fails to compile. The macro expands, inside that module, to:
 
 - each named struct, deriving `Debug`, `Clone`, `PartialEq`, Serde's `Serialize` and `Deserialize`, and `WireShape`, with `pub` fields in the file's (sorted) order; each enum also derives `Copy`, `Eq` and `Hash`. The types are `bool`, `i64`, `f64`, `String`, `caravan_rpc::Bytes`, `Vec<T>`, `BTreeMap<String, T>` and `Option<T>`; a field that may be left out is `#[serde(default, skip_serializing_if = "Option::is_none")] Option<T>` and is left off the wire when `None`, and a required field that may be null is `Option<T>`, sent as `null`. `Option<Box<T>>` appears only where a struct would otherwise contain itself;
@@ -494,9 +504,9 @@ The wire client's transport is private to a generated module. The module that de
 
 A credential follows Caravan's grammar, checked when it is the one selected: the `CARAVAN_RPC_TOKEN_<I>`, `tokenSetting` target or `CARAVAN_RPC_SHARED_SECRET` the client would send, or an explicit `ClientOptions::token`, must consist only of the bytes `0x21` through `0x7E` (visible ASCII; wider than RFC 6750's `b64token`, so `!` and `#` are kept). One outside it, or not valid UTF-8 in the environment, refuses the client when it is built with `token-invalid`, naming only the setting, or `token` for the explicit argument. An empty setting is unset, and an explicit empty token still sends no `Authorization` header. A `tokenSetting` may name any setting whose name matches `[A-Za-z_][A-Za-z0-9_]*`, one called `explicit` included: the SDK tells it apart from the explicit argument by type.
 
-A wagon that must never be split is declared `#[wagon(local)]`: settings that would make it remote, or a role that would serve it, are refused.
+An interface that must stay in its process (one that returns borrowed values, say `fn peek(&self) -> &str`, or holds process-local state) is an ordinary Rust trait, without `#[wagon]`: Caravan neither provides, serves nor calls it, and the application wires it up as it would any trait. `client`, `client_with` and `try_client` answer for `#[wagon]` traits only: for any other type `client_with` returns `ClientError::NotAWagon`, `client` panics with its message, and `try_client` returns `None`.
 
-**Local-only traits are the exception to call-time selection.** A `#[wagon(local)]` trait may return borrowed values (`fn peek(&self) -> &str`), which no proxy can forward, so its client is the provider itself: the one registered when the client is built. Build it after `provide` (before, `client` panics and `client_with` returns `ClientError::NoProvider`), and build a new one to reach a provider that replaced it; a client saved before the replacement keeps the old provider. Every `#[wagon]` trait keeps the full call-time guarantee above.
+A call that stays in process while nothing provides the interface returns an error that says so: `Billing has no provider in this process: provide one where Billing is declared, or name a remote one in CARAVAN_RPC_PEER_BILLING`.
 
 ### Serving: `run`, `Serve` and the roles
 
@@ -609,6 +619,9 @@ Backend selection is driven by explicit Caravan-emitted markers:
 ## Versions
 
 - **Unreleased**: follows the [start-up contract](../../../wire/startup-v2.md): `run`, `Serve`, `mount::Mount`, `function::FunctionAdapter`, `client_with`; settings read once; fail-closed serving; `run_or_serve` delegates to `run`. **Breaking:** the entry points that bypassed the contract's checks are removed (see "Migrating from the unchecked entry points"). Interface descriptions: `#[wagon(description = "…")]`, `#[derive(WireShape)]`, `#[derive(WagonError)]`, `#[wire(name = "…")]`, `caravan_rpc::export` and `include_interface!` (see "Interface descriptions"). `Mount::build()` and `FunctionAdapter::build()` return `BuildError`, not a bare `StartupRefusal`; read a refusal's `code`, `names` or `line()` through `BuildError::Refused(r)` or `.refusal()`. **Breaking:** `WagonMetadata` is `#[non_exhaustive]` and gained `version`; it can no longer be built with a struct expression outside the crate (read its fields instead).
+  - **Breaking:** `#[wagon(local)]` and `#[wagon(identity)]` are retired and fail the build: every wagon can be called across processes. For an interface that must stay in its process, remove `#[wagon]` and use an ordinary trait; to keep it a wagon, give it a wire-compatible contract and write `#[wagon]`. `WagonMetadata` no longer has `local_only`, the `local-only` refusal is gone, `ClientError::NoProvider` is gone (a type that is not a `#[wagon]` trait is `ClientError::NotAWagon`), and a plain trait can no longer be provided.
+  - **Breaking:** `provide`, `Serve::interface`, `mount::Mount::interface` and `function::FunctionAdapter::interface` require the new bound `caravan_rpc::Servable`, which holds for `dyn Trait` of a `#[wagon]` trait and of `include_interface!` without `caller`, and cannot be implemented by hand. A generic helper over `provide` writes `T: ?Sized + caravan_rpc::Servable + Send + Sync + 'static`; one over a serving type writes `T: ?Sized + caravan_rpc::Servable + 'static`.
+  - `include_interface!("…", caller)` generates a caller of an interface declared elsewhere: it can only call (see "Generating code from a description").
 - **0.1.1**: peer-mode self-call guard; `CARAVAN_BLOB_BACKEND` explicit marker; `try_client::<T>()` skips the HTTP factory when serving as `peer-<T>`. SDK version bumped alongside Python 0.1.1 for matching wire-protocol semantics.
 - **0.1.0**: first functional release. `#[wagon]` proc-macro, axum HTTP adapter, Lambda Function URL client + server (M7), resource adapters (M4-cloud), `run_or_serve` entry contract (M2 Path B).
 - **0.0.x**: crates.io name reservation placeholders.
