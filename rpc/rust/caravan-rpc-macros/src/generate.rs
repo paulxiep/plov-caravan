@@ -28,6 +28,14 @@
 //!   `#[wagon]` checks it against the file as it checks a hand-written trait
 //!   and generates its client, call builders and server handler.
 //!
+//! The code declares the interface: it may provide and serve it, as a
+//! hand-written `#[wagon]` trait may. `include_interface!("…", caller)`
+//! generates the same items for code that only calls an interface declared
+//! elsewhere: the trait's `#[wagon]` carries the macro's own argument
+//! (`args::CALLER_KEY`), so it keeps the checks, the metadata with the
+//! version, the client and the transport, and gets neither
+//! `caravan_rpc::Servable` nor a server handler.
+//!
 //! The wire types are `bool`, `i64`, `f64`, `String`, `caravan_rpc::Bytes`,
 //! `Vec<T>`, `BTreeMap<String, T>` and `Option<T>`. A struct field holding a
 //! named struct that may be null is boxed, `Option<Box<T>>`, when that struct
@@ -52,6 +60,7 @@ use syn::LitStr;
 use syn::parse::{Parse, ParseStream};
 
 use crate::anchor::{self, Unresolved, quoted};
+use crate::args;
 use crate::check;
 use crate::defaults::{self, DefaultForm};
 use crate::description::model::{Description, Field, Kind, NamedForm};
@@ -59,25 +68,37 @@ use crate::description::{self, model, rule};
 
 use names::Spelling;
 
-/// The input: one string literal, the path of the description.
+/// The input: the path of the description, and whether the code only calls
+/// the interface.
 struct Input {
     lit: LitStr,
+    caller: bool,
 }
 
-const USAGE: &str = "include_interface! takes one string literal: the path of an interface description, relative to the source file that holds the call, such as include_interface!(\"payments.interface.json\")";
+const USAGE: &str = "include_interface! takes a string literal, the path of an interface description relative to the source file that holds the call, and optionally `caller`: include_interface!(\"payments.interface.json\") declares the interface, include_interface!(\"payments.interface.json\", caller) only calls it";
 
 impl Parse for Input {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
-        let lit: LitStr = input
-            .parse()
-            .map_err(|e| syn::Error::new(e.span(), USAGE))?;
+        let usage = |e: syn::Error| syn::Error::new(e.span(), USAGE);
+        let lit: LitStr = input.parse().map_err(usage)?;
+        let mut caller = false;
         if input.peek(syn::Token![,]) {
             let _: syn::Token![,] = input.parse()?;
+            if !input.is_empty() {
+                let word: syn::Ident = input.parse().map_err(usage)?;
+                if word != "caller" {
+                    return Err(syn::Error::new(word.span(), USAGE));
+                }
+                caller = true;
+                if input.peek(syn::Token![,]) {
+                    let _: syn::Token![,] = input.parse()?;
+                }
+            }
         }
         if !input.is_empty() {
             return Err(input.error(USAGE));
         }
-        Ok(Input { lit })
+        Ok(Input { lit, caller })
     }
 }
 
@@ -86,16 +107,17 @@ pub(crate) fn expand(input: TokenStream2) -> syn::Result<TokenStream2> {
     if input.is_empty() {
         return Err(syn::Error::new(Span::call_site(), USAGE));
     }
-    let Input { lit } = syn::parse2(input)?;
+    let Input { lit, caller } = syn::parse2(input)?;
     let desc = load(&lit)?;
     refuse_beyond(&lit, &desc)?;
-    Ok(generated(&lit, &desc))
+    Ok(generated(&lit, &desc, caller))
 }
 
 /// The code generated from `desc`, a description `refuse_beyond` accepts,
-/// read from the file `lit` names.
-pub(crate) fn generated(lit: &LitStr, desc: &Description) -> TokenStream2 {
-    Gen::new(lit, desc).emit()
+/// read from the file `lit` names: a declaration of the interface, or with
+/// `caller` a caller of it.
+pub(crate) fn generated(lit: &LitStr, desc: &Description, caller: bool) -> TokenStream2 {
+    Gen::new(lit, desc, caller).emit()
 }
 
 // ---------------------------------------------------------------------------
@@ -214,6 +236,8 @@ fn refuse_beyond(lit: &LitStr, desc: &Description) -> syn::Result<()> {
 struct Gen<'d> {
     lit: &'d LitStr,
     desc: &'d Description,
+    /// Whether the code only calls the interface (`caller`).
+    caller: bool,
     /// `<name>@<version>`, for the documentation.
     identity: String,
     /// The trait's spelling.
@@ -229,7 +253,7 @@ struct Gen<'d> {
 }
 
 impl<'d> Gen<'d> {
-    fn new(lit: &'d LitStr, desc: &'d Description) -> Self {
+    fn new(lit: &'d LitStr, desc: &'d Description, caller: bool) -> Self {
         let method_wires: Vec<&str> = desc.methods.iter().map(|m| m.name.as_str()).collect();
         let method_spellings = names::members(&method_wires);
         let method_rust: Vec<&str> = method_spellings.iter().map(|s| s.text.as_str()).collect();
@@ -245,6 +269,7 @@ impl<'d> Gen<'d> {
         Gen {
             lit,
             desc,
+            caller,
             identity: format!("{}@{}", desc.name, desc.version),
             interface: items.interface,
             types: type_wires.into_iter().zip(items.types).collect(),
@@ -521,17 +546,35 @@ impl<'d> Gen<'d> {
         let ident = Self::ident(&self.interface);
         let lit = self.lit;
         let name = &self.desc.name;
-        let wagon = if self.interface == *name {
-            quote! { #[::caravan_rpc::wagon(description = #lit)] }
+        let rename = if self.interface == *name {
+            quote! {}
         } else {
-            quote! { #[::caravan_rpc::wagon(description = #lit, name = #name)] }
+            quote! { , name = #name }
         };
-        let doc = Self::doc(format!(
-            "The interface `{}`, from `{}`: implement it to provide the interface, or get a client with `caravan_rpc::client::<dyn {}>()`.",
-            self.identity,
-            lit.value(),
-            self.interface
-        ));
+        let (role, doc) = if self.caller {
+            let key = Self::ident(args::CALLER_KEY);
+            (
+                quote! { , #key },
+                format!(
+                    "A caller of the interface `{}`, from `{}`, declared elsewhere: call it through `caravan_rpc::client::<dyn {}>()`.",
+                    self.identity,
+                    lit.value(),
+                    self.interface
+                ),
+            )
+        } else {
+            (
+                quote! {},
+                format!(
+                    "The interface `{}`, from `{}`: implement it to provide the interface, or get a client with `caravan_rpc::client::<dyn {}>()`.",
+                    self.identity,
+                    lit.value(),
+                    self.interface
+                ),
+            )
+        };
+        let wagon = quote! { #[::caravan_rpc::wagon(description = #lit #rename #role)] };
+        let doc = Self::doc(doc);
         let wires: Vec<&str> = self.desc.methods.iter().map(|m| m.name.as_str()).collect();
         let spellings = names::members(&wires);
         let methods = self
@@ -714,7 +757,7 @@ mod tests {
                 if refuse_beyond(&lit, &desc).is_err() {
                     continue;
                 }
-                for ident in idents(Gen::new(&lit, &desc).emit()) {
+                for ident in idents(Gen::new(&lit, &desc, false).emit()) {
                     if NARROW.contains(&ident.as_str()) {
                         failures.push(format!("{}: {ident}", path.display()));
                     }

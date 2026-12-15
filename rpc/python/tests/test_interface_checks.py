@@ -1,4 +1,4 @@
-"""Checks 17 and 18 in every serving entry and in a caller's ``client(I)``.
+"""Checks 15 and 16 in every serving entry and in a caller's ``client(I)``.
 
 * ``run``, ``serve``, ``asgi.mount`` and ``make_lambda_handler`` refuse a
   described wagon whose code disagrees with its file (``description-mismatch``)

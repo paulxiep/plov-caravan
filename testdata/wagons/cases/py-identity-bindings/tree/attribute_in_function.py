@@ -1,7 +1,7 @@
 import caravan_rpc
 
 def patch():
-    caravan_rpc.wagon = caravan_rpc.wagon(local=True)
+    caravan_rpc.wagon = caravan_rpc.wagon(description="sample.interface.json")
 
 patch()
 

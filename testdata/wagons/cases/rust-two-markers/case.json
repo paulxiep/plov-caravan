@@ -1,5 +1,5 @@
 {
   "dir": ["."],
   "exclude": [],
-  "shows": "Two Rust markers stating equal facts give one row at the first; different facts, through cfg_attr at any depth, a conflict and no row."
+  "shows": "Two Rust markers stating equal facts give one row at the first; a different description, or through cfg_attr at any depth a different name, a conflict and no row."
 }

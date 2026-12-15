@@ -1,1 +1,1 @@
-{"diagnostics":[],"excluded":["gone","tests","vendor"],"format":"build.caravanserai.wagons","root":"app","schemaVersion":"0.1.0","wagons":[{"description":null,"file":"main.py","interface":"Main","language":"python","line":4,"markedLocal":false}]}
+{"diagnostics":[],"excluded":["gone","tests","vendor"],"format":"build.caravanserai.wagons","root":"app","schemaVersion":"0.1.0","wagons":[{"description":null,"file":"main.py","interface":"Main","language":"python","line":4}]}

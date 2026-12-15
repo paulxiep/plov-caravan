@@ -8,7 +8,7 @@ class Same:
     def run(self) -> None: ...
 
 
-@wagon(local=True)
+@wagon(description="sample.interface.json")
 @caravan_rpc.wagon
 class Different:
     def run(self) -> None: ...

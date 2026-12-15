@@ -7,7 +7,7 @@ pub trait NotLiteral {
     fn ping(&self);
 }
 
-#[wagon(local, local)]
+#[wagon(name = "Twice", name = "Twice")]
 pub trait Twice {
     fn ping(&self);
 }
@@ -17,8 +17,8 @@ pub trait Unknown {
     fn ping(&self);
 }
 
-#[wagon(local, name = "Renamed")]
-pub trait LocalNamed {
+#[wagon(name)]
+pub trait BareName {
     fn ping(&self);
 }
 
@@ -39,7 +39,7 @@ pub mod computed {
     caravan_rpc::include_interface!(concat!("sample", ".interface.json"));
 }
 
-#[cfg_attr(test, wagon(local, local))]
+#[cfg_attr(test, wagon(color))]
 pub trait InCfgAttr {
     fn ping(&self);
 }

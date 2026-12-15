@@ -37,15 +37,19 @@ mod wagon_error;
 /// Mark a trait as a Caravan RPC Wire 2 seam interface.
 ///
 /// Supported forms:
-/// - `#[wagon]` — enforces the Wire 2 contract and generates client/server
-///   adapters plus `WagonMetadata { local_only: false }`.
-/// - `#[wagon(local)]` (and deprecated alias `#[wagon(identity)]`) — emits the
-///   trait unchanged and registers `WagonMetadata { local_only: true }`.
+/// - `#[wagon]` — enforces the Wire 2 contract, generates the client and the
+///   server adapters, registers `WagonMetadata`, and makes `dyn Trait`
+///   `caravan_rpc::Servable`: this code declares the interface, so it may
+///   provide and serve it.
 /// - `#[wagon(description = "<file>.interface.json")]` — as `#[wagon]`, and the
 ///   build checks the trait and every type it reaches against the description,
 ///   a path relative to the source file that holds the attribute.
-/// - `#[wagon(name = "<Name>")]`, beside the forms that cross the wire — the
-///   interface name on the wire, for a name the trait cannot have (`Self`).
+/// - `#[wagon(name = "<Name>")]`, beside either form — the interface name on
+///   the wire, for a name the trait cannot have (`Self`).
+///
+/// `#[wagon(local)]` and `#[wagon(identity)]` are retired: every wagon can be
+/// called across processes. An interface that must stay in its process is an
+/// ordinary trait, without `#[wagon]`.
 ///
 /// A method or a parameter whose wire name Rust cannot spell (`self`) takes
 /// `#[wire(name = "…")]`: `#[wire(name = "self")] fn self_(&self)`, or
@@ -94,7 +98,12 @@ pub fn derive_wagon_error(input: TokenStream) -> TokenStream {
 
 /// Generate the types, the error enums and a described trait from a
 /// description file: `include_interface!("payments.interface.json")`, the
-/// path relative to the source file that holds the call.
+/// path relative to the source file that holds the call. The code declares
+/// the interface, so it may provide and serve it.
+///
+/// `include_interface!("payments.interface.json", caller)` generates code that
+/// can only call an interface declared elsewhere: the same types and trait,
+/// with its client, and no `caravan_rpc::Servable` and no server routes.
 #[proc_macro]
 pub fn include_interface(input: TokenStream) -> TokenStream {
     match generate::expand(input.into()) {

@@ -19,6 +19,12 @@ carries it on the wire without the underscore. The reserved words are
 Python's keywords and ``self``, the name every generated method's receiver
 takes. The rule applies to generated callers only: a hand-written wagon's
 names travel exactly as written.
+
+A generated caller can only call. ``provide`` and the serving entry points
+given one in code raise ``TypeError`` (:func:`refuse_caller`), and so does the
+wire server, where every route is added. Settings that
+ask a process to serve one are refused with ``no-provider``, as it can have
+no provider.
 """
 
 from __future__ import annotations
@@ -44,6 +50,34 @@ def pin_of(interface_cls: type) -> tuple[str, str, str] | None:
     ):
         return pin
     return None
+
+
+def caller_of(interface_cls: type) -> type | None:
+    """The generated caller that keeps ``interface_cls`` from being provided or served, else ``None``.
+
+    A class with its own ``@wagon`` mark answers for itself: it is a generated
+    caller, or it is a declaration whatever it inherits. A class with no mark
+    of its own declares nothing, so a generated caller anywhere among its
+    bases, in any order, keeps it from being provided or served.
+    """
+    if "__caravan_wagon__" in interface_cls.__dict__:
+        return interface_cls if pin_of(interface_cls) is not None else None
+    return next((cls for cls in interface_cls.__mro__ if pin_of(cls) is not None), None)
+
+
+def refuse_caller(interface_cls: type, action: str) -> None:
+    """Raise ``TypeError`` when code asks a generated caller to be provided or served.
+
+    A generated caller consumes an interface declared elsewhere: it can only
+    call. ``action`` names what code asked for (``provide``, ``serve``, ...).
+    """
+    caller = caller_of(interface_cls)
+    if caller is not None:
+        name = caller.__name__
+        raise TypeError(
+            f"{action}({interface_cls.__name__}): {name} is a generated caller and can only call; "
+            f"provide and serve the interface class where {name} is declared."
+        )
 
 
 def _reserved(name: str) -> bool:

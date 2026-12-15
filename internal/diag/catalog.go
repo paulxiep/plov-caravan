@@ -33,7 +33,7 @@ var (
 	WagonsRootUnreadable         = entry("wagons", "root-unreadable", SeverityError, "a component of the starting directory is missing, a link, or not a directory, or the directory cannot be listed")
 	WagonsPathUnreadable         = entry("wagons", "path-unreadable", SeverityError, "a directory cannot be listed, a source file cannot be read or is too large, or a name cannot be written as a portable path")
 	WagonsSourceMalformed        = entry("wagons", "source-malformed", SeverityError, "a source file cannot be split into tokens")
-	WagonsMarkerMalformed        = entry("wagons", "marker-malformed", SeverityError, "a marker repeats an argument, has an unknown argument, or has a combination the SDK refuses")
+	WagonsMarkerMalformed        = entry("wagons", "marker-malformed", SeverityError, "a marker repeats an argument, has an unknown or retired argument, or has a shape the SDK refuses")
 	WagonsMarkerNotLiteral       = entry("wagons", "marker-not-literal", SeverityError, "a marker argument or pin cannot be established from literals")
 	WagonsMarkerConflict         = entry("wagons", "marker-conflict", SeverityError, "two markers on one class or trait state different facts")
 	WagonsNameInvalid            = entry("wagons", "name-invalid", SeverityError, "the interface name is not valid")

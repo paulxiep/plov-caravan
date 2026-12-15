@@ -23,9 +23,15 @@ fn suite() -> Value {
 }
 
 fn registration(r: &Value) -> Registration {
+    let keys = r.as_object().expect("a registration is an object").keys();
+    for key in keys {
+        assert!(
+            ["interface", "provided", "version"].contains(&key.as_str()),
+            "unknown registration field {key:?}"
+        );
+    }
     Registration {
         interface: r["interface"].as_str().expect("interface").to_string(),
-        local_only: r["localOnly"].as_bool().expect("localOnly"),
         provided: r["provided"].as_bool().expect("provided"),
         version: r["version"].as_str().map(str::to_string),
     }

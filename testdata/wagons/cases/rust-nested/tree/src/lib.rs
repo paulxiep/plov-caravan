@@ -31,6 +31,6 @@ pub struct NotATrait;
 pub fn not_a_trait() {}
 
 pub fn configure() {
-    #[wagon(local, local)]
+    #[wagon(name = "Twice", name = "Twice")]
     trait Twice {}
 }

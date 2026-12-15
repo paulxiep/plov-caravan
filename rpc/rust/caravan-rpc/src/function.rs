@@ -59,12 +59,14 @@ impl FunctionAdapter {
         Self::default()
     }
 
-    /// Serve the `#[wagon]` trait `T`.
+    /// Serve the `#[wagon]` trait `T`, an interface this code declares
+    /// ([`crate::Servable`]): a generated caller cannot be served.
     ///
     /// # Panics
     ///
-    /// If `T` is not a `#[wagon]` trait object type.
-    pub fn interface<T: ?Sized + 'static>(mut self) -> Self {
+    /// If `T` is not a `#[wagon]` trait object type; `Servable`
+    /// admits no other.
+    pub fn interface<T: ?Sized + crate::Servable + 'static>(mut self) -> Self {
         let name = crate::wagon_name::<T>().unwrap_or_else(|| {
             panic!("{} is not a #[wagon] trait", std::any::type_name::<T>())
         });

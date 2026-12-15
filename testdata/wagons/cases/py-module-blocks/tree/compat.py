@@ -17,7 +17,7 @@ else:
 
 try:
 
-    @wagon(local=True)
+    @wagon
     class Cache:
         def get(self, key: str) -> str: ...
 

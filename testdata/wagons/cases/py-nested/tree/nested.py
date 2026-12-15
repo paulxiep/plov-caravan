@@ -38,7 +38,7 @@ def shadowing():
 
 
 def factory():
-    @wagon(local=1)
+    @wagon(version="1.0.0")
     class Faulty:
         def run(self) -> None: ...
 
@@ -46,7 +46,7 @@ def factory():
 
 
 class Scope:
-    wagon = wagon(local=True)
+    wagon = wagon(description=None)
 
     @wagon
     class Cache:

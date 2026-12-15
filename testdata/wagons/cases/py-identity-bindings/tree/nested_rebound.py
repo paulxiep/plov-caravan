@@ -4,7 +4,7 @@ wagon = print
 
 
 def build():
-    @wagon(local=1)
+    @wagon(description=1)
     class Inner:
         def run(self) -> None: ...
 

@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Adjacent and grouped literals joined, with r and u prefixes; description=None is no description; a ./ component is skipped and the path is written plain."
+}

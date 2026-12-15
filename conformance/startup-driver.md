@@ -24,7 +24,7 @@ For each case the runner starts a **fresh child**:
 | `serve` | provides `Conformance` and serves it in code with no port argument |
 | `cli` | runs the SDK's serve command with the case's `args` (the shape a compiler emits: `--interface Conformance --impl {impl} --port {port}`) |
 
-The fixture also declares two more wagons so the refusal cases can name them: `LocalLedger`, local-only and provided, and `Unprovided`, never provided.
+The fixture also declares one more wagon so the refusal cases can name it: `Unprovided`, never provided.
 
 `Conformance` is the reference interface of [`wire/wire-v2.md`](../wire/wire-v2.md) §6. The process cases use three of its methods: `ping` (the `rpc` observation), `async_echo` (the held call) and `echo_bytes` (`main`'s call). The fixture serves the reference implementation, changed only to hold `async_echo("held")`.
 
@@ -157,7 +157,7 @@ A start-up fixture:
 |---|---|
 | 1 | One command the runner can start directly (no shell, no package-manager script), taking `--entry run\|serve\|cli` and, for `cli`, `--interface Conformance --impl <ref> --port <n>`, with `{impl}` meaning its own implementation |
 | 2 | Signals that reach the SDK process, and the SDK's own exit status: `0`, `1` when `main` fails, `2` only on a refusal, `128 + n` on a second stop signal |
-| 3 | `Conformance` (the reference implementation of [`wire/wire-v2.md`](../wire/wire-v2.md) §6), the local-only wagon `LocalLedger` (provided) and the wagon `Unprovided` (never provided), in every entry |
+| 3 | `Conformance` (the reference implementation of [`wire/wire-v2.md`](../wire/wire-v2.md) §6) and the wagon `Unprovided` (never provided), in every entry |
 | 4 | The SDK's before-ready hook on every entry; the hook emits `listening` with `address` and numeric `port`, then blocks until `release-ready` |
 | 5 | The held call: `async_echo("held")` emits `call-entered` and returns `"held"` after `release-held` |
 | 6 | In `main`: `main-entered`; a call to `echo_bytes` with the bytes of `"pong"` on a plain `client(Conformance)`; `main-called` with `result` (UTF-8) and `mode` decided from where the implementation actually ran; then a wait for `main-return` (return) or `main-raise` (raise) |

@@ -26,7 +26,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {
         "role": {"kind": "none", "interfaces": []},
         "served": [],
@@ -43,7 +43,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_ROLE": "", "CARAVAN_RPC_PEERS": "", "CARAVAN_RPC_PEER_BILLING": "", "CARAVAN_RPC_SHARED_SECRET": ""},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {
         "role": {"kind": "none", "interfaces": []},
         "callees": {"Billing": {"mode": "local", "reason": "unset"}}
@@ -55,7 +55,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"inproc\"}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "local", "reason": "inproc"}}}}
     },
     {
@@ -64,7 +64,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\"}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": null, "timeoutMs": 30000}}}}
     },
     {
@@ -73,7 +73,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:9000"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:9000", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": null, "timeoutMs": 30000}}}}
     },
     {
@@ -85,7 +85,7 @@
         "CARAVAN_RPC_PEER_BILLING": "http://direct:9000",
         "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://table:8080\"}}"
       },
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://direct:9000", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": null, "timeoutMs": 30000}}}}
     },
     {
@@ -97,7 +97,7 @@
         "CARAVAN_RPC_PEER_BILLING": "https://billing.example:8443/",
         "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"inproc\"}}"
       },
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "https://billing.example:8443/", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": null, "timeoutMs": 30000}}}}
     },
     {
@@ -110,7 +110,7 @@
         "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://table:8080\", \"tokenSetting\": \"BILLING_KEY\", \"timeout_ms\": 2500}}",
         "BILLING_KEY": "k"
       },
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://direct:9000", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "BILLING_KEY"}, "timeoutMs": 2500}}}}
     },
     {
@@ -122,7 +122,7 @@
         "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"urlSetting\": \"BILLING_URL\"}}",
         "BILLING_URL": "http://billing:7000"
       },
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:7000", "urlFrom": "BILLING_URL", "token": null, "timeoutMs": 30000}}}}
     },
     {
@@ -131,7 +131,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"urlSetting\": \"BILLING_URL\"}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "indirection-unset", "names": ["BILLING_URL"]}
     },
     {
@@ -140,7 +140,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"urlSetting\": \"BILLING_URL\"}}", "BILLING_URL": ""},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "indirection-unset", "names": ["BILLING_URL"]}
     },
     {
@@ -149,7 +149,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"urlSetting\": \"BILLING_URL\"}}", "BILLING_URL": "billing:7000"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["BILLING_URL"]}
     },
     {
@@ -163,7 +163,7 @@
         "BILLING_KEY": "b",
         "CARAVAN_RPC_SHARED_SECRET": "c"
       },
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "CARAVAN_RPC_TOKEN_BILLING"}, "timeoutMs": 30000}}}}
     },
     {
@@ -176,7 +176,7 @@
         "BILLING_KEY": "b",
         "CARAVAN_RPC_SHARED_SECRET": "c"
       },
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "BILLING_KEY"}, "timeoutMs": 30000}}}}
     },
     {
@@ -188,7 +188,7 @@
         "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\"}}",
         "CARAVAN_RPC_SHARED_SECRET": "c"
       },
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "CARAVAN_RPC_SHARED_SECRET"}, "timeoutMs": 30000}}}}
     },
     {
@@ -201,7 +201,7 @@
         "CARAVAN_RPC_TOKEN_BILLING": "",
         "CARAVAN_RPC_SHARED_SECRET": "c"
       },
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "CARAVAN_RPC_SHARED_SECRET"}, "timeoutMs": 30000}}}}
     },
     {
@@ -213,7 +213,7 @@
         "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"BILLING_KEY\"}}",
         "BILLING_KEY": "k"
       },
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "BILLING_KEY"}, "timeoutMs": 30000}}}}
     },
     {
@@ -225,7 +225,7 @@
         "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"BILLING_KEY\"}}",
         "CARAVAN_RPC_TOKEN_BILLING": "a"
       },
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "indirection-unset", "names": ["BILLING_KEY"]}
     },
     {
@@ -237,7 +237,7 @@
         "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"function\", \"url\": \"https://abc123.lambda-url.us-east-1.on.aws/\"}}",
         "CARAVAN_RPC_SHARED_SECRET": "c"
       },
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "function", "url": "https://abc123.lambda-url.us-east-1.on.aws/", "urlFrom": "CARAVAN_RPC_PEERS", "timeoutMs": 30000}}}}
     },
     {
@@ -246,7 +246,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"lambda\", \"function_url\": \"https://abc123.lambda-url.us-east-1.on.aws/\", \"timeout_ms\": 9000}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "function", "url": "https://abc123.lambda-url.us-east-1.on.aws/", "urlFrom": "CARAVAN_RPC_PEERS", "timeoutMs": 9000}}}}
     },
     {
@@ -256,8 +256,8 @@
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"lambda\", \"url\": \"https://b.lambda-url.us-east-1.on.aws/\"}, \"Search\": {\"mode\": \"function\", \"function_url\": \"https://s.lambda-url.us-east-1.on.aws/\"}}"},
       "registrations": [
-        {"interface": "Billing", "localOnly": false, "provided": false, "version": null},
-        {"interface": "Search", "localOnly": false, "provided": false, "version": null}
+        {"interface": "Billing", "provided": false, "version": null},
+        {"interface": "Search", "provided": false, "version": null}
       ],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {
         "Billing": {"mode": "function", "url": "https://b.lambda-url.us-east-1.on.aws/", "urlFrom": "CARAVAN_RPC_PEERS", "timeoutMs": 30000},
@@ -270,7 +270,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"timeout_ms\": 1500}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": null, "timeoutMs": 1500}}}}
     },
     {
@@ -279,7 +279,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "this is not json"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
     },
     {
@@ -297,7 +297,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"inproc\"}, \"Billing\": {\"mode\": \"inproc\"}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
     },
     {
@@ -306,7 +306,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"grpc\", \"url\": \"http://billing:8080\"}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
     },
     {
@@ -315,7 +315,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"retries\": 3}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
     },
     {
@@ -324,7 +324,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"urlSetting\": \"BILLING_URL\"}}", "BILLING_URL": "http://billing:7000"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
     },
     {
@@ -333,7 +333,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\"}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
     },
     {
@@ -342,7 +342,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"function\", \"url\": \"https://a.lambda-url.us-east-1.on.aws/\", \"function_url\": \"https://a.lambda-url.us-east-1.on.aws/\"}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
     },
     {
@@ -351,7 +351,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"function\", \"url\": \"https://a.lambda-url.us-east-1.on.aws/\", \"tokenSetting\": \"K\"}}", "K": "k"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
     },
     {
@@ -360,7 +360,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"timeout_ms\": 0}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
     },
     {
@@ -369,7 +369,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"timeout_ms\": 1.5}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
     },
     {
@@ -378,7 +378,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080/api\"}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
     },
     {
@@ -387,7 +387,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_BILLING": "billing:8080"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEER_BILLING"]}
     },
     {
@@ -396,7 +396,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080?x=1"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEER_BILLING"]}
     },
     {
@@ -408,7 +408,7 @@
         "CARAVAN_RPC_PEER_BILLING": "http://direct:9000",
         "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"carrier-pigeon\"}}"
       },
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
     },
     {
@@ -417,7 +417,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Other\": {\"mode\": \"http\"}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
     },
     {
@@ -426,7 +426,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Other\": {\"mode\": \"http\", \"urlSetting\": \"OTHER_URL\"}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "local", "reason": "unset"}}}}
     },
     {
@@ -435,7 +435,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_OTHER": "not an address"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "local", "reason": "unset"}}}}
     },
     {
@@ -444,7 +444,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_LLM_EXTRACTION": "http://llm:8080", "CARAVAN_RPC_TOKEN_LLM_EXTRACTION": "t"},
-      "registrations": [{"interface": "LLMExtraction", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "LLMExtraction", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"LLMExtraction": {"mode": "http", "url": "http://llm:8080", "urlFrom": "CARAVAN_RPC_PEER_LLM_EXTRACTION", "token": {"from": "CARAVAN_RPC_TOKEN_LLM_EXTRACTION"}, "timeoutMs": 30000}}}}
     },
     {
@@ -453,7 +453,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_S3_BLOB_STORE": "http://blobs:8080", "CARAVAN_RPC_TOKEN_S3_BLOB_STORE": "t"},
-      "registrations": [{"interface": "S3BlobStore", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "S3BlobStore", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"S3BlobStore": {"mode": "http", "url": "http://blobs:8080", "urlFrom": "CARAVAN_RPC_PEER_S3_BLOB_STORE", "token": {"from": "CARAVAN_RPC_TOKEN_S3_BLOB_STORE"}, "timeoutMs": 30000}}}}
     },
     {
@@ -463,8 +463,8 @@
       "phase": "client",
       "settings": {},
       "registrations": [
-        {"interface": "HTTPClient", "localOnly": false, "provided": false, "version": null},
-        {"interface": "HttpClient", "localOnly": false, "provided": false, "version": null}
+        {"interface": "HTTPClient", "provided": false, "version": null},
+        {"interface": "HttpClient", "provided": false, "version": null}
       ],
       "expect": {"outcome": "refusal", "code": "setting-collision", "names": ["HTTPClient", "HttpClient"]}
     },
@@ -475,37 +475,19 @@
       "phase": "client",
       "settings": {},
       "registrations": [
-        {"interface": "AB2C", "localOnly": false, "provided": false, "version": null},
-        {"interface": "Ab2C", "localOnly": false, "provided": false, "version": null},
-        {"interface": "Billing", "localOnly": false, "provided": false, "version": null}
+        {"interface": "AB2C", "provided": false, "version": null},
+        {"interface": "Ab2C", "provided": false, "version": null},
+        {"interface": "Billing", "provided": false, "version": null}
       ],
       "expect": {"outcome": "refusal", "code": "setting-collision", "names": ["AB2C", "Ab2C"]}
     },
     {
-      "id": "local-only-split-on-pure-caller",
-      "description": "Settings that split a local-only wagon refuse on a caller with no implementation of it.",
-      "runtime": "process",
-      "phase": "client",
-      "settings": {"CARAVAN_RPC_PEER_LEDGER": "http://ledger:8080"},
-      "registrations": [{"interface": "Ledger", "localOnly": true, "provided": false, "version": null}],
-      "expect": {"outcome": "refusal", "code": "local-only", "names": ["Ledger"]}
-    },
-    {
-      "id": "local-only-split-by-table",
-      "description": "A non-inproc table entry splits a local-only wagon too.",
-      "runtime": "process",
-      "phase": "client",
-      "settings": {"CARAVAN_RPC_PEERS": "{\"Ledger\": {\"mode\": \"function\", \"url\": \"https://l.lambda-url.us-east-1.on.aws/\"}}"},
-      "registrations": [{"interface": "Ledger", "localOnly": true, "provided": true, "version": null}],
-      "expect": {"outcome": "refusal", "code": "local-only", "names": ["Ledger"]}
-    },
-    {
-      "id": "local-only-marker-on-pure-caller-unsplit",
-      "description": "A local-only marker on a pure caller is fine when nothing splits it.",
+      "id": "inproc-entry-on-pure-caller",
+      "description": "An inproc table entry keeps an interface this process does not implement in process.",
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Ledger\": {\"mode\": \"inproc\"}}"},
-      "registrations": [{"interface": "Ledger", "localOnly": true, "provided": false, "version": null}],
+      "registrations": [{"interface": "Ledger", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Ledger": {"mode": "local", "reason": "inproc"}}}}
     },
     {
@@ -515,8 +497,8 @@
       "phase": "client",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_PEER_BILLING": "http://billing:8080"},
       "registrations": [
-        {"interface": "Billing", "localOnly": false, "provided": false, "version": null},
-        {"interface": "Search", "localOnly": false, "provided": false, "version": null}
+        {"interface": "Billing", "provided": false, "version": null},
+        {"interface": "Search", "provided": false, "version": null}
       ],
       "expect": {"outcome": "snapshot", "snapshot": {
         "role": {"kind": "serve", "interfaces": ["Billing"]},
@@ -530,7 +512,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_ROLE": "peer-Billing", "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"urlSetting\": \"BILLING_URL\"}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {
         "role": {"kind": "serve", "interfaces": ["Billing"]},
         "callees": {"Billing": {"mode": "local", "reason": "self"}}
@@ -542,7 +524,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://table:8080\"}}", "CARAVAN_RPC_SHARED_SECRET": "c"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {"url": "http://explicit:9999", "token": "t", "timeout_ms": 500}}},
       "expect": {"outcome": "snapshot", "snapshot": {
         "callees": {"Billing": {"mode": "http", "url": "http://table:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "CARAVAN_RPC_SHARED_SECRET"}, "timeoutMs": 30000}},
@@ -555,7 +537,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_TOKEN_BILLING": "a", "CARAVAN_RPC_SHARED_SECRET": "c"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {"url": "http://explicit:9999"}}},
       "expect": {"outcome": "snapshot", "snapshot": {
         "callees": {"Billing": {"mode": "local", "reason": "unset"}},
@@ -568,7 +550,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "explicit": {"clients": {"Billing": {"url": "http://downstream:9999"}}},
       "expect": {"outcome": "snapshot", "snapshot": {
         "callees": {"Billing": {"mode": "local", "reason": "self"}},
@@ -581,7 +563,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_SHARED_SECRET": "c"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {"token": "t"}}},
       "expect": {"outcome": "snapshot", "snapshot": {
         "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "explicit"}, "timeoutMs": 30000}}
@@ -593,19 +575,9 @@
       "runtime": "process",
       "phase": "client",
       "settings": {},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "explicit": {"clients": {"Billing": {"timeout_ms": 100}}},
       "expect": {"outcome": "snapshot", "snapshot": {"clients": {"Billing": {"mode": "local", "reason": "unset"}}}}
-    },
-    {
-      "id": "explicit-client-url-on-local-only",
-      "description": "A local-only wagon cannot be split by an explicit address either.",
-      "runtime": "process",
-      "phase": "client",
-      "settings": {},
-      "registrations": [{"interface": "Ledger", "localOnly": true, "provided": false, "version": null}],
-      "explicit": {"clients": {"Ledger": {"url": "http://ledger:8080"}}},
-      "expect": {"outcome": "refusal", "code": "local-only", "names": ["Ledger"]}
     },
     {
       "id": "role-invalid-empty-list",
@@ -685,7 +657,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "PORT": "9001", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:9002", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {
         "role": {"kind": "serve", "interfaces": ["Billing"]},
         "served": ["Billing"],
@@ -702,7 +674,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:9002", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"bind": {"address": "127.0.0.1:9002", "from": "CARAVAN_RPC_BIND_ADDR"}}}
     },
     {
@@ -711,7 +683,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"bind": {"address": "0.0.0.0:8080", "from": "default"}}}
     },
     {
@@ -720,7 +692,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_BIND_ADDR": "[::1]:9003", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"bind": {"address": "[::1]:9003", "from": "CARAVAN_RPC_BIND_ADDR"}}}
     },
     {
@@ -729,7 +701,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "PORT": "0", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "bind-invalid", "names": ["PORT"]}
     },
     {
@@ -738,7 +710,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "PORT": "65536", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "bind-invalid", "names": ["PORT"]}
     },
     {
@@ -747,7 +719,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "PORT": "08080", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "bind-invalid", "names": ["PORT"]}
     },
     {
@@ -756,7 +728,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "PORT": "9001", "CARAVAN_RPC_BIND_ADDR": "9002", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "bind-invalid", "names": ["CARAVAN_RPC_BIND_ADDR"]}
     },
     {
@@ -765,7 +737,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_BIND_ADDR": "[:::]:8124", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "bind-invalid", "names": ["CARAVAN_RPC_BIND_ADDR"]}
     },
     {
@@ -774,7 +746,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "PORT": "8123", "CARAVAN_RPC_BIND_ADDR": "[:::]:8124", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "bind-invalid", "names": ["CARAVAN_RPC_BIND_ADDR"]}
     },
     {
@@ -783,7 +755,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_BILLING": "http://[1::2::3]:8080"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEER_BILLING"]}
     },
     {
@@ -792,7 +764,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "PORT": "x", "CARAVAN_RPC_BIND_ADDR": "::1:9003", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "bind-invalid", "names": ["CARAVAN_RPC_BIND_ADDR", "PORT"]}
     },
     {
@@ -801,7 +773,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "main+serve:Billing", "CARAVAN_RPC_BIND_ADDR": "0.0.0.0:9100", "PORT": "3000", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {
         "role": {"kind": "main+serve", "interfaces": ["Billing"]},
         "served": ["Billing"],
@@ -814,7 +786,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "main+serve:Billing", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:9100", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"bind": {"address": "127.0.0.1:9100", "from": "CARAVAN_RPC_BIND_ADDR"}}}
     },
     {
@@ -823,7 +795,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "main+serve:Billing", "PORT": "3000", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "bind-missing", "names": ["CARAVAN_RPC_BIND_ADDR"]}
     },
     {
@@ -832,7 +804,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "main+serve:Billing", "PORT": "3000", "CARAVAN_RPC_BIND_ADDR": "127.0.0.1:3000", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "bind-conflict", "names": ["CARAVAN_RPC_BIND_ADDR", "PORT"]}
     },
     {
@@ -841,7 +813,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"PORT": "9001", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "explicit": {"serve": {"interfaces": ["Billing"], "port": 9500}},
       "expect": {"outcome": "snapshot", "snapshot": {
         "role": {"kind": "none", "interfaces": []},
@@ -855,7 +827,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "explicit": {"serve": {"interfaces": ["Billing"], "port": 9500, "host": "127.0.0.1"}},
       "expect": {"outcome": "snapshot", "snapshot": {"bind": {"address": "127.0.0.1:9500", "from": "explicit"}}}
     },
@@ -865,7 +837,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "explicit": {"serve": {"interfaces": ["Billing"], "host": "127.0.0.1"}},
       "expect": {"outcome": "snapshot", "snapshot": {"bind": {"address": "127.0.0.1:8080", "from": "default"}}}
     },
@@ -875,7 +847,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_SHARED_SECRET": "s", "PORT": "9600", "CARAVAN_RPC_BIND_ADDR": "0.0.0.0:9601"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "explicit": {"serve": {"interfaces": ["Billing"], "host": "127.0.0.1"}},
       "expect": {"outcome": "snapshot", "snapshot": {"bind": {"address": "127.0.0.1:9600", "from": "PORT"}}}
     },
@@ -885,7 +857,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_BIND_ADDR": "127.0.0.1:9002", "CARAVAN_RPC_TOKEN_BILLING": "t"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "explicit": {"serve": {"interfaces": ["Billing"]}},
       "expect": {"outcome": "snapshot", "snapshot": {
         "role": {"kind": "none", "interfaces": []},
@@ -900,7 +872,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "explicit": {"serve": {}},
       "expect": {"outcome": "snapshot", "snapshot": {"served": ["Billing"]}}
     },
@@ -910,7 +882,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "explicit": {"serve": {}},
       "expect": {"outcome": "refusal", "code": "role-invalid", "names": ["CARAVAN_RPC_ROLE"]}
     },
@@ -920,7 +892,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"PORT": "not-a-port", "CARAVAN_RPC_AUTH": "sometimes", "CARAVAN_RPC_MAX_BODY_BYTES": "0"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {
         "role": {"kind": "none", "interfaces": []},
         "served": [],
@@ -936,7 +908,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"PORT": "not-a-port", "CARAVAN_RPC_TOKEN_BILLING": "t"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "explicit": {"mount": {"interfaces": ["Billing"]}},
       "expect": {"outcome": "snapshot", "snapshot": {
         "served": ["Billing"],
@@ -950,7 +922,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_AUTH": "provider"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "explicit": {"mount": {"interfaces": ["Billing"]}},
       "expect": {"outcome": "refusal", "code": "auth-provider-on-http", "names": ["CARAVAN_RPC_AUTH"]}
     },
@@ -960,7 +932,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "none"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"auth": {"mode": "none", "from": "CARAVAN_RPC_AUTH", "served": {}}}}
     },
     {
@@ -969,7 +941,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "bearer", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"auth": {"mode": "bearer", "from": "CARAVAN_RPC_AUTH", "served": {"Billing": {"from": "CARAVAN_RPC_SHARED_SECRET"}}}}}
     },
     {
@@ -978,7 +950,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "Bearer", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "auth-invalid", "names": ["CARAVAN_RPC_AUTH"]}
     },
     {
@@ -987,7 +959,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "provider"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "auth-provider-on-http", "names": ["CARAVAN_RPC_AUTH"]}
     },
     {
@@ -996,7 +968,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "token-missing", "names": ["Billing"]}
     },
     {
@@ -1009,7 +981,7 @@
         "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"BILLING_KEY\"}}",
         "BILLING_KEY": "k"
       },
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "token-missing", "names": ["Billing"]}
     },
     {
@@ -1019,8 +991,8 @@
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Search,Billing", "CARAVAN_RPC_TOKEN_BILLING": "a", "CARAVAN_RPC_SHARED_SECRET": "c"},
       "registrations": [
-        {"interface": "Billing", "localOnly": false, "provided": true, "version": null},
-        {"interface": "Search", "localOnly": false, "provided": true, "version": null}
+        {"interface": "Billing", "provided": true, "version": null},
+        {"interface": "Search", "provided": true, "version": null}
       ],
       "expect": {"outcome": "snapshot", "snapshot": {
         "role": {"kind": "serve", "interfaces": ["Search", "Billing"]},
@@ -1039,9 +1011,9 @@
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing,Search,Ledger", "CARAVAN_RPC_TOKEN_BILLING": "a"},
       "registrations": [
-        {"interface": "Billing", "localOnly": false, "provided": true, "version": null},
-        {"interface": "Search", "localOnly": false, "provided": true, "version": null},
-        {"interface": "Ledger", "localOnly": false, "provided": true, "version": null}
+        {"interface": "Billing", "provided": true, "version": null},
+        {"interface": "Search", "provided": true, "version": null},
+        {"interface": "Ledger", "provided": true, "version": null}
       ],
       "expect": {"outcome": "refusal", "code": "token-missing", "names": ["Ledger", "Search"]}
     },
@@ -1051,38 +1023,29 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing,Ghost", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "no-provider", "names": ["Billing", "Ghost"]}
     },
     {
-      "id": "local-only-served",
-      "description": "Serving a local-only wagon is a refusal on the serving side.",
-      "runtime": "process",
-      "phase": "serve",
-      "settings": {"CARAVAN_RPC_ROLE": "serve:Ledger", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Ledger", "localOnly": true, "provided": true, "version": null}],
-      "expect": {"outcome": "refusal", "code": "local-only", "names": ["Ledger"]}
-    },
-    {
-      "id": "phase-client-before-local-wagon-known",
-      "description": "Phase client: a local-only wagon not yet decorated is not known, so its split is not checked yet.",
+      "id": "phase-client-before-colliding-wagon-known",
+      "description": "Phase client: a wagon not yet declared is not known, so its setting suffix is not compared yet.",
       "runtime": "process",
       "phase": "client",
-      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_PEER_LEDGER": "http://ledger:8080"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
-      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "local", "reason": "self"}}}}
+      "settings": {"CARAVAN_RPC_ROLE": "serve:HTTPClient", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "HTTPClient", "provided": false, "version": null}],
+      "expect": {"outcome": "snapshot", "snapshot": {"callees": {"HTTPClient": {"mode": "local", "reason": "self"}}}}
     },
     {
-      "id": "phase-serve-rechecks-later-local-wagon",
-      "description": "Phase serve repeats the caller checks for every known wagon: a local-only wagon decorated after the first client() is refused.",
+      "id": "phase-serve-rechecks-later-wagon",
+      "description": "Phase serve repeats the caller checks for every known wagon: one declared after the first client() whose setting suffix collides is refused.",
       "runtime": "process",
       "phase": "serve",
-      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_PEER_LEDGER": "http://ledger:8080"},
+      "settings": {"CARAVAN_RPC_ROLE": "serve:HTTPClient", "CARAVAN_RPC_SHARED_SECRET": "s"},
       "registrations": [
-        {"interface": "Billing", "localOnly": false, "provided": true, "version": null},
-        {"interface": "Ledger", "localOnly": true, "provided": false, "version": null}
+        {"interface": "HTTPClient", "provided": true, "version": null},
+        {"interface": "HttpClient", "provided": false, "version": null}
       ],
-      "expect": {"outcome": "refusal", "code": "local-only", "names": ["Ledger"]}
+      "expect": {"outcome": "refusal", "code": "setting-collision", "names": ["HTTPClient", "HttpClient"]}
     },
     {
       "id": "phase-client-no-provider-yet",
@@ -1090,7 +1053,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"served": [], "bind": null, "auth": null}}
     },
     {
@@ -1099,7 +1062,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_TOKEN_BILLING": "t"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"served": ["Billing"], "bind": {"address": "0.0.0.0:8080", "from": "default"}}}
     },
     {
@@ -1113,7 +1076,7 @@
         "CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"urlSetting\": \"BILLING_URL\"}}",
         "CARAVAN_RPC_PEER_BILLING": "http://billing:8080"
       },
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "local", "reason": "self"}}}}
     },
     {
@@ -1122,7 +1085,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_MAX_BODY_BYTES": "65536"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"maxBodyBytes": {"value": 65536, "from": "CARAVAN_RPC_MAX_BODY_BYTES"}}}
     },
     {
@@ -1131,7 +1094,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_MAX_BODY_BYTES": "65536"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "explicit": {"serve": {"interfaces": ["Billing"], "maxBodyBytes": 1024}},
       "expect": {"outcome": "snapshot", "snapshot": {"maxBodyBytes": {"value": 1024, "from": "explicit"}}}
     },
@@ -1141,7 +1104,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_MAX_BODY_BYTES": "0"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "body-limit-invalid", "names": ["CARAVAN_RPC_MAX_BODY_BYTES"]}
     },
     {
@@ -1150,7 +1113,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_MAX_BODY_BYTES": "4MiB"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "body-limit-invalid", "names": ["CARAVAN_RPC_MAX_BODY_BYTES"]}
     },
     {
@@ -1159,7 +1122,7 @@
       "runtime": "function",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {
         "served": ["Billing"],
         "bind": null,
@@ -1172,7 +1135,7 @@
       "runtime": "function",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "peer-Billing", "CARAVAN_RPC_AUTH": "provider"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {
         "role": {"kind": "serve", "interfaces": ["Billing"]},
         "auth": {"mode": "provider", "from": "CARAVAN_RPC_AUTH", "served": {}}
@@ -1184,7 +1147,7 @@
       "runtime": "function",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "bearer"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "token-missing", "names": ["Billing"]}
     },
     {
@@ -1193,7 +1156,7 @@
       "runtime": "function",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "bearer", "CARAVAN_RPC_TOKEN_BILLING": "t"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"auth": {"mode": "bearer", "from": "CARAVAN_RPC_AUTH", "served": {"Billing": {"from": "CARAVAN_RPC_TOKEN_BILLING"}}}}}
     },
     {
@@ -1202,7 +1165,7 @@
       "runtime": "function",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "none"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"auth": {"mode": "none", "from": "CARAVAN_RPC_AUTH", "served": {}}}}
     },
     {
@@ -1211,7 +1174,7 @@
       "runtime": "function",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_AUTH": "iam"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "auth-invalid", "names": ["CARAVAN_RPC_AUTH"]}
     },
     {
@@ -1220,7 +1183,7 @@
       "runtime": "function",
       "phase": "serve",
       "settings": {"PORT": "not-a-port", "CARAVAN_RPC_BIND_ADDR": "nowhere"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "explicit": {"serve": {"interfaces": ["Billing"]}},
       "expect": {"outcome": "snapshot", "snapshot": {
         "role": {"kind": "none", "interfaces": []},
@@ -1236,8 +1199,8 @@
       "phase": "client",
       "settings": {},
       "registrations": [
-        {"interface": "Billing", "localOnly": false, "provided": false, "version": null},
-        {"interface": "Billing", "localOnly": false, "provided": true, "version": null}
+        {"interface": "Billing", "provided": false, "version": null},
+        {"interface": "Billing", "provided": true, "version": null}
       ],
       "expect": {"outcome": "refusal", "code": "setting-collision", "names": ["Billing"]}
     },
@@ -1248,8 +1211,8 @@
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Search", "CARAVAN_RPC_PEER_SEARCH": "http://search:8080", "CARAVAN_RPC_SHARED_SECRET": "s"},
       "registrations": [
-        {"interface": "Billing", "localOnly": false, "provided": true, "version": null},
-        {"interface": "Search", "localOnly": false, "provided": false, "version": null}
+        {"interface": "Billing", "provided": true, "version": null},
+        {"interface": "Search", "provided": false, "version": null}
       ],
       "explicit": {"serve": {"interfaces": ["Billing"]}},
       "expect": {"outcome": "snapshot", "snapshot": {
@@ -1267,8 +1230,8 @@
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "peer-Search", "CARAVAN_RPC_PEERS": "{\"Search\": {\"mode\": \"function\", \"url\": \"https://search.example\"}}"},
       "registrations": [
-        {"interface": "Billing", "localOnly": false, "provided": true, "version": null},
-        {"interface": "Search", "localOnly": false, "provided": false, "version": null}
+        {"interface": "Billing", "provided": true, "version": null},
+        {"interface": "Search", "provided": false, "version": null}
       ],
       "explicit": {"serve": {"interfaces": ["Billing"]}},
       "expect": {"outcome": "snapshot", "snapshot": {
@@ -1288,7 +1251,7 @@
       "runtime": "function",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "peer-search"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "explicit": {"serve": {"interfaces": ["Billing"]}},
       "expect": {"outcome": "refusal", "code": "role-invalid", "names": ["CARAVAN_RPC_ROLE"]}
     },
@@ -1300,8 +1263,8 @@
       "serving": ["Alpha"],
       "settings": {"CARAVAN_RPC_ROLE": "serve:Beta", "CARAVAN_RPC_PEER_ALPHA": "http://alpha:8080", "CARAVAN_RPC_PEER_BETA": "http://beta:8080"},
       "registrations": [
-        {"interface": "Alpha", "localOnly": false, "provided": true, "version": null},
-        {"interface": "Beta", "localOnly": false, "provided": true, "version": null}
+        {"interface": "Alpha", "provided": true, "version": null},
+        {"interface": "Beta", "provided": true, "version": null}
       ],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {
         "Alpha": {"mode": "local", "reason": "self"},
@@ -1315,7 +1278,7 @@
       "phase": "client",
       "serving": [],
       "settings": {"CARAVAN_RPC_PEER_ALPHA": "http://alpha:8080"},
-      "registrations": [{"interface": "Alpha", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Alpha", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {
         "Alpha": {"mode": "http", "url": "http://alpha:8080", "urlFrom": "CARAVAN_RPC_PEER_ALPHA", "token": null, "timeoutMs": 30000}
       }}}
@@ -1328,8 +1291,8 @@
       "serving": ["Alpha"],
       "settings": {"CARAVAN_RPC_ROLE": "peer-Beta", "CARAVAN_RPC_PEER_BETA": "http://beta:8080"},
       "registrations": [
-        {"interface": "Alpha", "localOnly": false, "provided": true, "version": null},
-        {"interface": "Beta", "localOnly": false, "provided": true, "version": null}
+        {"interface": "Alpha", "provided": true, "version": null},
+        {"interface": "Beta", "provided": true, "version": null}
       ],
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {
         "Alpha": {"mode": "local", "reason": "self"},
@@ -1342,7 +1305,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_TOKEN_BILLING": "!#~"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {}}},
       "expect": {"outcome": "snapshot", "snapshot": {
         "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "CARAVAN_RPC_TOKEN_BILLING"}, "timeoutMs": 30000}}
@@ -1354,7 +1317,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_TOKEN_BILLING": "a b"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {}}},
       "expect": {"outcome": "refusal", "code": "token-invalid", "names": ["CARAVAN_RPC_TOKEN_BILLING"]}
     },
@@ -1364,7 +1327,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_SHARED_SECRET": "a\tb"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {}}},
       "expect": {"outcome": "refusal", "code": "token-invalid", "names": ["CARAVAN_RPC_SHARED_SECRET"]}
     },
@@ -1374,7 +1337,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"BILLING_KEY\"}}", "BILLING_KEY": "a\u007fb"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {}}},
       "expect": {"outcome": "refusal", "code": "token-invalid", "names": ["BILLING_KEY"]}
     },
@@ -1384,7 +1347,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_TOKEN_BILLING": "s\u00e9cret"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "refusal", "code": "token-invalid", "names": ["CARAVAN_RPC_TOKEN_BILLING"]}
     },
     {
@@ -1393,7 +1356,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {"token": "s\u00e9cret"}}},
       "expect": {"outcome": "refusal", "code": "token-invalid", "names": ["token"]}
     },
@@ -1403,7 +1366,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"explicit\"}}", "explicit": "a b"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {}}},
       "expect": {"outcome": "refusal", "code": "token-invalid", "names": ["explicit"]}
     },
@@ -1413,7 +1376,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"explicit\"}}", "explicit": "t"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {}}},
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "setting:explicit"}, "timeoutMs": 30000}}, "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "setting:explicit"}, "timeoutMs": 30000}}}}
     },
@@ -1423,7 +1386,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"explicit\"}}", "explicit": "t"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {"token": "u"}}},
       "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "setting:explicit"}, "timeoutMs": 30000}}, "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEERS", "token": {"from": "explicit"}, "timeoutMs": 30000}}}}
     },
@@ -1433,7 +1396,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"http\", \"url\": \"http://billing:8080\", \"tokenSetting\": \"setting:x\"}}"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "expect": {"outcome": "refusal", "code": "peers-invalid", "names": ["CARAVAN_RPC_PEERS"]}
     },
     {
@@ -1442,7 +1405,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_TOKEN_BILLING": "t", "CARAVAN_RPC_SHARED_SECRET": "a b"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {}}},
       "expect": {"outcome": "snapshot", "snapshot": {
         "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "CARAVAN_RPC_TOKEN_BILLING"}, "timeoutMs": 30000}}
@@ -1454,7 +1417,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_TOKEN_BILLING": "a b"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {"token": "t"}}},
       "expect": {"outcome": "snapshot", "snapshot": {
         "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "explicit"}, "timeoutMs": 30000}}
@@ -1466,7 +1429,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_TOKEN_BILLING": "a b"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {"token": ""}}},
       "expect": {"outcome": "snapshot", "snapshot": {
         "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "explicit"}, "timeoutMs": 30000}}
@@ -1478,7 +1441,7 @@
       "runtime": "process",
       "phase": "serve",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_TOKEN_BILLING": "t", "CARAVAN_RPC_SHARED_SECRET": "s\u00e9cret"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": true, "version": null}],
       "expect": {"outcome": "snapshot", "snapshot": {
         "auth": {"mode": "bearer", "from": "default", "served": {"Billing": {"from": "CARAVAN_RPC_TOKEN_BILLING"}}}
       }}
@@ -1489,7 +1452,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_SHARED_SECRET": "a b"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {}}},
       "expect": {"outcome": "snapshot", "snapshot": {
         "clients": {"Billing": {"mode": "local", "reason": "unset"}}
@@ -1501,7 +1464,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEERS": "{\"Billing\": {\"mode\": \"function\", \"url\": \"https://abc123.lambda-url.us-east-1.on.aws/\"}}", "CARAVAN_RPC_SHARED_SECRET": "a b"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {}}},
       "expect": {"outcome": "snapshot", "snapshot": {
         "clients": {"Billing": {"mode": "function", "url": "https://abc123.lambda-url.us-east-1.on.aws/", "urlFrom": "CARAVAN_RPC_PEERS", "timeoutMs": 30000}}
@@ -1513,7 +1476,7 @@
       "runtime": "process",
       "phase": "client",
       "settings": {"CARAVAN_RPC_PEER_BILLING": "http://billing:8080", "CARAVAN_RPC_TOKEN_BILLING": "", "CARAVAN_RPC_SHARED_SECRET": "s"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": false, "version": null}],
+      "registrations": [{"interface": "Billing", "provided": false, "version": null}],
       "explicit": {"clients": {"Billing": {}}},
       "expect": {"outcome": "snapshot", "snapshot": {
         "clients": {"Billing": {"mode": "http", "url": "http://billing:8080", "urlFrom": "CARAVAN_RPC_PEER_BILLING", "token": {"from": "CARAVAN_RPC_SHARED_SECRET"}, "timeoutMs": 30000}}
@@ -1840,20 +1803,12 @@
       "expect": {"exit": 2, "mainEntered": false, "bound": null, "refusal": {"code": "no-provider", "names": ["Unprovided"]}}
     },
     {
-      "id": "process-refusal-local-only-served",
-      "description": "Serving the fixture's local-only wagon exits 2.",
+      "id": "process-refusal-peers-invalid-no-role",
+      "description": "With no role, the caller checks still refuse an invalid peer address before main runs.",
       "entry": "run",
-      "settings": {"CARAVAN_RPC_ROLE": "serve:LocalLedger", "CARAVAN_RPC_SHARED_SECRET": "s", "PORT": "{port}"},
+      "settings": {"CARAVAN_RPC_PEER_CONFORMANCE": "not-an-address"},
       "steps": [],
-      "expect": {"exit": 2, "mainEntered": false, "bound": null, "refusal": {"code": "local-only", "names": ["LocalLedger"]}}
-    },
-    {
-      "id": "process-refusal-local-only-caller",
-      "description": "With no role, settings splitting a local-only wagon refuse before main runs.",
-      "entry": "run",
-      "settings": {"CARAVAN_RPC_PEER_LOCAL_LEDGER": "http://127.0.0.1:{port}"},
-      "steps": [],
-      "expect": {"exit": 2, "mainEntered": false, "bound": null, "refusal": {"code": "local-only", "names": ["LocalLedger"]}}
+      "expect": {"exit": 2, "mainEntered": false, "bound": null, "refusal": {"code": "peers-invalid", "names": ["CARAVAN_RPC_PEER_CONFORMANCE"]}}
     }
   ],
   "sequence": [
@@ -1863,8 +1818,8 @@
       "runtime": "process",
       "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_TOKEN_BILLING": "first", "CARAVAN_RPC_PEER_SEARCH": "http://search:8080"},
       "registrations": [
-        {"interface": "Billing", "localOnly": false, "provided": false, "version": null},
-        {"interface": "Search", "localOnly": false, "provided": false, "version": null}
+        {"interface": "Billing", "provided": false, "version": null},
+        {"interface": "Search", "provided": false, "version": null}
       ],
       "steps": [
         {"resolve": {"phase": "client", "expect": {"outcome": "snapshot", "snapshot": {
@@ -1875,7 +1830,7 @@
           }
         }}}},
         {"environment": {"CARAVAN_RPC_AUTH": "none", "CARAVAN_RPC_TOKEN_BILLING": "", "CARAVAN_RPC_PEER_SEARCH": "", "CARAVAN_RPC_SHARED_SECRET": "second", "PORT": "9100"}},
-        {"register": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}]},
+        {"register": [{"interface": "Billing", "provided": true, "version": null}]},
         {"resolve": {"phase": "serve", "expect": {"outcome": "snapshot", "snapshot": {
           "served": ["Billing"],
           "bind": {"address": "0.0.0.0:8080", "from": "default"},
@@ -1888,15 +1843,15 @@
       ]
     },
     {
-      "id": "sequence-late-local-wagon-refused-at-serve",
-      "description": "A wagon declared local-only after the first client() is checked again when serving begins.",
+      "id": "sequence-late-colliding-wagon-refused-at-serve",
+      "description": "The caller checks run again when serving begins: a wagon declared after the first client() whose setting suffix collides is refused.",
       "runtime": "process",
-      "settings": {"CARAVAN_RPC_ROLE": "serve:Billing", "CARAVAN_RPC_SHARED_SECRET": "s", "CARAVAN_RPC_PEER_LEDGER": "http://ledger:8080"},
-      "registrations": [{"interface": "Billing", "localOnly": false, "provided": true, "version": null}],
+      "settings": {"CARAVAN_RPC_ROLE": "serve:HTTPClient", "CARAVAN_RPC_SHARED_SECRET": "s"},
+      "registrations": [{"interface": "HTTPClient", "provided": true, "version": null}],
       "steps": [
-        {"resolve": {"phase": "client", "expect": {"outcome": "snapshot", "snapshot": {"callees": {"Billing": {"mode": "local", "reason": "self"}}}}}},
-        {"register": [{"interface": "Ledger", "localOnly": true, "provided": true, "version": null}]},
-        {"resolve": {"phase": "serve", "expect": {"outcome": "refusal", "code": "local-only", "names": ["Ledger"]}}}
+        {"resolve": {"phase": "client", "expect": {"outcome": "snapshot", "snapshot": {"callees": {"HTTPClient": {"mode": "local", "reason": "self"}}}}}},
+        {"register": [{"interface": "HttpClient", "provided": true, "version": null}]},
+        {"resolve": {"phase": "serve", "expect": {"outcome": "refusal", "code": "setting-collision", "names": ["HTTPClient", "HttpClient"]}}}
       ]
     }
   ],

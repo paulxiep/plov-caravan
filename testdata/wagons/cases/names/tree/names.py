@@ -1,13 +1,13 @@
 from caravan_rpc import wagon
 
 
-@wagon(local=True)
+@wagon
 class lower:
     def run(self) -> None: ...
 
 
 @wagon
-class Local_Cache:
+class Token_Cache:
     def run(self) -> None: ...
 
 

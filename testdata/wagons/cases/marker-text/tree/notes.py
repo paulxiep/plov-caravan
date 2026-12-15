@@ -7,7 +7,7 @@
 
 from caravan_rpc import wagon
 
-EXAMPLE = "@wagon(local=True)"
+EXAMPLE = "@wagon(description=None)"
 TEMPLATE = '''
 @wagon
 class Generated:

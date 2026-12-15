@@ -804,7 +804,7 @@ mod tests {
     }
 
     inventory::submit! {
-        crate::WagonMetadata::__new("MarkedForExportUnit", false, Some("1.0.0")).__in_export_build()
+        crate::WagonMetadata::__new("MarkedForExportUnit", Some("1.0.0")).__in_export_build()
     }
 
     const EXPORT_LINE: &str = "caravan-rpc: cannot call: this executable was built with CARAVAN_EXPORT set (wagon MarkedForExportUnit); such a build only writes the interface description; build again without CARAVAN_EXPORT";

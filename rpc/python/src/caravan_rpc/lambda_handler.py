@@ -60,7 +60,7 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import _resolve, _startup, provide
+from . import _pinned, _resolve, _startup, provide
 from ._wire import (
     CODE_INTERNAL,
     HEADER_WIRE_VERSION,
@@ -72,7 +72,11 @@ from ._wire import (
 def _resolve_and_register(
     interface_name: str, impl_ref: str, interface_module_path: str | None
 ) -> type:
-    """Import + register the impl, return the ``@wagon`` interface class."""
+    """Import + register the impl, return the ``@wagon`` interface class.
+
+    For a generated caller, which can have no provider, nothing is constructed
+    or registered: the serving checks then refuse it with ``no-provider``.
+    """
     if ":" not in impl_ref:
         raise SystemExit(
             f"CARAVAN_RPC_LAMBDA_IMPL must be 'module.path:ClassName'; got {impl_ref!r}"
@@ -94,7 +98,8 @@ def _resolve_and_register(
             f"{iface_module_path}.{interface_name} is not @wagon-decorated"
         )
 
-    provide(interface_cls, impl_class())
+    if _pinned.caller_of(interface_cls) is None:
+        provide(interface_cls, impl_class())
     return interface_cls
 
 
@@ -155,7 +160,22 @@ def make_lambda_handler(
     The returned handler serves and owns ``interface_cls`` only, for as long as
     it is alive: the interface is local to this process's clients until the
     handler is garbage-collected. Each call goes to the provider registered at
-    that time.
+    that time. A generated caller raises ``TypeError`` first: it can only call.
+    """
+    _pinned.refuse_caller(interface_cls, "make_lambda_handler")
+    return _build_handler(interface_cls, max_body_bytes=max_body_bytes)
+
+
+def _build_handler(
+    interface_cls: type,
+    *,
+    max_body_bytes: int | None = None,
+) -> Callable[[dict[str, Any], Any], dict[str, Any]]:
+    """The handler :func:`make_lambda_handler` builds, also built by the cold start.
+
+    The cold start's interface comes from the settings, not from code: a
+    generated caller named there is refused by the serving checks
+    (``no-provider``), not with the ``TypeError`` meant for code.
     """
     plan = _startup.prepare(
         runtime="function",
@@ -211,7 +231,7 @@ def _init_from_env() -> Callable[[dict[str, Any], Any], dict[str, Any]] | None:
     iface_module = cfg.get("CARAVAN_RPC_LAMBDA_INTERFACE_MODULE") or None
     iface_cls = _resolve_and_register(iface_name, impl_ref, iface_module)
     try:
-        return make_lambda_handler(iface_cls)
+        return _build_handler(iface_cls)
     except _startup.StartupRefusal as exc:
         sys.stderr.write(exc.line + "\n")
         sys.stderr.flush()

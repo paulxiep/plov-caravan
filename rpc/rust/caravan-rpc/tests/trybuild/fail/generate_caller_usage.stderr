@@ -1,0 +1,11 @@
+error: include_interface! takes a string literal, the path of an interface description relative to the source file that holds the call, and optionally `caller`: include_interface!("payments.interface.json") declares the interface, include_interface!("payments.interface.json", caller) only calls it
+ --> tests/trybuild/fail/generate_caller_usage.rs:3:76
+  |
+3 |     caravan_rpc::include_interface!("../../caller/billing.interface.json", provider);
+  |                                                                            ^^^^^^^^
+
+error: include_interface! takes a string literal, the path of an interface description relative to the source file that holds the call, and optionally `caller`: include_interface!("payments.interface.json") declares the interface, include_interface!("payments.interface.json", caller) only calls it
+ --> tests/trybuild/fail/generate_caller_usage.rs:7:84
+  |
+7 |     caravan_rpc::include_interface!("../../caller/billing.interface.json", caller, caller);
+  |                                                                                    ^^^^^^

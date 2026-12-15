@@ -172,7 +172,7 @@ def test_billing_agrees_with_its_description():
 
 ### At start-up and in a caller
 
-`run`, `serve`, `asgi.mount` and `make_lambda_handler` compare every served wagon, and every wagon the settings make remote, after the types are bound and before a port opens, a mount is ready or a handler is used (start-up checks 17 and 18, [`startup-v2.md`](../../wire/startup-v2.md) §4.3):
+`run`, `serve`, `asgi.mount` and `make_lambda_handler` compare every served wagon, and every wagon the settings make remote, after the types are bound and before a port opens, a mount is ready or a handler is used (start-up checks 15 and 16, [`startup-v2.md`](../../wire/startup-v2.md) §4.3):
 
 | Refusal | Means | Fix |
 |---|---|---|
@@ -289,6 +289,8 @@ except CardDeclined as error:
         print("declined:", error.details["reason"])
 ```
 
+A generated caller can only call: the interface is declared, provided and served elsewhere. Neither can a class that inherits from it and carries no `@wagon` of its own be provided or served, whatever else it inherits from. To call, use the generated class itself. `provide(Billing, impl)` raises `TypeError` and registers nothing. `serve(Billing)`, `asgi.mount(app, Billing)` and `make_lambda_handler(Billing)` raise `TypeError` before a port opens, a route exists or anything is served. Settings that ask a process to serve it (a role, the serve command's `--interface`, the function adapter's `CARAVAN_RPC_LAMBDA_INTERFACE`) are refused with `no-provider`, since it can have no provider; the serve command and the function adapter construct no implementation for it. A process that serves other interfaces calls a generated caller's interface as any caller does. A hand-written class used only to call still declares the interface with `@wagon`, and can be provided and served like any wagon.
+
 A generated caller is pinned to the description it was generated from. It sends `Billing@1.0.0`, taken from its literals. When its client is built for a remote callee, the shipped file's digest is compared with `INTERFACE_DIGEST`: a file that differs in any byte, its version alone included, raises `RpcContractError` with `code` `description-mismatch` and the instruction to generate again; a missing file raises `description-invalid`. Both come before any request is sent. To call another version, generate again from that version's description.
 
 A wire name that is a reserved word gains a trailing underscore. The reserved words are Python's keywords and `self`, the name of every method's receiver: a method `import` is `import_`, a parameter `from` is `from_`, a parameter `self` is `self_`, a type `None` is `None_` (a reserved word already followed by underscores gains one more, so a parameter `self_` is `self__`). A named type or error with the interface's name gains one too. Each class keeps its wire name as `__name__`, and an escaped method or parameter is sent under its wire name; the module's docstring lists every escape. Struct fields are `TypedDict` keys and need no escape. A type whose lists and maps nest more than 32 deep is written as module-level aliases `_TYPE_<n>`, one per list or map, innermost first, because Python's parser refuses brackets nested 200 deep; each alias is the `list[...]` or `dict[...]` object itself. The SDK ships a `py.typed` marker, so a type checker reads the generated module and the SDK's annotations; generated modules pass `mypy --strict`.
@@ -322,8 +324,6 @@ A plain `client(I)` finds its callee in this order:
 - `function` (`lambda` and `function_url` are read as aliases) → a SigV4-signed POST to the Lambda Function URL (requires the `[lambda]` extra).
 
 `client(I).method` picks its target each time it is called, so a method saved before this process starts or stops serving `I` follows the change. An invalid table, or a `urlSetting`/`tokenSetting` naming an unset setting, is a refusal at `client()` (`caravan_rpc.StartupRefusal`), not a failure at the first call. `client(I, url=..., token=..., timeout=...)` still works and wins over the settings for that client only.
-
-A wagon that must never be split is declared `@wagon(local=True)`: settings that would make it remote, or a role that would serve it, are refused.
 
 ### Serving: `run`, `serve` and `mount`
 
@@ -426,6 +426,9 @@ Backend selection is driven by explicit Caravan-emitted markers:
 
 ## Versions
 
+- **Unreleased**:
+  - **Breaking:** the `local` argument of `@wagon` is retired; `@wagon(local=...)` raises `TypeError`, and the `local-only` refusal is gone. Every wagon can be called across processes, and the settings decide where it runs (`inproc` keeps it in the process). To migrate: for `@wagon(local=False)`, leave the argument out. For an interface that must stay in its process, remove `@wagon` and use an ordinary class. To keep it a wagon, give it a wire-compatible contract and write `@wagon`.
+  - **Breaking:** a caller generated from a description can only call. `provide`, `serve`, `asgi.mount` and `make_lambda_handler` given one raise `TypeError` before anything is registered or started; a role, the serve command or the function adapter's settings that name one are refused with `no-provider`. To migrate: provide and serve the interface class where it is declared.
 - **0.1.1**: peer-mode self-call guard; `CARAVAN_BLOB_BACKEND` explicit marker; bytes serialized as base64 (was utf-8 default in pydantic, which crashed on binary payloads). SDK version bumped alongside Rust 0.1.1 for matching wire-protocol semantics.
 - **0.1.0**: first functional release. `@wagon` / `provide` / `client` with `CARAVAN_RPC_PEERS` env-var dispatch; HTTP + Lambda SigV4 client dispatchers; `caravan_rpc.serve` peer CLI; `caravan_rpc.lambda_handler` for Function URL event v2.0; resource adapters.
 - **0.0.1**: PyPI name reservation placeholder.

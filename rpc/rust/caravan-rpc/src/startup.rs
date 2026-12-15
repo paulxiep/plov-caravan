@@ -77,8 +77,7 @@ pub fn registrations() -> Vec<Registration> {
         .into_iter()
         .map(|m| Registration {
             interface: m.interface_name.to_string(),
-            local_only: m.local_only,
-            provided: crate::is_provided_name(m.interface_name, m.local_only),
+            provided: crate::is_provided_name(m.interface_name),
             version: m.version.map(str::to_owned),
         })
         .collect()
@@ -310,18 +309,13 @@ fn resolve_client(interface: &str, options: &ClientOptions) -> Result<(Callee, u
         registrations: &registrations,
         explicit: &explicit,
     })?;
-    // The resolver checked the credential this client would send (check 15).
+    // The resolver checked the credential this client would send (check 13).
     let callee = snapshot
         .clients
         .get(interface)
         .cloned()
         .unwrap_or_else(|| unreachable!("the resolver answers for every explicit client"));
     Ok((callee, generation))
-}
-
-/// The caller checks alone (a local-only wagon's client).
-pub(crate) fn check_client(interface: &str, options: &ClientOptions) -> Result<(), Refusal> {
-    resolve_client(interface, options).map(|_| ())
 }
 
 /// Why a split client has no remote adapter.
@@ -423,8 +417,10 @@ impl ClientRoute {
                     0,
                     "",
                     format!(
-                        "no impl registered for {0}; call provide::<dyn {0}>(Arc::new(impl)) at startup",
-                        self.interface
+                        "{0} has no provider in this process: provide one where {0} is declared, or name a remote one in {1}{2}",
+                        self.interface,
+                        resolve::PEER_PREFIX,
+                        resolve::setting_suffix(self.interface)
                     ),
                 )
                 .into()
@@ -696,7 +692,7 @@ mod serving {
             explicit: &explicit,
         })?;
 
-        // 16. Type binding: every served wagon needs its generated server
+        // 14. Type binding: every served wagon needs its generated server
         // adapter, and every wagon the snapshot splits its client adapter.
         let mut unsupported: Vec<String> = snapshot
             .served
@@ -1158,12 +1154,14 @@ mod serving {
             Self::default()
         }
 
-        /// Serve the `#[wagon]` trait `T`.
+        /// Serve the `#[wagon]` trait `T`, an interface this code declares
+        /// ([`crate::Servable`]): a generated caller cannot be served.
         ///
         /// # Panics
         ///
-        /// If `T` is not a `#[wagon]` trait object type.
-        pub fn interface<T: ?Sized + 'static>(mut self) -> Self {
+        /// If `T` is not a `#[wagon]` trait object type; `Servable`
+        /// admits no other.
+        pub fn interface<T: ?Sized + crate::Servable + 'static>(mut self) -> Self {
             let name = crate::wagon_name::<T>().unwrap_or_else(|| {
                 panic!("{} is not a #[wagon] trait", std::any::type_name::<T>())
             });

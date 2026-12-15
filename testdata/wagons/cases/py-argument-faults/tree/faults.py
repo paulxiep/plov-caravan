@@ -1,10 +1,10 @@
 from caravan_rpc import wagon
 
-SPLIT = False
-OPTIONS = {"local": True}
+PATH = "sample.interface.json"
+OPTIONS = {"description": None}
 
 
-@wagon(local=SPLIT)
+@wagon(description=PATH)
 class NotLiteral:
     def run(self) -> None: ...
 
@@ -14,7 +14,7 @@ class Unpacked:
     def run(self) -> None: ...
 
 
-@wagon(local=True, local=False)
+@wagon(description=None, description=None)
 class Twice:
     def run(self) -> None: ...
 
@@ -29,22 +29,22 @@ class Positional:
     def run(self) -> None: ...
 
 
-@wagon(local=True)()
+@wagon(description=None)()
 class CalledTwice:
     def run(self) -> None: ...
 
 
-@wagon(description=f"{SPLIT}.interface.json")
+@wagon(description=f"{PATH}")
 class Formatted:
     def run(self) -> None: ...
 
 
-@wagon(local=1)
+@wagon(description=1)
 class Number:
     def run(self) -> None: ...
 
 
-@wagon(local=SPLIT, color="red")
+@wagon(description=PATH, color="red")
 class FirstFault:
     def run(self) -> None: ...
 

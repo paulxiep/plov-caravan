@@ -12,7 +12,7 @@ class Beta:
     def run(self) -> None: ...
 
 
-wagon(local=True)(Beta)
+wagon(description=None)(Beta)
 
 
 class _GammaImpl:

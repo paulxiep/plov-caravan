@@ -51,7 +51,7 @@
     "wagon": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["description", "file", "interface", "language", "line", "markedLocal"],
+      "required": ["description", "file", "interface", "language", "line"],
       "properties": {
         "description": {
           "anyOf": [
@@ -61,7 +61,7 @@
         },
         "file": { "$ref": "#/$defs/relativePath" },
         "interface": {
-          "description": "An ASCII identifier of at most 128 characters; the portable interface name whenever description is not null.",
+          "description": "An ASCII identifier of at most 128 characters; the portable interface name in every rust row and whenever description is not null.",
           "type": "string",
           "maxLength": 128,
           "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
@@ -71,15 +71,27 @@
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*$"
         },
-        "line": { "type": "integer", "minimum": 1 },
-        "markedLocal": { "type": "boolean" }
+        "line": { "type": "integer", "minimum": 1 }
       },
-      "if": {
-        "properties": { "description": { "type": "object" } }
-      },
-      "then": {
-        "properties": { "interface": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" } }
-      }
+      "allOf": [
+        {
+          "if": {
+            "properties": { "description": { "type": "object" } }
+          },
+          "then": {
+            "properties": { "interface": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" } }
+          }
+        },
+        {
+          "if": {
+            "required": ["language"],
+            "properties": { "language": { "const": "rust" } }
+          },
+          "then": {
+            "properties": { "interface": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" } }
+          }
+        }
+      ]
     },
     "description": {
       "type": "object",

@@ -2,13 +2,18 @@
 //! the description format's name patterns.
 //!
 //! `#[wagon]` takes, in any order and each at most once:
-//! - `local` (or the deprecated alias `identity`): the trait crosses no wire;
-//!   it takes no other argument;
 //! - `description = "<path>"`: the interface description, a string literal
 //!   resolved against the source file that holds the attribute (see
 //!   [`crate::anchor`]);
 //! - `name = "<Name>"`: the interface name on the wire, for a name the trait
 //!   cannot have (`Self`).
+//!
+//! `include_interface!("…", caller)` adds one more, [`CALLER_KEY`], which
+//! only that macro writes: the trait is a caller of an interface declared
+//! elsewhere. It is not documented to authors, and `#[wagon(caller)]` written
+//! by hand is refused.
+//!
+//! The retired `local` and `identity` are refused with the migration.
 //!
 //! `#[wire(name = "…")]` states a wire name Rust cannot spell. `#[wagon]`
 //! takes it off a trait method or a method parameter; `#[derive(WireShape)]`
@@ -20,15 +25,34 @@ use syn::{Attribute, LitStr};
 /// The parsed arguments of `#[wagon(...)]`.
 #[derive(Default)]
 pub(crate) struct WagonArgs {
-    /// `local` or `identity`.
-    pub(crate) local: bool,
     /// `description = "…"`, as written.
     pub(crate) description: Option<LitStr>,
     /// `name = "…"`, as written.
     pub(crate) name: Option<LitStr>,
+    /// The trait is a generated caller ([`CALLER_KEY`]): it calls an
+    /// interface declared elsewhere and can neither provide nor serve it.
+    pub(crate) caller: bool,
 }
 
-const WAGON_FORMS: &str = "expected #[wagon], #[wagon(local)], or #[wagon(description = \"<file>.interface.json\")] with an optional name = \"<Name>\"";
+/// The argument `include_interface!("…", caller)` passes to `#[wagon]`. Its
+/// name is the macro's own: no author has a reason to write it.
+pub(crate) const CALLER_KEY: &str = "__caravan_generated_caller";
+
+const WAGON_FORMS: &str = "expected #[wagon] or #[wagon(description = \"<file>.interface.json\")], with an optional name = \"<Name>\"";
+
+/// The migration of a retired argument (`local`, `identity`).
+fn retired(argument: &str) -> String {
+    format!(
+        "#[wagon({argument})] is retired: every wagon can be called across processes. \
+         For an interface that must stay in its process, remove #[wagon] and use an ordinary trait; \
+         to keep it a wagon, give it a wire-compatible contract and write #[wagon]"
+    )
+}
+
+/// Why `#[wagon(caller)]` is refused.
+const CALLER_BY_HAND: &str = "#[wagon(caller)] is not an argument of #[wagon]: a trait written with #[wagon] declares its interface. \
+     To call an interface declared elsewhere, generate its caller from the published description \
+     with include_interface!(\"<file>.interface.json\", caller)";
 
 /// Parse the tokens inside `#[wagon(...)]`.
 pub(crate) fn parse_wagon_args(tokens: TokenStream2) -> syn::Result<WagonArgs> {
@@ -36,13 +60,17 @@ pub(crate) fn parse_wagon_args(tokens: TokenStream2) -> syn::Result<WagonArgs> {
     if tokens.is_empty() {
         return Ok(args);
     }
-    let all = tokens.clone();
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("local") || meta.path.is_ident("identity") {
-            if args.local {
+            let argument = if meta.path.is_ident("local") { "local" } else { "identity" };
+            Err(meta.error(retired(argument)))
+        } else if meta.path.is_ident("caller") {
+            Err(meta.error(CALLER_BY_HAND))
+        } else if meta.path.is_ident(CALLER_KEY) {
+            if args.caller {
                 return Err(meta.error("duplicate #[wagon] argument"));
             }
-            args.local = true;
+            args.caller = true;
             Ok(())
         } else if meta.path.is_ident("description") {
             if args.description.is_some() {
@@ -61,12 +89,6 @@ pub(crate) fn parse_wagon_args(tokens: TokenStream2) -> syn::Result<WagonArgs> {
         }
     });
     syn::parse::Parser::parse2(parser, tokens)?;
-    if args.local && (args.description.is_some() || args.name.is_some()) {
-        return Err(syn::Error::new_spanned(
-            all,
-            "a #[wagon(local)] trait crosses no wire: it takes no description and no name",
-        ));
-    }
     Ok(args)
 }
 

@@ -49,6 +49,7 @@ mod interface;
 pub mod peers;
 pub mod resolve;
 pub mod resources;
+mod role;
 pub mod startup;
 pub mod trace;
 
@@ -79,6 +80,7 @@ pub use resources::{
 };
 #[cfg(feature = "resources-aws")]
 pub use resources::{S3BlobStore, SqsQueue};
+pub use role::Servable;
 pub use startup::{BuildError, StartupRefusal};
 #[cfg(feature = "server")]
 pub use startup::{Runner, Serve, ServingHandle, run};
@@ -127,6 +129,7 @@ pub mod __macro_support {
     #[cfg(feature = "client")]
     pub use crate::startup::Remote;
     pub use crate::startup::ClientRoute;
+    pub use crate::role::{Caller, Declaration, MayServe, Wagon};
     pub use async_trait;
     #[cfg(feature = "server")]
     pub use axum;
@@ -156,8 +159,8 @@ pub mod __macro_support {
     }
 }
 
-/// Compile-time metadata registered via `inventory` for every `#[wagon]` trait
-/// (including `#[wagon(local)]` / `#[wagon(identity)]`).
+/// Compile-time metadata registered via `inventory` for every `#[wagon]` trait,
+/// a generated caller's included.
 ///
 /// Later versions may add fields, so it cannot be built with a struct
 /// expression outside this crate; read its fields.
@@ -166,7 +169,6 @@ pub mod __macro_support {
 pub struct WagonMetadata {
     /// The interface name on the wire.
     pub interface_name: &'static str,
-    pub local_only: bool,
     /// The interface's version, from its description
     /// (`#[wagon(description = "…")]`); `None` for a wagon with no description.
     pub version: Option<&'static str>,
@@ -180,14 +182,9 @@ impl WagonMetadata {
     /// since a struct expression in the declaring crate cannot. The metadata
     /// is that of a checked build; see [`WagonMetadata::__in_export_build`].
     #[doc(hidden)]
-    pub const fn __new(
-        interface_name: &'static str,
-        local_only: bool,
-        version: Option<&'static str>,
-    ) -> Self {
+    pub const fn __new(interface_name: &'static str, version: Option<&'static str>) -> Self {
         Self {
             interface_name,
-            local_only,
             version,
             export_build: false,
         }
@@ -270,7 +267,8 @@ pub struct HttpServerFactory {
 #[cfg(feature = "server")]
 inventory::collect!(HttpServerFactory);
 
-pub(crate) fn wire_wagon_name<T: ?Sized + 'static>() -> Option<&'static str> {
+/// The wagon `T` stands for, by its client factory.
+pub(crate) fn wagon_name<T: ?Sized + 'static>() -> Option<&'static str> {
     client_factory::<T>().map(|f| f.interface_name)
 }
 
@@ -296,38 +294,10 @@ fn wire_client_type_factory(type_id: TypeId) -> Option<&'static HttpAdapterFacto
         .find(|f| (f.client_type_id_fn)() == type_id)
 }
 
-/// The interface name a trait object type stands for: `dyn path::Name + Send`
-/// is `Name`.
-fn short_type_name(type_name: &str) -> &str {
-    let t = type_name.trim();
-    let t = t.strip_prefix("dyn ").unwrap_or(t);
-    let t = t.split(" + ").next().unwrap_or(t);
-    let t = t.split('<').next().unwrap_or(t);
-    t.rsplit("::").next().unwrap_or(t).trim()
-}
-
-/// The wagon `T` stands for: a `#[wagon]` trait by its client factory, a
-/// `#[wagon(local)]` trait by its declared name.
-pub(crate) fn wagon_name<T: ?Sized + 'static>() -> Option<&'static str> {
-    if let Some(name) = wire_wagon_name::<T>() {
-        return Some(name);
-    }
-    let short = short_type_name(std::any::type_name::<T>());
-    inventory::iter::<WagonMetadata>
-        .into_iter()
-        .find(|m| m.local_only && m.interface_name == short)
-        .map(|m| m.interface_name)
-}
-
 /// Version of this crate.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-struct Provided {
-    value: Box<dyn Any + Send + Sync>,
-    short_name: &'static str,
-}
-
-type Registry = RwLock<HashMap<TypeId, Provided>>;
+type Registry = RwLock<HashMap<TypeId, Box<dyn Any + Send + Sync>>>;
 
 fn registry() -> &'static Registry {
     static R: OnceLock<Registry> = OnceLock::new();
@@ -338,17 +308,14 @@ fn registry() -> &'static Registry {
 ///
 /// A later `provide` for the same `T` replaces it: clients and served routes
 /// call the provider registered when each call is made.
-pub fn provide<T: ?Sized + Send + Sync + 'static>(impl_: Arc<T>) {
+///
+/// `T` is an interface this code declares ([`Servable`]): a generated caller
+/// cannot be provided.
+pub fn provide<T: ?Sized + Servable + Send + Sync + 'static>(impl_: Arc<T>) {
     let mut g = registry()
         .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    g.insert(
-        TypeId::of::<T>(),
-        Provided {
-            value: Box::new(impl_) as Box<dyn Any + Send + Sync>,
-            short_name: short_type_name(std::any::type_name::<T>()),
-        },
-    );
+    g.insert(TypeId::of::<T>(), Box::new(impl_));
 }
 
 /// The provider registered for `T` now.
@@ -357,26 +324,21 @@ pub(crate) fn registered<T: ?Sized + Send + Sync + 'static>() -> Option<Arc<T>> 
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     g.get(&TypeId::of::<T>())
-        .and_then(|entry| entry.value.downcast_ref::<Arc<T>>().cloned())
+        .and_then(|value| value.downcast_ref::<Arc<T>>().cloned())
 }
 
 /// Whether a provider is registered for the wagon named `interface`.
 ///
-/// A `#[wagon]` trait's provider is found by its trait object type only, never
-/// by its name: a provider of another trait with the same name does not
-/// count. A `#[wagon(local)]` trait has no generated type entry, so its
-/// provider is found by the trait's declared name.
-pub(crate) fn is_provided_name(interface: &str, local_only: bool) -> bool {
+/// A provider is found by its trait object type only, never by its name: a
+/// provider of another trait with the same name does not count.
+pub(crate) fn is_provided_name(interface: &str) -> bool {
     let g = registry()
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !local_only {
-        return inventory::iter::<WagonClientFactory>
-            .into_iter()
-            .filter(|f| f.interface_name == interface)
-            .any(|f| g.contains_key(&(f.type_id_fn)()));
-    }
-    g.values().any(|p| p.short_name == interface)
+    inventory::iter::<WagonClientFactory>
+        .into_iter()
+        .filter(|f| f.interface_name == interface)
+        .any(|f| g.contains_key(&(f.type_id_fn)()))
 }
 
 /// Explicit client arguments, which win over the settings for that client only.
@@ -430,11 +392,8 @@ pub enum ClientError {
     /// The caller checks refused (`wire/startup-v2.md` §4.3).
     #[error(transparent)]
     Refused(#[from] StartupRefusal),
-    /// A local-only or non-wagon type has no provider registered.
-    #[error("no impl registered for type {0}; call provide::<{0}>(Arc::new(impl)) at startup")]
-    NoProvider(&'static str),
-    /// Explicit arguments were given for a type that is not a `#[wagon]` trait.
-    #[error("{0} is not a #[wagon] trait; explicit client arguments need one")]
+    /// The type is not a `#[wagon]` trait, so it has no client.
+    #[error("{0} is not a #[wagon] trait, so it has no client")]
     NotAWagon(&'static str),
     /// A trait's wire client type was asked for, but its calls stay in process.
     #[error(
@@ -464,13 +423,11 @@ pub enum ClientError {
 /// they name when it is made; it is `ClientError::NotRemote` when the callee
 /// is in process. There is no other way to build a wire client.
 ///
-/// For a `#[wagon(local)]` trait the client is the provider registered when it
-/// is built, not a call-time client: a local-only trait may return borrowed
-/// values, which no proxy can forward. Building it before `provide` is an
-/// error, and a client built before the provider is replaced keeps the old one.
+/// Any other type is `ClientError::NotAWagon`.
 pub fn client_with<T: ?Sized + Send + Sync + 'static>(
     options: ClientOptions,
 ) -> Result<Arc<T>, ClientError> {
+    let not_a_wagon = || ClientError::NotAWagon(std::any::type_name::<T>());
     #[cfg(feature = "client")]
     if let Some(factory) = wire_client_type_factory(TypeId::of::<T>()) {
         // The trait's wire client: the caller checks run now, and each call
@@ -482,23 +439,11 @@ pub fn client_with<T: ?Sized + Send + Sync + 'static>(
         return (factory.construct_client)(startup::Remote::over(route))
             .downcast::<Arc<T>>()
             .map(|arc| *arc)
-            .map_err(|_| ClientError::NotAWagon(std::any::type_name::<T>()));
+            .map_err(|_| not_a_wagon());
     }
-    if let Some(factory) = client_factory::<T>() {
-        let route = startup::ClientRoute::new(factory.interface_name, options)?;
-        let boxed = (factory.construct)(route);
-        return boxed
-            .downcast::<Arc<T>>()
-            .map(|arc| *arc)
-            .map_err(|_| ClientError::NotAWagon(std::any::type_name::<T>()));
-    }
-    if let Some(name) = wagon_name::<T>() {
-        // A local-only wagon: the caller checks refuse any setting that splits it.
-        startup::check_client(name, &options)?;
-    } else if options != ClientOptions::default() {
-        return Err(ClientError::NotAWagon(std::any::type_name::<T>()));
-    }
-    registered::<T>().ok_or(ClientError::NoProvider(std::any::type_name::<T>()))
+    let factory = client_factory::<T>().ok_or_else(not_a_wagon)?;
+    let route = startup::ClientRoute::new(factory.interface_name, options)?;
+    wagon_client::<T>(factory, route).ok_or_else(not_a_wagon)
 }
 
 /// The route of a `#[wagon]` trait's client with no explicit arguments: the
@@ -531,34 +476,19 @@ fn wagon_client<T: ?Sized + Send + Sync + 'static>(
 ///
 /// # Panics
 ///
-/// When the caller checks refuse (the message is the refusal line), or, for a
-/// type that is not a `#[wagon]` trait (a `#[wagon(local)]` trait or a plain
-/// trait object), when no provider is registered.
-///
-/// A `#[wagon(local)]` trait's client is the provider registered when it is
-/// built (see [`client_with`]): build it after `provide`, and build it again to
-/// reach a replacement.
+/// When the caller checks refuse (the message is the refusal line), or when
+/// `T` is not a `#[wagon]` trait (the message is [`ClientError::NotAWagon`]'s).
 pub fn client<T: ?Sized + Send + Sync + 'static>() -> Arc<T> {
-    let no_impl = || -> ! {
-        panic!(
-            "no impl registered for type {}; call provide::<{}>(Arc::new(impl)) at startup",
-            std::any::type_name::<T>(),
-            std::any::type_name::<T>()
-        )
+    let not_a_wagon = || -> ! { panic!("{}", ClientError::NotAWagon(std::any::type_name::<T>())) };
+    let Some(factory) = client_factory::<T>() else {
+        not_a_wagon()
     };
-    if let Some(factory) = client_factory::<T>() {
-        return wagon_client::<T>(factory, default_route(factory)).unwrap_or_else(|| no_impl());
-    }
-    match client_with::<T>(ClientOptions::default()) {
-        Ok(c) => c,
-        Err(ClientError::Refused(refusal)) => panic!("{}", refusal.line()),
-        Err(ClientError::NotRemote(name)) => panic!("{}", ClientError::NotRemote(name)),
-        Err(_) => no_impl(),
-    }
+    wagon_client::<T>(factory, default_route(factory)).unwrap_or_else(|| not_a_wagon())
 }
 
 /// Return an `Arc<dyn T>` to dispatch through, or `None` when the client would
-/// call in process now and no provider is registered now.
+/// call in process now and no provider is registered now, or when `T` is not a
+/// `#[wagon]` trait.
 ///
 /// This is the optional-seam form, and its meaning is unchanged: unlike
 /// [`client`], it checks for a provider when it is called and answers `None`
@@ -569,19 +499,13 @@ pub fn client<T: ?Sized + Send + Sync + 'static>() -> Arc<T> {
 ///
 /// When the caller checks refuse; the message is the refusal line.
 pub fn try_client<T: ?Sized + Send + Sync + 'static>() -> Option<Arc<T>> {
-    if let Some(factory) = client_factory::<T>() {
-        let route = default_route(factory);
-        // A client that would call in process needs a provider now.
-        if route.is_local_now() && registered::<T>().is_none() {
-            return None;
-        }
-        return wagon_client::<T>(factory, route);
+    let factory = client_factory::<T>()?;
+    let route = default_route(factory);
+    // A client that would call in process needs a provider now.
+    if route.is_local_now() && registered::<T>().is_none() {
+        return None;
     }
-    match client_with::<T>(ClientOptions::default()) {
-        Ok(c) => Some(c),
-        Err(ClientError::Refused(refusal)) => panic!("{}", refusal.line()),
-        Err(_) => None,
-    }
+    wagon_client::<T>(factory, route)
 }
 
 /// Whether an impl has been registered for trait object `T`.
@@ -611,16 +535,4 @@ where
     Fut: std::future::Future<Output = Result<(), RpcError>>,
 {
     startup::run_or_serve_compat(user_main).await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::short_type_name;
-
-    #[test]
-    fn short_names() {
-        assert_eq!(short_type_name("dyn registry::LocalCounter"), "LocalCounter");
-        assert_eq!(short_type_name("dyn a::b::Cache + core::marker::Send"), "Cache");
-        assert_eq!(short_type_name("Plain"), "Plain");
-    }
 }

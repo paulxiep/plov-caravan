@@ -83,12 +83,6 @@ trait Holder: Send + Sync {
     async fn hold(&self) -> Result<String, RpcError>;
 }
 
-#[wagon(local)]
-#[allow(dead_code)]
-trait Ledger: Send + Sync {
-    fn balance(&self) -> i64;
-}
-
 struct Named(&'static str);
 
 impl Alpha for Named {
@@ -107,14 +101,6 @@ impl AsyncAlpha for Named {
 impl Beta for Named {
     fn origin(&self) -> Result<String, RpcError> {
         Ok(self.0.to_string())
-    }
-}
-
-struct LedgerImpl;
-
-impl Ledger for LedgerImpl {
-    fn balance(&self) -> i64 {
-        0
     }
 }
 
@@ -297,7 +283,7 @@ fn client_then_environment_then_provide_then_serve() {
             let alpha = client::<dyn Alpha>();
             match alpha.origin() {
                 Err(RpcError::Transport(e)) => {
-                    assert!(e.to_string().contains("no impl registered for Alpha"), "{e}")
+                    assert!(e.to_string().contains("Alpha has no provider in this process: provide one where Alpha is declared, or name a remote one in CARAVAN_RPC_PEER_ALPHA"), "{e}")
                 }
                 other => panic!("expected the missing provider, got {other:?}"),
             }
@@ -576,56 +562,6 @@ fn client_decisions_are_not_cached_process_wide() {
     }
     let out = support::spawn("client_decisions_are_not_cached_process_wide", &[]);
     support::assert_exit(&out, 0);
-}
-
-/// A local-only wagon is never split: settings that split it refuse its
-/// client (no silent fallback to the provider), and serving it is refused.
-#[test]
-fn a_local_only_wagon_is_refused_as_caller() {
-    if support::child("a_local_only_wagon_is_refused_as_caller") {
-        provide::<dyn Ledger>(Arc::new(LedgerImpl));
-        match client_with::<dyn Ledger>(ClientOptions::new()) {
-            Err(ClientError::Refused(r)) => {
-                assert_eq!(r.line(), "caravan-rpc: refused: local-only: Ledger")
-            }
-            other => panic!("expected a refusal, got {:?}", other.map(|_| ())),
-        }
-        let panicked = std::panic::catch_unwind(|| client::<dyn Ledger>()).map(|_| ()).unwrap_err();
-        let message = panicked.downcast_ref::<String>().unwrap();
-        assert_eq!(message, "caravan-rpc: refused: local-only: Ledger");
-        return;
-    }
-    let out = support::spawn(
-        "a_local_only_wagon_is_refused_as_caller",
-        &[("CARAVAN_RPC_PEER_LEDGER", "http://127.0.0.1:9")],
-    );
-    support::assert_exit(&out, 0);
-}
-
-#[test]
-fn a_local_only_wagon_is_refused_as_server() {
-    if support::child("a_local_only_wagon_is_refused_as_server") {
-        provide::<dyn Ledger>(Arc::new(LedgerImpl));
-        let refusal = Mount::new()
-            .interface::<dyn Ledger>()
-            .build()
-            .unwrap_err()
-            .refusal()
-            .cloned()
-            .expect("a start-up refusal");
-        assert_eq!(refusal.line(), "caravan-rpc: refused: local-only: Ledger");
-        support::runtime().block_on(Serve::new().interface::<dyn Ledger>().port(0).run()).unwrap();
-        unreachable!("a refusal exits");
-    }
-    let out = support::spawn(
-        "a_local_only_wagon_is_refused_as_server",
-        &[("CARAVAN_RPC_SHARED_SECRET", "s")],
-    );
-    support::assert_exit(&out, 2);
-    assert_eq!(
-        support::refusal_lines(&out),
-        ["caravan-rpc: refused: local-only: Ledger"]
-    );
 }
 
 /// A bracketed IPv6 bind address is validated whether it wins or loses to
@@ -1007,11 +943,14 @@ fn main_panicking_while_polled_drains_and_exits_1() {
     assert_eq!(held, Ok((200, r#"{"ok":true,"result":"held"}"#.to_string())));
 }
 
-/// An ordinary trait with the same name as the `#[wagon]` trait below.
+/// Another wagon whose trait has the same Rust name as the one below, under
+/// another wire name.
 mod plain {
-    #[allow(dead_code)]
+    use caravan_rpc::{RpcError, wagon};
+
+    #[wagon(name = "Umbra")]
     pub trait Shadow: Send + Sync {
-        fn value(&self) -> i64;
+        fn value(&self) -> Result<i64, RpcError>;
     }
 }
 
@@ -1023,13 +962,13 @@ trait Shadow: Send + Sync {
 struct PlainShadow;
 
 impl plain::Shadow for PlainShadow {
-    fn value(&self) -> i64 {
-        1
+    fn value(&self) -> Result<i64, RpcError> {
+        Ok(1)
     }
 }
 
 /// A `#[wagon]` trait's provider is matched by its type only: a provider of
-/// an unrelated trait with the same name is not one. Mounting refuses
+/// another trait with the same Rust name is not one. Mounting refuses
 /// `no-provider`, and standalone serving refuses before it binds.
 #[test]
 fn a_provider_of_another_trait_with_the_same_name_is_not_a_provider() {

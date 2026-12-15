@@ -594,7 +594,7 @@ _verdicts: dict[type, tuple[DescriptionVerdict, str | None]] = {}
 
 
 def verdicts(classes: typing.Iterable[type]) -> tuple[DescriptionVerdict, ...]:
-    """Checks 17 and 18 for each described wagon in ``classes``, once per process.
+    """Checks 15 and 16 for each described wagon in ``classes``, once per process.
 
     A wagon that agrees with its file is registered at the file's version,
     which is where a described wagon's version comes from. An undescribed
@@ -617,7 +617,7 @@ def verdicts(classes: typing.Iterable[type]) -> tuple[DescriptionVerdict, ...]:
         verdict, version = kept
         if version is not None and _registry.version_of(cls) != version:
             if cls not in _registry.wagon_classes():
-                _registry.record_wagon(cls, local_only=bool(getattr(cls, "__caravan_local__", False)))
+                _registry.record_wagon(cls)
             _registry.set_version(cls, version)
         out.append(verdict)
     return tuple(out)

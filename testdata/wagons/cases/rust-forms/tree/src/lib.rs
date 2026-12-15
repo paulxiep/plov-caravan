@@ -6,12 +6,12 @@ pub trait Orders: Send + Sync {
     fn place(&self, item: String) -> String;
 }
 
-#[caravan_rpc::wagon(local)]
-pub trait cache_store: Send + Sync {
+#[caravan_rpc::wagon]
+pub trait CacheStore: Send + Sync {
     fn get(&self, key: String) -> Option<String>;
 }
 
-#[::caravan_rpc::wagon(identity)]
+#[::caravan_rpc::wagon]
 trait Clock {
     fn now(&self) -> u64;
 }

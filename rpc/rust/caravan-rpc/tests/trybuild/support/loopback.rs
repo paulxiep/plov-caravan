@@ -1,12 +1,13 @@
 //! A loopback server for the compile-pass cases that make a real call.
 
-/// Mount the `#[wagon]` trait `T`, whose provider is registered, and serve its
+/// Mount the `#[wagon]` trait `T` (an interface this code declares, so it is
+/// `Servable`), whose provider is registered, and serve its
 /// wire routes on a loopback port from a background thread. Returns the base
 /// address.
 ///
 /// Call it first, before anything reads the settings: it turns the wire's
 /// authentication off (`CARAVAN_RPC_AUTH=none`) for this process.
-pub fn serve<T: ?Sized + 'static>() -> String {
+pub fn serve<T: ?Sized + caravan_rpc::Servable + 'static>() -> String {
     // SAFETY: called before any other thread of this process starts.
     unsafe { std::env::set_var("CARAVAN_RPC_AUTH", "none") };
     let mounted = caravan_rpc::mount::Mount::new()

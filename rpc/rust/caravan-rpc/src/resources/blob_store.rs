@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::wagon;
+use caravan_rpc::wagon;
 
 /// Errors from the BlobStore seam. Serde-serializable so the seam can
 /// dispatch over the wire — `std::io::Error` is wrapped into the

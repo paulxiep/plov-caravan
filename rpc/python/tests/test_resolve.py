@@ -22,7 +22,6 @@ SUITE = json.loads(VECTORS.read_text(encoding="utf-8"))
 def _registration(r: dict) -> _resolve.Registration:
     return _resolve.Registration(
         interface=r["interface"],
-        local_only=r["localOnly"],
         provided=r["provided"],
         version=r["version"],
     )

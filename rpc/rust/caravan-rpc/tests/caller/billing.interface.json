@@ -1,0 +1,22 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "charge",
+      "params": [
+        {
+          "name": "amount",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "integer"
+      }
+    }
+  ],
+  "name": "Billing",
+  "schemaVersion": "0.1.0",
+  "version": "1.2.0"
+}

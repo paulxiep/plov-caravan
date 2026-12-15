@@ -10,8 +10,8 @@ pub trait Bad_Name {
     fn ping(&self);
 }
 
-#[wagon(local)]
-pub trait Local_Store {
+#[wagon(name = "Store")]
+pub trait Store_Impl {
     fn ping(&self);
 }
 
@@ -20,7 +20,7 @@ pub trait Named {
     fn ping(&self);
 }
 
-#[wagon(local)]
+#[wagon]
 pub trait Café {
     fn ping(&self);
 }

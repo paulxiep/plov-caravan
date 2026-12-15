@@ -10,9 +10,13 @@
 //! - A method or a parameter whose wire name Rust cannot spell carries
 //!   `#[wire(name = "…")]`; the generated client, call builders and server
 //!   routes use the wire name on the wire and the Rust name in Rust.
-//! - Traits that cannot cross the wire must be marked explicitly with
-//!   `#[wagon(local)]` (or the deprecated alias `#[wagon(identity)]`), which
-//!   registers `WagonMetadata { local_only: true }` via `inventory`.
+//!
+//! The expansion gives `dyn Trait` one role. A wagon declares its interface:
+//! its role satisfies `caravan_rpc::Servable`, the bound that lets it be
+//! provided and served, and it has server routes. A generated caller
+//! (`include_interface!("…", caller)`) calls an interface declared elsewhere:
+//! it keeps the checks, the metadata, the client and the transport, and has
+//! neither the bound nor the routes.
 //!
 //! A described wagon (`#[wagon(description = "…")]`) is expanded the same way,
 //! and the hooks below add what its description requires: the build-time
@@ -319,46 +323,7 @@ impl MethodSpec {
 
 /// Expand `#[wagon(...)]` on `item`.
 pub(crate) fn expand(args: WagonArgs, item: ItemTrait) -> syn::Result<TokenStream2> {
-    if args.local {
-        expand_local_trait(&item)
-    } else {
-        expand_wire_trait(&item, &args)
-    }
-}
-
-fn expand_local_trait(item: &ItemTrait) -> syn::Result<TokenStream2> {
-    // A local trait crosses no wire, so its parameters have no wire names.
-    // Its methods keep their attributes, as a bare wagon's do.
-    for trait_item in &item.items {
-        if let TraitItem::Fn(m) = trait_item {
-            for input in &m.sig.inputs {
-                if let FnArg::Typed(pt) = input
-                    && let Some(attr) = pt.attrs.iter().find(|a| args::is_wire_attr(a))
-                {
-                    return Err(syn::Error::new_spanned(
-                        attr,
-                        "#[wire(name = ...)] has no meaning on a #[wagon(local)] trait, which crosses no wire",
-                    ));
-                }
-            }
-        }
-    }
-    let interface_str = unraw_ident_string(&item.ident);
-    Ok(quote! {
-        #item
-
-        ::caravan_rpc::__macro_support::inventory::submit! {
-            ::caravan_rpc::WagonMetadata::__new(
-                #interface_str,
-                true,
-                ::std::option::Option::None,
-            )
-        }
-    })
-}
-
-fn expand_wire_trait(item: &ItemTrait, wagon_args: &WagonArgs) -> syn::Result<TokenStream2> {
-    expand_described(item, wagon_args, || match &wagon_args.description {
+    expand_described(&item, &args, || match &args.description {
         Some(lit) => Ok(Some(anchor::load(lit, &item.ident.to_string())?)),
         None => Ok(None),
     })
@@ -401,7 +366,7 @@ pub(crate) fn expand_described(
     if !item.generics.params.is_empty() {
         return Err(syn::Error::new_spanned(
             &item.generics,
-            "#[wagon] traits cannot have generic or lifetime parameters; mark local-only traits with #[wagon(local)]",
+            "#[wagon] traits cannot have generic or lifetime parameters; a trait that stays in its process is an ordinary trait, not a wagon",
         ));
     }
 
@@ -452,13 +417,13 @@ pub(crate) fn expand_described(
             TraitItem::Type(t) => {
                 return Err(syn::Error::new_spanned(
                     t,
-                    "#[wagon] traits cannot declare associated types; mark local-only traits with #[wagon(local)]",
+                    "#[wagon] traits cannot declare associated types; a trait that stays in its process is an ordinary trait, not a wagon",
                 ));
             }
             TraitItem::Const(c) => {
                 return Err(syn::Error::new_spanned(
                     c,
-                    "#[wagon] traits cannot declare associated constants; mark local-only traits with #[wagon(local)]",
+                    "#[wagon] traits cannot declare associated constants; a trait that stays in its process is an ordinary trait, not a wagon",
                 ));
             }
             other => {
@@ -622,35 +587,42 @@ pub(crate) fn expand_described(
         proxy_methods.push(emit_proxy_method(trait_ident, m, mode)?);
     }
     let proxy_struct = format_ident!("__Caravan{}Client", rust_iface);
-    let live_router_fn = format_ident!("__caravan_{}_rpc_router", snake_name);
     let wire_client_mod = emit_wire_client_mod(&wire_mod, &client_struct, &methods, mode);
 
-    // Server handlers + router registration.
-    let mut handler_bindings = Vec::new();
-    let mut router_chain = Vec::new();
-    for m in &methods {
-        let handler_ident = format_ident!("__caravan_handler_{}", m.rust_name);
-        handler_bindings.push(emit_server_handler(
+    // The one role of `dyn Trait`: a declaration may provide and serve, a
+    // generated caller only calls. Rust refuses a second implementation.
+    let role = if wagon_args.caller {
+        quote! { Caller }
+    } else {
+        quote! { Declaration }
+    };
+    // Only a declaration has server routes.
+    let serving = if wagon_args.caller {
+        quote! {}
+    } else {
+        emit_serving(&Serving {
             trait_ident,
-            &interface_str,
-            m,
-            &handler_ident,
+            interface: &interface_str,
+            snake_name: &snake_name,
+            methods: &methods,
             mode,
-            described.as_ref(),
-        ));
-        let method_str = &m.wire_name;
-        router_chain.push(quote! {
-            let __router = ::caravan_rpc::server::RpcRouter::add_method(__router, #method_str, #handler_ident);
-        });
-    }
+            described: described.as_ref(),
+        })
+    };
 
     Ok(quote! {
         #extra_async_trait_on_trait
         #cleaned_trait
 
         ::caravan_rpc::__macro_support::inventory::submit! {
-            ::caravan_rpc::WagonMetadata::__new(#interface_str, false, #version) #export_mark
+            ::caravan_rpc::WagonMetadata::__new(#interface_str, #version) #export_mark
         }
+
+        impl ::caravan_rpc::__macro_support::Wagon for dyn #trait_ident {
+            type Role = ::caravan_rpc::__macro_support::#role;
+        }
+
+        #serving
 
         #tracking
         #description_checks
@@ -733,7 +705,43 @@ pub(crate) fn expand_described(
                 }
             }
         }
+    })
+}
 
+/// What a declaration's serving items are made from.
+struct Serving<'a> {
+    trait_ident: &'a Ident,
+    /// The interface name on the wire.
+    interface: &'a str,
+    snake_name: &'a str,
+    methods: &'a [MethodSpec],
+    mode: TraitMode,
+    described: Option<&'a Described>,
+}
+
+/// What only a declaration has: the server routes the one serving path builds.
+fn emit_serving(s: &Serving<'_>) -> TokenStream2 {
+    let trait_ident = s.trait_ident;
+    let interface_str = s.interface;
+    let live_router_fn = format_ident!("__caravan_{}_rpc_router", s.snake_name);
+    let mut handler_bindings = Vec::new();
+    let mut router_chain = Vec::new();
+    for m in s.methods {
+        let handler_ident = format_ident!("__caravan_handler_{}", m.rust_name);
+        handler_bindings.push(emit_server_handler(
+            trait_ident,
+            interface_str,
+            m,
+            &handler_ident,
+            s.mode,
+            s.described,
+        ));
+        let method_str = &m.wire_name;
+        router_chain.push(quote! {
+            let __router = ::caravan_rpc::server::RpcRouter::add_method(__router, #method_str, #handler_ident);
+        });
+    }
+    quote! {
         ::caravan_rpc::__macro_support::if_server! {
             const _: () = {
                 // The routes the one serving path builds after the serving
@@ -755,7 +763,7 @@ pub(crate) fn expand_described(
                 }
             };
         }
-    })
+    }
 }
 
 /// The wire client's own module. It holds the storage only, and names nothing
@@ -923,7 +931,7 @@ fn parse_method(m: &TraitItemFn, described: bool) -> syn::Result<MethodSpec> {
     if let Some(bound) = self_sized_bound(&m.sig.generics) {
         return Err(syn::Error::new_spanned(
             bound,
-            "a #[wagon] method cannot be bounded `where Self: Sized`: the provider is served as `dyn Trait`, on which such a method cannot be called; mark local-only traits with #[wagon(local)]",
+            "a #[wagon] method cannot be bounded `where Self: Sized`: the provider is served as `dyn Trait`, on which such a method cannot be called; a trait that stays in its process is an ordinary trait, not a wagon",
         ));
     }
 
@@ -1097,7 +1105,7 @@ fn parse_result_return_type(sig: &syn::Signature) -> syn::Result<(Type, Type)> {
     let ReturnType::Type(_, ty) = &sig.output else {
         return Err(syn::Error::new_spanned(
             sig,
-            "#[wagon] methods must return Result<T, E> where E: From<caravan_rpc::RpcError> + Display (or mark the trait #[wagon(local)])",
+            "#[wagon] methods must return Result<T, E> where E: From<caravan_rpc::RpcError> + Display (a trait that stays in its process is an ordinary trait, not a wagon)",
         ));
     };
 
@@ -1120,7 +1128,7 @@ fn parse_result_return_type(sig: &syn::Signature) -> syn::Result<(Type, Type)> {
 
     Err(syn::Error::new_spanned(
         ty,
-        "#[wagon] methods must return Result<T, E> with explicit Ok and Err types where E: From<caravan_rpc::RpcError> + Display (or mark the trait #[wagon(local)])",
+        "#[wagon] methods must return Result<T, E> with explicit Ok and Err types where E: From<caravan_rpc::RpcError> + Display (a trait that stays in its process is an ordinary trait, not a wagon)",
     ))
 }
 

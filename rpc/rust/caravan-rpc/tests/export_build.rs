@@ -58,9 +58,9 @@ impl Plain for Impl {
 // exactly one marked wagon in either build.
 caravan_rpc::__macro_support::inventory::submit! {
     if BUILT_FOR_EXPORT {
-        WagonMetadata::__new("ExportOnly", false, Some("1.0.0"))
+        WagonMetadata::__new("ExportOnly", Some("1.0.0"))
     } else {
-        WagonMetadata::__new("ExportOnly", false, Some("1.0.0")).__in_export_build()
+        WagonMetadata::__new("ExportOnly", Some("1.0.0")).__in_export_build()
     }
 }
 

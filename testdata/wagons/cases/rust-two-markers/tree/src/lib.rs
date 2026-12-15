@@ -7,12 +7,12 @@ pub trait Same {
 }
 
 #[wagon]
-#[cfg_attr(test, wagon(local))]
+#[cfg_attr(test, wagon(description = "sample.interface.json"))]
 pub trait Different {
     fn ping(&self);
 }
 
-#[cfg_attr(all(), cfg_attr(all(), wagon(local)))]
+#[cfg_attr(all(), cfg_attr(all(), wagon(name = "Renamed")))]
 #[cfg_attr(any(), wagon)]
 pub trait Nested {
     fn ping(&self);

@@ -6,6 +6,6 @@ class Sample:
     def ping(self) -> None: ...
 
 
-@wagon(local=True)
+@wagon
 class Cache:
     def get(self, key: str) -> str: ...

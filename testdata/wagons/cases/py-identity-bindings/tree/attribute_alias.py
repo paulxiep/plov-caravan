@@ -1,7 +1,7 @@
 import caravan_rpc as rpc
 import caravan_rpc
 
-rpc.wagon = rpc.wagon(local=True)
+rpc.wagon = rpc.wagon(description="sample.interface.json")
 
 
 @caravan_rpc.wagon

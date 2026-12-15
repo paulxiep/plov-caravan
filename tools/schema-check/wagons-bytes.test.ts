@@ -25,7 +25,7 @@ function diagnostic(code: string, line: number, severity = "error", message = "m
 }
 
 function row(file: string, line: number): string {
-  return `{"description":null,"file":"${file}","interface":"A","language":"python","line":${line},"markedLocal":false}`;
+  return `{"description":null,"file":"${file}","interface":"A","language":"python","line":${line}}`;
 }
 
 const ALL_CONSTRUCTED = "# Cases\n\n## Cases the test constructs\n\n" + CODES.map((code) => `- \`${code}\``).join("\n") + "\n";

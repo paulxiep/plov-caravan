@@ -5,7 +5,8 @@
 //! * `tally` is generated from a provider's description with
 //!   `include_interface!`; this crate implements the generated trait and calls
 //!   it through the generated client.
-//! * `Bell` is a wagon with no description and `Cache` a local one.
+//! * `Bell` is a wagon with no description; `Cache`, an interface that stays
+//!   in its process, is an ordinary trait, not a wagon.
 //!
 //! The binaries in `src/bin` serve, call, mount and print what is registered.
 
@@ -41,8 +42,7 @@ pub trait Bell: Send + Sync {
     fn ring(&self) -> Result<(), RpcError>;
 }
 
-/// A wagon that is never split.
-#[wagon(local)]
+/// An interface that stays in its process: an ordinary trait.
 pub trait Cache: Send + Sync {
     fn size(&self) -> usize;
 }

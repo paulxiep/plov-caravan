@@ -4,9 +4,9 @@
 **Format version (`schemaVersion`):** `0.1.0`
 **Schema:** [`schema/wagons.json`](../schema/wagons.json) (JSON Schema draft 2020-12, `$id` `https://caravanserai.build/schema/wagons.json`)
 **Fixtures:** [`testdata/wagons/`](../testdata/wagons/README.md)
-**Status:** The format and the marker rules are published here. The command `caravan wagons` and the library function `caravan.ListWagons` that produce it arrive in a later release step; until then this document states what they will print. The Rust SDK accepts `include_interface!("…", caller)` from that same release; the list reads it as described below.
+**Status:** The format and the marker rules are published here. The command `caravan wagons` and the library function `caravan.ListWagons` that produce it arrive in a later release step; until then this document states what they will print. The Rust SDK accepts `include_interface!("…", caller)` now; the list reads it as described below.
 
-A wagon list says which wagons a code set declares. It reads the source as text, below one directory, and reports each wagon it finds with its name, its file and line, whether it is marked local, and its interface description if it names one. It compiles nothing, runs nothing, imports nothing and uses no network.
+A wagon list says which wagons a code set declares. It reads the source as text, below one directory, and reports each wagon it finds with its name, its file and line, and its interface description if it names one. It compiles nothing, runs nothing, imports nothing and uses no network.
 
 ---
 
@@ -58,11 +58,10 @@ The three lists are always present, `[]` when empty. Every path in a record is s
 
 | Field | Type | Meaning |
 |---|---|---|
-| `interface` | string | The name (§7): an ASCII identifier of at most 128 characters; `^[A-Z][A-Za-z0-9]*$` whenever `description` is not null |
+| `interface` | string | The name (§7): an ASCII identifier of at most 128 characters; `^[A-Z][A-Za-z0-9]*$` in every Rust row and whenever `description` is not null |
 | `language` | string | `python` or `rust` in this version. An open value: a later SDK adds rows with its own value, not a new format version |
 | `file` | string | The file holding the marker |
 | `line` | integer from 1 | The line of the marker's first character: the `@`, the `#`, the macro path, or the first token of a call statement |
-| `markedLocal` | boolean | The wagon is marked local and can never be split: `local=True` in Python, `local` (or the older `identity`) in Rust |
 | `description` | object or `null` | `{"digest", "path", "version"}` of the description the marker names: `path` relative to `root`, `version` the file's, `digest` `sha256:` and the SHA-256 of the file's bytes ([`interface.md`](interface.md) §11). `null` when the marker names none |
 
 ### 3.2 A diagnostic
@@ -98,7 +97,7 @@ Two declarations that name one invalid description give the finding twice.
 | `wagons.root-unreadable` | error | A component of the starting directory is missing, a link, or not a directory; or it cannot be listed | No wagons in that record |
 | `wagons.path-unreadable` | error | A directory cannot be listed; a source file cannot be read or is over the size limit; a name is not UTF-8 or holds a backslash or colon | Its markers are missing |
 | `wagons.source-malformed` | error | A source file cannot be split into tokens | Nothing else from that file |
-| `wagons.marker-malformed` | error | An argument twice (`local` and `identity` count as one), an unknown argument, a positional argument other than `*x` or `**x`, or a shape the SDK does not accept | No row |
+| `wagons.marker-malformed` | error | A retired argument (§6.1, §6.2), an argument twice, an unknown argument, a positional argument other than `*x` or `**x`, or a shape the SDK does not accept | No row |
 | `wagons.marker-not-literal` | error | An argument that is not a literal the list can read, `*x` and `**x` included; a caller's pin it cannot establish; a literal with an escape it cannot decode | No row |
 | `wagons.marker-conflict` | error | Two markers on one class or trait state different facts | No row |
 | `wagons.name-invalid` | error | The name fails its check (§7) | No row |
@@ -110,7 +109,7 @@ Two declarations that name one invalid description give the finding twice.
 | `wagons.name-mismatch` | error | The marker's own name is not the description's `name` | No row |
 | `wagons.marker-not-listed` | warning | A recognizable marker in a position this document does not list (§8) | No row |
 
-**One diagnostic per declaration, decided in order.** Identity first: when a root name's identity is not established in a file, that file's uses of the name give the one warning of §6.3 and nothing else. In Rust, when the crate's name `caravan_rpc` is bound by something else in the module, that binding is the one that prevents identity, also for a bare name imported through it. Then position: a marker outside a listed position gets its one warning, and its arguments are not examined. Then arguments and the rest: a marker in a listed position with identity established gets the first error that applies, in the table's order from `wagons.marker-malformed` down; fixing it shows the next.
+**One diagnostic per declaration, decided in order.** Identity first: when a root name's identity is not established in a file, that file's uses of the name give the one warning of §6.3 and nothing else. In Rust, when the crate's name `caravan_rpc` is bound by something else in the module, that binding is the one that prevents identity, also for a bare name imported through it. Then position: a marker outside a listed position gets its one warning, and its arguments are not examined. Then arguments and the rest: a marker in a listed position with identity established gets the first error that applies, in the table's order from `wagons.marker-malformed` down; fixing it shows the next. When one marker has several faults of that code, the message is about the first of them in the text.
 
 ---
 
@@ -129,14 +128,14 @@ Two declarations that name one invalid description give the finding twice.
 Each record is its JSON value serialized by RFC 8785 (JSON Canonicalization Scheme), followed by one line feed: keys sorted, no whitespace, non-ASCII written as itself, absent members left out, `description` written `null` when there is none. A record of `examples/shop` holding one described wagon and one warning, as one line:
 
 ```json
-{"diagnostics":[{"code":"wagons.marker-not-listed","column":5,"file":"orders.py","hint":"declare it at module level","line":14,"message":"a wagon declared inside a class or function is not listed","severity":"warning"}],"excluded":[],"format":"build.caravanserai.wagons","root":"examples/shop","schemaVersion":"0.1.0","wagons":[{"description":{"digest":"sha256:5e3d9db7912eaecd3ab152b407430aea24ee04bb44da49a94f0d34c9467ee0cc","path":"sample.interface.json","version":"1.0.0"},"file":"orders.py","interface":"Sample","language":"python","line":4,"markedLocal":false}]}
+{"diagnostics":[{"code":"wagons.marker-not-listed","column":5,"file":"orders.py","hint":"declare it at module level","line":14,"message":"a wagon declared inside a class or function is not listed","severity":"warning"}],"excluded":[],"format":"build.caravanserai.wagons","root":"examples/shop","schemaVersion":"0.1.0","wagons":[{"description":{"digest":"sha256:5e3d9db7912eaecd3ab152b407430aea24ee04bb44da49a94f0d34c9467ee0cc","path":"sample.interface.json","version":"1.0.0"},"file":"orders.py","interface":"Sample","language":"python","line":4}]}
 ```
 
 ---
 
 ## 6. The marker rules
 
-A row needs four facts, each read from the marker's own text: that the marker is the SDK's (its **identity**), the **name**, whether it is **local**, and the **description**. A fact the list cannot read is never replaced by a default.
+A row needs three facts, each read from the marker's own text: that the marker is the SDK's (its **identity**), the **name**, and the **description**. A fact the list cannot read is never replaced by a default.
 
 The rules cover the SDK's recognizable spellings: bare `wagon` and `include_interface!`, and names rooted at `caravan_rpc` or at an alias made by `import caravan_rpc as Q`. A name qualified by another package (`@trains.wagon`, `#[trains::wagon]`) is silent, even if that package forwards to Caravan. Text in a string, a comment, a docstring or a doc comment is never a marker.
 
@@ -153,8 +152,8 @@ import caravan_rpc as rpc
 @wagon                                            # P1: a decorator on a module-level class
 class Orders: ...
 
-@rpc.wagon(local=True)                            # P1, with arguments
-class TokenCache: ...
+@rpc.wagon(description="billing.interface.json")  # P1, with arguments
+class Billing: ...
 
 class _Ledger: ...
 _Ledger.__name__ = "Ledger"                       # sets the name for the call below
@@ -164,7 +163,7 @@ Ledger = wagon(description="ledger.interface.json")(_Ledger)   # P2: a module-le
 - **P1**: `@REF` or `@REF(ARGS)` on a `class` statement in module scope, when every decorator on that class is an SDK marker. A decorator on such a class that starts with an SDK marker but is neither `@REF` nor `@REF(ARGS)`, such as `@wagon()()`, is `wagons.marker-malformed`.
 - **P2**: in module scope, the statement `REF(Y)`, `REF(ARGS)(Y)`, `X = REF(Y)` or `X = REF(ARGS)(Y)`, where `Y` is bound by exactly one `class Y` before it and by nothing else in the file, and that class carries no decorator but SDK markers. `Y.__name__ = "…"` between them sets the name.
 
-**Arguments**: `local=BOOL` and `description=DESC`, each at most once. `BOOL` is `True` or `False`, parentheses allowed. `DESC` is `None` or one or more adjacent string literals, joined, parentheses allowed; a literal has no prefix, or `r` or `u`. An f-string, a name, `*x`, `**x` or any other value is `wagons.marker-not-literal`; any other positional argument, an argument twice or an unknown keyword is `wagons.marker-malformed`.
+**Arguments**: `description=DESC`, at most once. `DESC` is `None` or one or more adjacent string literals, joined, parentheses allowed; a literal has no prefix, or `r` or `u`. An f-string, a name, `*x`, `**x` or any other value is `wagons.marker-not-literal`; any other positional argument, an argument twice or an unknown keyword is `wagons.marker-malformed`. The keyword `local`, with any value, literal or not, is retired and is `wagons.marker-malformed`: every wagon can be split, and an interface that must stay in its process carries no marker.
 
 ### 6.2 Rust
 
@@ -178,8 +177,10 @@ pub trait Orders: Send + Sync {
     fn place(&self, item: String) -> Result<String, caravan_rpc::RpcError>;
 }
 
-#[cfg_attr(feature = "rpc", caravan_rpc::wagon(local))]   // R3, read whatever the predicate
-pub trait Cache { fn get(&self, key: String) -> Option<String>; }
+#[cfg_attr(feature = "rpc", caravan_rpc::wagon)] // R3, read whatever the predicate
+pub trait Stock: Send + Sync {
+    fn count(&self, item: String) -> Result<i64, caravan_rpc::RpcError>;
+}
 
 // One executable holds one of the next two modules, not both: the provider's, or a caller's.
 pub mod billing {
@@ -195,7 +196,7 @@ pub mod billing_client {
 - **R2**: `include_interface!("…")` or `include_interface!("…",)` declares the wagon its description names; `include_interface!("…", caller)` or `include_interface!("…", caller,)` is a caller. Delimiters `()`, `[]` or `{}`; a direct item of the file or of an inline `mod`.
 - **R3**: in `cfg_attr(PRED, A, …)` each `A` is read as an attribute, nested `cfg_attr` to any depth; no predicate is evaluated.
 
-**Arguments of `#[wagon(…)]`**: `local` (or `identity`; the two count as one argument), `description = "…"` and `name = "…"`, each at most once; the strings plain or raw. Another value is `wagons.marker-not-literal`; an argument twice, an unknown one, or `local` with `description` or `name` is `wagons.marker-malformed`. `include_interface!()` or a second argument other than `caller` is `wagons.marker-malformed`; a first argument that is not a string literal is `wagons.marker-not-literal`.
+**Arguments of `#[wagon(…)]`**: `description = "…"` and `name = "…"`, each at most once; the strings plain or raw. Another value is `wagons.marker-not-literal`; an argument twice, an unknown one, or `description` or `name` with no value is `wagons.marker-malformed`. The arguments `local` and `identity`, in any form, are retired and are `wagons.marker-malformed`, as in Python. `include_interface!()` or a second argument other than `caller` is `wagons.marker-malformed`; a first argument that is not a string literal is `wagons.marker-not-literal`.
 
 ### 6.3 Identity
 
@@ -219,11 +220,11 @@ The two caller forms below add no row. Their descriptions are still checked like
 
 Only these two forms are callers. A hand-written `@wagon` class or `#[wagon]` trait, and `include_interface!("…")` without `caller`, give a row even in code that only calls the interface: to call without declaring, use the generated caller in Python and `caller` in Rust.
 
-**A provider that marks itself a caller is not listed, and there is no diagnostic for it**: the list cannot tell a caller from a provider that says it is one. Mark a provider's own interface without `caller`, and do not copy a generated caller's pin into hand-written code.
+A caller cannot be provided or served. In code, the Rust SDK refuses it when the crate builds, and the Python SDK raises `TypeError`; settings that ask a process to serve one are refused at start-up with `no-provider` ([`startup-v2.md`](startup-v2.md) §4.3).
 
 ### 6.5 One row per class or trait
 
-All markers on one class or trait are collected first. Markers that state equal facts give one row, at the first marker's line; markers that state different facts give `wagons.marker-conflict` and no row.
+All markers on one class or trait are collected first. A marker among them with an argument fault gives its error, at that marker, and no row. Markers that state the same name and description give one row, at the first marker's line; markers that state a different name or description give `wagons.marker-conflict`, at the first marker, and no row.
 
 ---
 
@@ -232,8 +233,8 @@ All markers on one class or trait are collected first. Markers that state equal 
 | Marker | Name | Check, else `wagons.name-invalid` |
 |---|---|---|
 | With a description | The description's `name` | The marker's own name (the class or trait identifier, the `__name__` string, or `name = "…"`) equals it, else `wagons.name-mismatch` |
-| Rust, not local, no description | `name = "…"`, else the identifier without `r#` | `^[A-Z][A-Za-z0-9]*$` |
-| Rust local; Python with no description | The identifier (Rust: without `r#`) | An ASCII identifier: Python normalizes identifiers before the SDK sees them, so a non-ASCII name could differ from the registered one |
+| Rust, no description | `name = "…"`, else the identifier without `r#` | `^[A-Z][A-Za-z0-9]*$` |
+| Python, no description | The identifier | An ASCII identifier: Python normalizes identifiers before the SDK sees them, so a non-ASCII name could differ from the registered one |
 | Any | | At most 128 characters |
 
 A description path that is empty or absolute, does not end `.interface.json`, or whose last component is exactly `.interface.json` is `wagons.description-name`. Every declaration is kept, a repeated name included, with no diagnostic: whether names must be unique is the reader's rule.

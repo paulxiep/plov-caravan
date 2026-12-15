@@ -1,5 +1,5 @@
 {
   "dir": ["."],
   "exclude": [],
-  "shows": "Each binding that prevents identity gives one warning at the binding (relative import, star import, assignment, walrus, for, assignment to caravan_rpc.wagon) or at the first use when nothing binds the name; that one warning is all the file gets for the name, a nested malformed marker included; a file that does not use the name is silent. Assigning or deleting wagon through one alias of the SDK, inside a function too, withholds the markers of every name the file uses for it, with one warning for each name."
+  "shows": "Each binding that prevents identity gives one warning at the binding (relative import, star import, assignment, walrus, for, assignment to caravan_rpc.wagon) or at the first use when nothing binds the name; that one warning is all the file gets for the name, a nested marker whose argument is not a literal included; a file that does not use the name is silent. Assigning or deleting wagon through one alias of the SDK, inside a function too, withholds the markers of every name the file uses for it, with one warning for each name."
 }

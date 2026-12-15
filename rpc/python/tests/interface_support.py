@@ -50,7 +50,7 @@ def only(*classes: type) -> None:
         _registry._bump()
     for cls in classes:
         if cls not in _registry.wagon_classes():
-            _registry.record_wagon(cls, local_only=False)
+            _registry.record_wagon(cls)
 
 
 def described(base: type, path: str, name: str = "Conformance") -> type:
