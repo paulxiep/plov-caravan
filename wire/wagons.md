@@ -82,7 +82,7 @@ Where a finding stands:
 | About a marker | Its first character: the `@`, the `#` (for a marker inside `cfg_attr`, the `#` of the whole attribute), the macro path, or the first token of a listed call statement |
 | A call that is not listed, or a bare reference to the marker | The first character of the reference itself, not of the statement |
 | About a binding (§6.3) | The first character of the binding's statement or item |
-| `wagons.source-malformed` | The offending token; for an unclosed string, comment or bracket, its opening quote, comment or bracket |
+| `wagons.source-malformed` | The offending token; for an unclosed string, comment or bracket, its opening quote, comment or bracket; for an encoding, the comment that declares it |
 | `wagons.path-unreadable` | For a name that cannot be written in a record, its parent directory, or no `file` when the parent is `root` itself; otherwise the directory or file. No line |
 | `wagons.description-invalid` | `file` is the description's path; `line` and `column` are the reader's position in it |
 | `wagons.root-unreadable` | No `file` |
@@ -96,9 +96,9 @@ Two declarations that name one invalid description give the finding twice.
 | `wagons.options-invalid` | error | An invalid `Dir` or `Exclude` entry (library only) | No record |
 | `wagons.root-unreadable` | error | A component of the starting directory is missing, a link, or not a directory; or it cannot be listed | No wagons in that record |
 | `wagons.path-unreadable` | error | A directory cannot be listed; a source file cannot be read or is over the size limit; a name is not UTF-8 or holds a backslash or colon | Its markers are missing |
-| `wagons.source-malformed` | error | A source file cannot be split into tokens | Nothing else from that file |
+| `wagons.source-malformed` | error | A source file cannot be split into tokens, or a Python file declares an encoding other than UTF-8 | Nothing else from that file |
 | `wagons.marker-malformed` | error | A retired argument (§6.1, §6.2), an argument twice, an unknown argument, a positional argument other than `*x` or `**x`, or a shape the SDK does not accept | No row |
-| `wagons.marker-not-literal` | error | An argument that is not a literal the list can read, `*x` and `**x` included; a caller's pin it cannot establish; a literal with an escape it cannot decode | No row |
+| `wagons.marker-not-literal` | error | An argument that is not a literal the list can read, `*x` and `**x` included; a caller's pin or a `__name__` (§6.1) it cannot establish; a literal with an escape it cannot decode | No row |
 | `wagons.marker-conflict` | error | Two markers on one class or trait state different facts | No row |
 | `wagons.name-invalid` | error | The name fails its check (§7) | No row |
 | `wagons.description-name` | error | The description path is empty or absolute, does not end `.interface.json`, or its last component is exactly `.interface.json` | No row |
@@ -137,11 +137,13 @@ Each record is its JSON value serialized by RFC 8785 (JSON Canonicalization Sche
 
 A row needs three facts, each read from the marker's own text: that the marker is the SDK's (its **identity**), the **name**, and the **description**. A fact the list cannot read is never replaced by a default.
 
-The rules cover the SDK's recognizable spellings: bare `wagon` and `include_interface!`, and names rooted at `caravan_rpc` or at an alias made by `import caravan_rpc as Q`. A name qualified by another package (`@trains.wagon`, `#[trains::wagon]`) is silent, even if that package forwards to Caravan. Text in a string, a comment, a docstring or a doc comment is never a marker.
+The rules cover the SDK's recognizable spellings: bare `wagon` and `include_interface!`, and names rooted at `caravan_rpc` or at an alias made by `import caravan_rpc as Q`. A name qualified by another package (`@trains.wagon`, `#[trains::wagon]`) is silent, even if that package forwards to Caravan. In Rust, `wagon` or `include_interface!` reached through `crate`, `self` or `super` is not another package's: it may lead back to the SDK, is not followed, and gets the warning of §6.3. Text in a string, a comment, a docstring or a doc comment is never a marker.
 
 ### 6.1 Python
 
 Files `*.py`. **Module scope** is every statement not inside a `def`, `class` or `lambda` body; the bodies of module-level `if`, `try`, `with`, `for`, `while` and `match` are module scope.
+
+**Names** are compared as Python compares them, after Unicode NFKC normalization: `ｗagon` with a full-width `ｗ` is `wagon` in an import, a binding, a decorator, an attribute, a keyword argument or `__caravan_pin__`, while `wаgon` with a Cyrillic `а` is another name. Keywords, strings and comments are what is written. A file is read as UTF-8: one whose first or second line declares another encoding, in the form Python recognizes (`# coding: latin-1`), is `wagons.source-malformed`, for its bytes are other text to Python. The names Python has for UTF-8, and ASCII, are accepted.
 
 The listed positions:
 
@@ -161,7 +163,7 @@ Ledger = wagon(description="ledger.interface.json")(_Ledger)   # P2: a module-le
 ```
 
 - **P1**: `@REF` or `@REF(ARGS)` on a `class` statement in module scope, when every decorator on that class is an SDK marker. A decorator on such a class that starts with an SDK marker but is neither `@REF` nor `@REF(ARGS)`, such as `@wagon()()`, is `wagons.marker-malformed`.
-- **P2**: in module scope, the statement `REF(Y)`, `REF(ARGS)(Y)`, `X = REF(Y)` or `X = REF(ARGS)(Y)`, where `Y` is bound by exactly one `class Y` before it and by nothing else in the file, and that class carries no decorator but SDK markers. `Y.__name__ = "…"` between them sets the name.
+- **P2**: in module scope, the statement `REF(Y)`, `REF(ARGS)(Y)`, `X = REF(Y)` or `X = REF(ARGS)(Y)`, where `Y` is bound by exactly one `class Y` before it and by nothing else in the file, and that class carries no decorator but SDK markers. `Y.__name__ = "…"` between them sets the name; any other value set there, or a `Y.__name__` set in a function before the last such call, is `wagons.marker-not-literal`. The body of a module-level class runs where it stands, so a `Y.__name__` set there counts as one at module level. Setting it after the last call, or on a class marked only by decorators, changes nothing: the SDK has taken the name by then.
 
 **Arguments**: `description=DESC`, at most once. `DESC` is `None` or one or more adjacent string literals, joined, parentheses allowed; a literal has no prefix, or `r` or `u`. An f-string, a name, `*x`, `**x` or any other value is `wagons.marker-not-literal`; any other positional argument, an argument twice or an unknown keyword is `wagons.marker-malformed`. The keyword `local`, with any value, literal or not, is retired and is `wagons.marker-malformed`: every wagon can be split, and an interface that must stay in its process carries no marker.
 
@@ -204,7 +206,7 @@ A marker is the SDK's when its root name is bound from the SDK's public path, in
 
 | Language | Bound by the SDK | Any other binding of the name prevents identity |
 |---|---|---|
-| Python (the module scope of the file) | `from caravan_rpc import wagon` (alone, in a list, parenthesized, `as wagon`) and `from caravan_rpc import *` bind `wagon`; `import caravan_rpc` and `import caravan_rpc.x` bind `caravan_rpc`; `import caravan_rpc as Q` binds `Q` | An assignment of any form, `def`, `class`, another `import`, `from M import …` where M is not exactly `caravan_rpc` (relative imports included), a `for`, `with … as`, `except … as` or `case` target, `del`, `from M import *` from another module; and, at any depth, `N :=`, `global N`, and a change to the SDK's own attribute (below) |
+| Python (the module scope of the file) | `from caravan_rpc import wagon` (alone, in a list, parenthesized, `as wagon`) and `from caravan_rpc import *` bind `wagon`; `import caravan_rpc` and `import caravan_rpc.x` bind `caravan_rpc`; `import caravan_rpc as Q` binds `Q` | An assignment of any form, `def`, `class`, another `import`, `from M import …` where M is not exactly `caravan_rpc` (relative imports included), a `for`, `with … as`, `except … as` or `case` target, `del`, `from M import *` from another module (a bare annotation, `N: T`, binds nothing); and, at any depth, `N :=`, `global N`, and a change to the SDK's own attribute (below) |
 | Rust (the marker's module) | `::caravan_rpc::NAME` always. `caravan_rpc::NAME` when the module has no `mod caravan_rpc`, no `use` binding `caravan_rpc` and no `extern crate … as caravan_rpc`. Bare `wagon` or `include_interface` when the module has `use caravan_rpc::NAME`, `use ::caravan_rpc::NAME` (groups included) or the glob of either (the forms without `::` only under the condition before) | Another `use` binding the name in the module; for `include_interface`, a `macro_rules! include_interface` in the file |
 
 **In Python, at any depth, an assignment to or `del` of `R.wagon` prevents identity for every SDK root name in the file.** Here R is `caravan_rpc` or a name introduced by `import caravan_rpc as R`, an import inside a function included: they all name one module, so a change through one changes what the others apply. The list does not guess whether a function runs, so one that is never called has the same effect. An ordinary local assignment in a function, such as `wagon = print`, stays in that function and prevents nothing at module scope.
@@ -232,9 +234,9 @@ All markers on one class or trait are collected first. A marker among them with 
 
 | Marker | Name | Check, else `wagons.name-invalid` |
 |---|---|---|
-| With a description | The description's `name` | The marker's own name (the class or trait identifier, the `__name__` string, or `name = "…"`) equals it, else `wagons.name-mismatch` |
+| With a description | The description's `name` | The marker's own name (the trait identifier, the class identifier as normalized in §6.1, the `__name__` string, or `name = "…"`) equals it, else `wagons.name-mismatch` |
 | Rust, no description | `name = "…"`, else the identifier without `r#` | `^[A-Z][A-Za-z0-9]*$` |
-| Python, no description | The identifier | An ASCII identifier: Python normalizes identifiers before the SDK sees them, so a non-ASCII name could differ from the registered one |
+| Python, no description | The identifier | An ASCII identifier, as written: Python normalizes identifiers before the SDK sees them, so a non-ASCII name could differ from the registered one |
 | Any | | At most 128 characters |
 
 A description path that is empty or absolute, does not end `.interface.json`, or whose last component is exactly `.interface.json` is `wagons.description-name`. Every declaration is kept, a repeated name included, with no diagnostic: whether names must be unique is the reader's rule.
@@ -265,6 +267,7 @@ Each case below is one `wagons.marker-not-listed` warning and no row.
 | A source file or description of more than 4,194,304 bytes | Not read: `wagons.path-unreadable`, `wagons.description-unreadable` |
 | More than 256 nested brackets in a source file | `wagons.source-malformed`, whose message states the limit |
 | A file that cannot be split into tokens (an unclosed string, comment or bracket, a bracket with no opening) | One `wagons.source-malformed`, nothing else from that file |
+| A Python file that declares an encoding other than UTF-8 (§6.1), whether or not it holds a marker | One `wagons.source-malformed`, nothing else from that file |
 | An escape that cannot be decoded in a marker's literal | That marker's `wagons.marker-not-literal`; the file's other markers are kept |
 | A Rust marker written by a macro; a Python marker applied at run time | Not listed; warned |
 | A marker in code one configuration does not build or run (`#[cfg(…)]`, `cfg_attr`, `if TYPE_CHECKING:`) | Listed as written: the list describes source, not one build |
