@@ -159,6 +159,7 @@ targets:
 
 ```bash
 caravan check                           # Lex + parse + schema validation
+caravan wagons --exclude .venv .        # List the wagons your Python and Rust source declares
 caravan spec --target=dev-split         # Inspect resolved per-target plan as JSON
 caravan compile --target=dev-split      # Emit compose override or HCL to caravan-out/
 caravan up --target=dev-split           # Build, emit if needed, and apply

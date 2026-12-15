@@ -4,7 +4,7 @@
 **Format version (`schemaVersion`):** `0.1.0`
 **Schema:** [`schema/wagons.json`](../schema/wagons.json) (JSON Schema draft 2020-12, `$id` `https://caravanserai.build/schema/wagons.json`)
 **Fixtures:** [`testdata/wagons/`](../testdata/wagons/README.md)
-**Status:** The format and the marker rules are published here. The command `caravan wagons` and the library function `caravan.ListWagons` that produce it arrive in a later release step; until then this document states what they will print. The Rust SDK accepts `include_interface!("…", caller)` now; the list reads it as described below.
+**Status:** The format and the marker rules are published here, and the command `caravan wagons` and the library function `caravan.ListWagons` produce it. The Rust SDK accepts `include_interface!("…", caller)` now; the list reads it as described below.
 
 A wagon list says which wagons a code set declares. It reads the source as text, below one directory, and reports each wagon it finds with its name, its file and line, and its interface description if it names one. It compiles nothing, runs nothing, imports nothing and uses no network.
 
@@ -29,13 +29,13 @@ A row does **not** say that a provider of the wagon exists, is linked into a bui
 caravan wagons [--json] [--exclude <dir>]… [dir…]
 ```
 
-With no directory it scans `.`. It prints one record per directory, in argument order; a directory given twice is printed twice. With `--json` each record is written in the byte form of §5 and nothing goes to standard error; without it the listing is for people and is not part of this format. `--help` shows the exclusions a Python, Rust or Node project usually wants, for example `caravan wagons --exclude .venv .`.
+With no directory it scans `.`. It prints one record per directory, in argument order; a directory given twice is printed twice. With `--json` each record is written in the byte form of §5 and no finding goes to standard error; without it the listing is for people and is not part of this format. `--help` shows the exclusions a Python, Rust or Node project usually wants, for example `caravan wagons --exclude .venv .`.
 
 | Exit | When |
 |---|---|
 | 0 | Every directory was scanned; the records hold wagons, none, or only warnings |
 | 1 | A record holds an error, or a directory could not be opened. Every directory is still scanned and its record printed |
-| 2 | An invalid invocation: usage on standard error, nothing on standard output, nothing scanned. It includes an empty `--exclude` or directory argument, and an exclusion within a scanned directory whose path there cannot be written in a record (a backslash, a colon, or not UTF-8), such as `--exclude a:b .` on Linux, even when nothing has that name |
+| 2 | An invalid invocation: usage on standard error, nothing on standard output, nothing scanned. It includes an empty `--exclude` or directory argument, an exclusion that starts with a dash (write `./-x`), an option after a directory (options go first; `--` ends them), a directory argument that is not UTF-8, and an exclusion within a scanned directory whose path there cannot be written in a record (a backslash, a colon, or not UTF-8), such as `--exclude a:b .` on Linux, even when nothing has that name |
 
 The library's `caravan.ListWagons` scans one directory of an `fs.FS` (`Options.Dir`, `.` when empty) with `Options.Exclude`, and returns the same record. `Options.Dir` and each `Exclude` entry must pass `fs.ValidPath` and hold no backslash, colon or NUL; otherwise it returns no record, one `wagons.options-invalid` and an error of kind `ErrInvalid`. Every other problem with the tree is a diagnostic in the record, never an error.
 
@@ -118,7 +118,7 @@ Two declarations that name one invalid description give the finding twice.
 - Directories below `root`, every one, nested code sets included, except an excluded directory and everything below it. **There are no default skips**: a `.venv` or `target` directory in the tree is scanned unless it is excluded.
 - Files named `*.py` and `*.rs`, matched byte for byte, and a description a marker names. Nothing else is opened.
 - No link is followed, and a starting directory that is a link, or passes through one at any component as given (before any `..` is collapsed), is refused and named: `wagons.root-unreadable`, and nothing at or below it is opened. This is decided from each directory entry's type. **On a file system that does not report links in its directory entries, links cannot be refused, for the starting path as for anything below it.** This behavior is shown on Linux, with slash-separated paths; nothing is claimed for other platforms.
-- Exclusions are in the same frame as the directories (the working directory for the command, the `fs.FS` for the library) and are compared by cleaned path, never by resolving links.
+- Exclusions are in the same frame as the directories (the working directory for the command, the `fs.FS` for the library) and are compared by cleaned path, never by resolving links. The command compares them under the real path of the working directory: an absolute path that leads through the path the shell reached that directory by counts as leading through the real one, for every directory scanned.
 - A description path is resolved from the directory of the file that names it, one component at a time, without cleaning: each component must be a directory the scan listed, the last a regular file. A `.` or empty component names no new entry and is skipped, so `./billing.interface.json` is `billing.interface.json`; the record's `path` is the plain path from `root`. A `..` is followed, and leaving `root` is refused even when the path comes back.
 
 ---

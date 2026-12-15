@@ -304,16 +304,23 @@ services:
         cat /tmp/export-build.log
         grep -q '^test result: ok\. 8 passed; 0 failed;' /tmp/export-build.log || { echo "FAIL: expected 8 passed; 0 failed" >&2; exit 1; }
 
-        # 9. The compiler's packages, the wagon list and its scan, and the root package (diagnostics and errors): vet,
+        # 9. The compiler's packages, the wagon list and its scan, the root package and the command: vet,
         #    tests with the race detector, and no panic( in the non-test Go files of internal/diag, the wagon list, its
         #    scan and recognizers, and the root package. The root module requires the description reader at a pinned
         #    revision; these packages are built against this working copy's conformance/wire instead, through an
         #    alternate module file written here and never committed, with no workspace file.
         cp go.mod /tmp/root-local.mod && cp go.sum /tmp/root-local.sum
         go mod edit -replace github.com/paulxiep/caravan/conformance/wire=./conformance/wire /tmp/root-local.mod
-        GOWORK=off go vet -modfile=/tmp/root-local.mod ./wagons/... ./internal/... .
-        GOWORK=off go test -race -modfile=/tmp/root-local.mod ./wagons/... ./internal/... .
+        GOWORK=off go vet -modfile=/tmp/root-local.mod ./wagons/... ./internal/... ./cmd/... .
+        GOWORK=off go test -race -modfile=/tmp/root-local.mod ./wagons/... ./internal/... ./cmd/... .
         test -d internal/diag && test -d internal/wagons && test -d wagons
         if grep -nE 'panic[[:space:]]*\(' /dev/null $$(find internal/diag internal/wagons wagons -name '*.go' ! -name '*_test.go') $$(find . -maxdepth 1 -name '*.go' ! -name '*_test.go'); then
           echo "FAIL: panic( in a non-test Go file of internal/diag, internal/wagons, wagons or the root package" >&2; exit 1
         fi
+
+        # 9b. The same module as a user gets it, committed to a disposable repository and resolved with no workspace file
+        #     and no replace directive: its requirements match go.sum, the description reader at its pinned revision
+        #     included; an unrelated module adds it with `go get` and lists wagons through the public packages alone; and
+        #     `go install` of the command, by revision and by @latest, gives a command whose wagon lists are the expected
+        #     ones.
+        sh conformance/consumers/go/scenario.sh /workspace
