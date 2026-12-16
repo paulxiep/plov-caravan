@@ -14,7 +14,7 @@ import { knownWagon, type KnownWagon } from "./registry.ts";
 import { encodeUtf8 } from "./utf8.ts";
 import type { Wagon } from "./wagon.ts";
 import { web, type WebRequest, type WebResponse, type WebStream } from "./web.ts";
-import { ANSWER_HEADERS, HEADER_INTERFACE, HEADER_VERSION, HEALTH_PATH, interfaceMismatch, isJsonMediaType, RPC_PREFIX, type TraceStore, WIRE_VERSION } from "./wire.ts";
+import { ANSWER_HEADERS, declaredLength, HEADER_INTERFACE, HEADER_VERSION, HEALTH_PATH, interfaceMismatch, isJsonMediaType, RPC_PREFIX, type TraceStore, WIRE_VERSION } from "./wire.ts";
 
 /** A request as the dispatcher reads it. */
 export interface WireRequest {
@@ -68,6 +68,12 @@ function refusal(status: number, code: string, message: string, details?: string
   return answer(status, `{"ok":false,"error":{"code":${JSON.stringify(code)},"message":${JSON.stringify(message)}${tail}}}`);
 }
 
+/** `500 internal` for a provider that broke its contract. The caller cannot mend it, so `report` gets it too, with what was thrown. */
+function brokenProvider(method: string, message: string, report: (error: unknown) => void, cause?: unknown): WireResponse {
+  report(new Error(`${method}: ${message}`, cause === undefined ? undefined : { cause }));
+  return refusal(500, "internal", message);
+}
+
 const UNAUTHENTICATED = (): WireResponse => refusal(401, "unauthenticated", "missing or invalid bearer token");
 const UNAVAILABLE = (): WireResponse => refusal(503, "unavailable", "server is unavailable");
 
@@ -96,7 +102,7 @@ export function createDispatcher(options: DispatcherOptions): Dispatch {
     }
   };
 
-  return async (request) => {
+  const dispatch: Dispatch = async (request) => {
     // A repeated field is joined with ", " as HTTP allows, and remembered:
     // a repeated Authorization fails authentication outright.
     const fields = new Map<string, string>();
@@ -146,15 +152,21 @@ export function createDispatcher(options: DispatcherOptions): Dispatch {
     if (mismatch !== undefined) return refusal(400, "interface-mismatch", mismatch);
 
     // Step 6: the body's size, then its media type and envelope.
+    const limit = options.maxBodyBytes;
+    const tooLarge = () => refusal(413, "payload-too-large", `request body exceeds limit of ${limit} bytes`);
+    const field = fields.get("content-length");
+    if (field !== undefined) {
+      const length = declaredLength(field);
+      if (length === undefined) return refusal(400, "bad-request", "invalid or conflicting Content-Length");
+      if (length > limit) return tooLarge();
+    }
     let body: Awaited<ReturnType<WireRequest["readBody"]>>;
     try {
-      body = await request.readBody(options.maxBodyBytes);
+      body = await request.readBody(limit);
     } catch {
       return refusal(400, "bad-request", "failed to read request body");
     }
-    if (body.tooLarge || body.bytes.length > options.maxBodyBytes) {
-      return refusal(413, "payload-too-large", `request body exceeds limit of ${options.maxBodyBytes} bytes`);
-    }
+    if (body.tooLarge || body.bytes.length > limit) return tooLarge();
     if (!isJsonMediaType(fields.get("content-type"))) return refusal(400, "bad-request", "Content-Type must be application/json");
     const parsed = parseJson(body.bytes, { maxDepth: MAX_NESTING, outOfRange: "keep" });
     if (!parsed.ok) return refusal(400, "bad-request", `invalid JSON request body: ${parsed.fault.reason} at byte ${parsed.fault.offset}`);
@@ -175,6 +187,7 @@ export function createDispatcher(options: DispatcherOptions): Dispatch {
     }
 
     // Step 8: the call, with the request's trace context bound.
+    const called = `${codec.name}.${target.name}`;
     const provider = options.provider(route.wagon.value);
     let fn: unknown;
     try {
@@ -183,14 +196,14 @@ export function createDispatcher(options: DispatcherOptions): Dispatch {
       report(caught);
       return refusal(500, "internal", "the provider method could not be read");
     }
-    if (typeof fn !== "function") return refusal(500, "internal", `the provider has no method ${target.name}`);
+    if (typeof fn !== "function") return brokenProvider(called, `the provider has no method ${target.name}`, report);
     const trace = { traceparent: fields.get("traceparent") ?? "", tracestate: fields.get("tracestate") ?? "" };
     let result: unknown;
     try {
       result = await options.trace.run(trace, () => (fn as (this: unknown, a: unknown) => unknown).call(provider, args));
     } catch (thrown) {
       try {
-        return failure(route.wagon, target.name, target.lists.bind(target), thrown, report);
+        return failure(route.wagon, called, target.lists.bind(target), thrown, report);
       } catch (caught) {
         // A property of the thrown object or of its details can itself throw.
         report(caught);
@@ -200,7 +213,16 @@ export function createDispatcher(options: DispatcherOptions): Dispatch {
     try {
       return answer(200, `{"ok":true,"result":${target.encodeResult(result)}}`);
     } catch (caught) {
-      return refusal(500, "internal", `encode result: ${caught instanceof CodecFault ? caught.message : "the result cannot be read"}`);
+      return brokenProvider(called, `encode result: ${caught instanceof CodecFault ? caught.message : "the result cannot be read"}`, report, caught);
+    }
+  };
+  return async (request) => {
+    try {
+      return await dispatch(request);
+    } catch (caught) {
+      // A fault of the SDK or of its host, never the caller's: it ends this call and no other.
+      report(caught);
+      return refusal(500, "internal", "the request could not be handled");
     }
   };
 }
@@ -216,8 +238,9 @@ function failure(wagon: KnownWagon, method: string, lists: (code: string) => boo
     const owner = declared ? wagon.internals.errors.get(thrown.code) : undefined;
     if (!declared || (owner !== undefined && thrown instanceof owner && lists(thrown.code))) {
       if (typeof thrown.code !== "string" || thrown.code === "" || typeof thrown.message !== "string") {
-        return refusal(500, "internal", "logical error requires a non-empty string code and a string message");
+        return brokenProvider(method, "logical error requires a non-empty string code and a string message", report, thrown);
       }
+      if (!thrown.code.isWellFormed() || !thrown.message.isWellFormed()) return brokenProvider(method, "invalid Unicode in error", report, thrown);
       try {
         const details = declared
           ? wagon.codec.encodeDetails(thrown.code, thrown.details)
@@ -226,7 +249,7 @@ function failure(wagon: KnownWagon, method: string, lists: (code: string) => boo
             : encodeJson(thrown.details, 3);
         return refusal(200, thrown.code, thrown.message, details);
       } catch (caught) {
-        if (caught instanceof CodecFault) return refusal(500, "internal", `encode error details of ${method}: ${caught.message}`);
+        if (caught instanceof CodecFault) return brokenProvider(method, `encode error details: ${caught.message}`, report, caught);
         throw caught;
       }
     }

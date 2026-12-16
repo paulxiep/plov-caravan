@@ -15,19 +15,21 @@ import { callOverWire } from "./call.ts";
 import { CodecFault, type MethodCodec } from "./codec.ts";
 import { createDispatcher, type Dispatch, type DispatcherOptions } from "./dispatch.ts";
 import { RpcContractError, StartupRefusal } from "./errors.ts";
+import { type OptionRules, readOptions } from "./options.ts";
 import { type KnownWagon, knownWagon, Registry } from "./registry.ts";
-import { type Callee, type ClientArguments, resolve, settingSuffix } from "./resolve.ts";
+import { type Callee, type ClientArguments, type Registration, resolve, settingSuffix } from "./resolve.ts";
+import { type Mount, mountOf, openRoutes } from "./serving.ts";
 import type { Caller, Wagon } from "./wagon.ts";
 import { NO_TRACE, type TraceContext, type TraceStore } from "./wire.ts";
 
 /** What a runtime takes from its platform. */
 export interface Host {
-  /** The process settings. Called once, when the first client is built. */
+  /** The process settings. Called once, when the first client is built or serving begins. */
   settings(): Readonly<Record<string, string | undefined>>;
   readonly trace: TraceStore;
   /** Compares two credentials in constant time. */
   equal(a: Uint8Array, b: Uint8Array): boolean;
-  /** Receives what a provider threw that a caller receives only as an undeclared error. */
+  /** Receives what a provider threw that a caller receives only as an undeclared error, and any fault of the SDK itself. */
   report(error: unknown): void;
 }
 
@@ -44,6 +46,11 @@ export interface ClientOptions {
 export interface Runtime {
   /** Registers `provider` for `wagon`, replacing any earlier one; it is called from the next call on. */
   provide<T, P>(wagon: Wagon<T, P>, provider: NoInfer<P>): void;
+  /**
+   * The routes of `wagons`, or of the role's when none are given, for a server the
+   * application owns. Throws `StartupRefusal`.
+   */
+  mount(wagons?: readonly Wagon<any, any>[]): Mount;
   /** A frozen object with one function per method of `wagon`, each calling it where the settings and the process say. */
   client<T>(wagon: Caller<T>, options?: ClientOptions): T;
   /** The trace context bound where this runs: empty strings when none is. */
@@ -54,10 +61,16 @@ export interface Runtime {
 
 /** What the serving side of a runtime uses; not part of the package's API. */
 export interface RuntimeInternals {
+  /** The process settings, read at the first use of any part of the runtime. */
+  settings(): Readonly<Record<string, string | undefined>>;
+  /** Every known wagon, and whether it has a provider now. */
+  registrations(): Registration[];
   /** Counts `interfaces` as served until the returned function is called; owners are counted. */
   own(interfaces: readonly string[]): () => void;
   /** A dispatcher whose calls reach the provider registered when each is made. */
   dispatcher(options: Omit<DispatcherOptions, "provider" | "equal" | "trace" | "report">): Dispatch;
+  /** Gives the host an error no caller receives. */
+  report(error: unknown): void;
 }
 
 const internals = new WeakMap<Runtime, RuntimeInternals>();
@@ -69,21 +82,11 @@ export function runtimeInternals(runtime: Runtime): RuntimeInternals {
   return found;
 }
 
-function clientArguments(options: unknown): ClientArguments {
-  if (options === undefined) return {};
-  if (typeof options !== "object" || options === null) throw new TypeError("caravan-rpc: the client options are not an object");
-  const { url, token, timeoutMs, ...rest } = options as ClientOptions;
-  const unknown = Object.keys(rest);
-  if (unknown.length > 0) throw new TypeError(`caravan-rpc: unknown client option ${JSON.stringify(unknown[0])}`);
-  if (url !== undefined && (typeof url !== "string" || parseBaseAddress(url) === null)) {
-    throw new TypeError("caravan-rpc: the url option is not a base address: http or https, a host, an optional port and an optional trailing /");
-  }
-  if (token !== undefined && typeof token !== "string") throw new TypeError("caravan-rpc: the token option is not a string");
-  if (timeoutMs !== undefined && (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0)) {
-    throw new TypeError("caravan-rpc: the timeoutMs option is not a positive number");
-  }
-  return { ...(url === undefined ? {} : { url }), ...(token === undefined ? {} : { token }), ...(timeoutMs === undefined ? {} : { timeoutMs }) };
-}
+const CLIENT_OPTIONS: OptionRules<ClientOptions> = {
+  url: [(value) => typeof value === "string" && parseBaseAddress(value) !== null, "a base address: http or https, a host, an optional port and an optional trailing /"],
+  token: [(value) => typeof value === "string", "a string"],
+  timeoutMs: [(value) => typeof value === "number" && Number.isFinite(value) && value > 0, "a positive number"],
+};
 
 function checkTrace(context: unknown): TraceContext {
   const c = context as Partial<TraceContext> | null | undefined;
@@ -181,7 +184,7 @@ export function createRuntime(host: Host): Runtime {
     client<T>(wagon: Caller<T>, options?: ClientOptions): T {
       const known = knownWagon(wagon);
       if (known === undefined) throw new TypeError("caravan-rpc: client() takes the wagon or caller a generated module exports");
-      const decide = decider(known, clientArguments(options));
+      const decide = decider(known, readOptions<ClientOptions>("client", options, CLIENT_OPTIONS) as ClientArguments);
       decide();
       const methods: Record<string, (args?: unknown) => Promise<unknown>> = {};
       for (const method of known.codec.methods.values()) {
@@ -189,13 +192,16 @@ export function createRuntime(host: Host): Runtime {
       }
       return Object.freeze(methods) as T;
     },
+    mount: (wagons) => mountOf(openRoutes(inner, wagons), {}),
     currentTraceContext,
     withTraceContext(context, fn) {
       return host.trace.run(checkTrace(context), fn);
     },
   };
 
-  internals.set(runtime, {
+  const inner: RuntimeInternals = {
+    settings: readSettings,
+    registrations: () => registry.registrations(),
     own(interfaces) {
       servingBegan = true;
       servingChanges += 1;
@@ -221,6 +227,8 @@ export function createRuntime(host: Host): Runtime {
         report: (error) => host.report(error),
       });
     },
-  });
+    report: (error) => host.report(error),
+  };
+  internals.set(runtime, inner);
   return runtime;
 }

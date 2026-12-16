@@ -3,12 +3,20 @@
 The conformance runner checks the start-up contract ([`wire/startup-v2.md`](../wire/startup-v2.md)) by starting a **start-up fixture** once per process case in [`vectors/startup.json`](vectors/startup.json) and observing it from outside. The runner is only an observer: it starts the child, sends controls and signals, makes HTTP requests, and reads events, the exit status and standard error. Everything else is the SDK's own start-up path.
 
 ```
-conformance-runner --startup-vectors vectors/startup.json --startup-cmd "<fixture command>" [--startup-wait 10s]
+conformance-runner --startup-vectors vectors/startup.json --startup-cmd "<fixture command>" [--description <file>] [--startup-wait 10s]
 ```
 
 `--startup-timeout` belongs to the Wire 2 modes and has no effect here.
 
-The Python fixture is [`drivers/python/startup_fixture.py`](drivers/python/startup_fixture.py); the Rust fixture is [`drivers/rust/src/bin/startup_fixture.rs`](drivers/rust/src/bin/startup_fixture.rs) (binary `conformance-rust-startup`).
+`--description <file>` is for a provider that has a committed interface description and so serves `Conformance@<M.n.p>`, refusing the bare name. The file is read with the same strict reader as the Wire 2 modes and checked before any child starts; one that cannot be read, is malformed, or describes another interface exits `1` and starts nothing. See [Requests the runner sends](#requests-the-runner-sends) for what it changes. Given with nothing that uses it (the pair mode alone), it is a usage error and exits `2`.
+
+The fixtures, by language:
+
+| Language | Fixture command |
+|---|---|
+| Python | [`drivers/python/startup_fixture.py`](drivers/python/startup_fixture.py) |
+| Rust | [`drivers/rust/src/bin/startup_fixture.rs`](drivers/rust/src/bin/startup_fixture.rs) (binary `conformance-rust-startup`) |
+| TypeScript | [`drivers/typescript/startup_fixture.ts`](drivers/typescript/startup_fixture.ts), started with `node` directly |
 
 ## Invocation
 
@@ -112,6 +120,8 @@ All go to `http://127.0.0.1:<bound port>`, with redirects not followed. An obser
 
 Both POSTs send `Content-Type: application/json`, `X-Caravan-Rpc-Version: 2`, `X-Caravan-Rpc-Interface: <I>` (the bare interface name) and, unless the token is `null`, `Authorization: Bearer <token>`.
 
+With `--description`, the header of every request for the interface `Conformance` (the `rpc` observation's `ping` and the held call) is the description's identity, `Conformance@<M.n.p>`, instead of the bare name. The URL path keeps the bare name, an observation of another interface (a vector's `interface`) still sends its bare name, and health is unchanged. The runner never retries with the bare name, and accepts only the answers it accepts without the flag: a provider of another major, or one that accepts only the bare name, fails the run. The result lines then name the identity, as in `PASS [startup-cmd, described Conformance@1.2.0]`.
+
 ### Vector rules
 
 | Rule |
@@ -165,6 +175,7 @@ A start-up fixture:
 | 8 | Only JSON event lines on standard output, flushed per line; the refusal line, and nothing resembling it, on standard error |
 | 9 | No route, setting, port or secret of its own: it reads only what the SDK reads |
 | 10 | A pass of every process case: `conformance-runner --startup-vectors vectors/startup.json --startup-cmd "<fixture command>"` |
+| 11 | For a provider with a committed interface description, a pass of the same cases with `--description <file>`: it serves `Conformance@<M.n.p>`. That it refuses the bare name, and every version it must, is checked by the described `--server-cmd` run, not by these cases |
 
 A pair caller needs no SDK; what it provides is listed at the end of the next section.
 
@@ -183,7 +194,9 @@ Both commands are required, or neither; giving one alone exits 2. The runner pri
 |---|---|
 | Python provider | [`drivers/python/server.py`](drivers/python/server.py) |
 | Rust provider | the binary `conformance-rust-server` ([`drivers/rust/src/bin/server.rs`](drivers/rust/src/bin/server.rs)) |
+| TypeScript provider | [`drivers/typescript/server.ts`](drivers/typescript/server.ts), started with `node` directly; it serves `Conformance` at `1.2.0` with its description |
 | Python caller | [`drivers/python/startup_caller.py`](drivers/python/startup_caller.py), which uses only the SDK and the settings |
+| TypeScript caller | [`drivers/typescript/startup_caller.ts`](drivers/typescript/startup_caller.ts), started with `node` directly, which uses only the SDK and the settings |
 | Caller with no SDK | [`testdata/node_caller/caller.ts`](testdata/node_caller/caller.ts), which follows the public specification alone |
 
 The provider is any command that serves `Conformance` according to its settings and follows the [server-command protocol](#server-commands): it announces `listening` once it has bound its port. Each case gives it no role and no shared secret.

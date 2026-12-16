@@ -5,7 +5,9 @@ package main
 // process case with exactly the case's settings, drives it through the
 // process-driver protocol (startup-driver.md), sends signals, probes health
 // and RPC, and checks what it saw. It holds no start-up runtime of its own.
-// The pair mode, which reuses the child handling below, is in startup_pair.go.
+// With --description the process mode sends the provider's identity for the
+// interface Conformance (processRun.interfaceHeader). The pair mode, which
+// reuses the child handling below, is in startup_pair.go.
 
 import (
 	"bufio"
@@ -1336,22 +1338,42 @@ type processRun struct {
 	held      chan heldResult
 	bodies401 []string
 	httpc     *http.Client
+
+	// identity is the described provider's "Conformance@<M.n.p>", or empty
+	// for the bare run.
+	identity string
+}
+
+// interfaceHeader is the X-Caravan-Rpc-Interface value of a request for iface:
+// the described identity for Conformance, the bare name otherwise. The URL
+// path always keeps the bare name. This is the only place the choice is made.
+func (r *processRun) interfaceHeader(iface string) string {
+	if r.identity != "" && iface == "Conformance" {
+		return r.identity
+	}
+	return iface
 }
 
 // runStartupProcessCases runs every process case against cmdStr and reports
-// each one. It returns an error naming the cases that failed.
-func runStartupProcessCases(suite *StartupSuite, cmdStr string, wait time.Duration) error {
+// each one. A described provider's identity, when not empty, is sent for
+// Conformance and named in each result line. It returns an error naming the
+// cases that failed.
+func runStartupProcessCases(suite *StartupSuite, cmdStr string, wait time.Duration, identity string) error {
 	cmd := strings.Fields(cmdStr)
 	if len(cmd) == 0 {
 		return errors.New("empty --startup-cmd")
 	}
+	tag := ""
+	if identity != "" {
+		tag = ", described " + identity
+	}
 	var failed []string
 	for _, pc := range suite.Process {
-		if err := runProcessCase(cmd, pc, wait); err != nil {
-			fmt.Fprintf(os.Stderr, "FAIL [startup %s]: %v\n", pc.ID, err)
+		if err := runProcessCaseAs(cmd, pc, wait, identity); err != nil {
+			fmt.Fprintf(os.Stderr, "FAIL [startup %s%s]: %v\n", pc.ID, tag, err)
 			failed = append(failed, pc.ID)
 		} else {
-			fmt.Printf("PASS [startup %s]\n", pc.ID)
+			fmt.Printf("PASS [startup %s%s]\n", pc.ID, tag)
 		}
 	}
 	if len(failed) > 0 {
@@ -1360,7 +1382,9 @@ func runStartupProcessCases(suite *StartupSuite, cmdStr string, wait time.Durati
 	return nil
 }
 
-func runProcessCase(cmd []string, pc ProcessCase, wait time.Duration) (err error) {
+// runProcessCaseAs runs one case, sending identity for Conformance when it is
+// not empty.
+func runProcessCaseAs(cmd []string, pc ProcessCase, wait time.Duration, identity string) (err error) {
 	ports, release, err := allocatePorts("{port}", "{port2}")
 	if err != nil {
 		return err
@@ -1442,6 +1466,7 @@ func runProcessCase(cmd []string, pc ProcessCase, wait time.Duration) (err error
 	r := &processRun{
 		startupChild: child,
 		pc:           pc,
+		identity:     identity,
 		wait:         wait,
 		events:       events,
 		held:         make(chan heldResult, 4),
@@ -1659,7 +1684,7 @@ func (r *processRun) rpc(client *http.Client, iface, method, body string, token 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Caravan-Rpc-Version", "2")
-	req.Header.Set("X-Caravan-Rpc-Interface", iface)
+	req.Header.Set("X-Caravan-Rpc-Interface", r.interfaceHeader(iface))
 	if token != nil {
 		req.Header.Set("Authorization", "Bearer "+*token)
 	}

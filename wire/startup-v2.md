@@ -12,13 +12,13 @@
 
 | Reader | Uses |
 |---|---|
-| An SDK (Python, Rust) | Every section. The resolver's choices are fixed by the shared vectors (§12). |
+| An SDK (Python, Rust, TypeScript) | Every section. The resolver's choices are fixed by the shared vectors (§12). |
 | A host that starts a process (a compiler, Compose, a container platform, a function platform) | Settings (§3), roles (§5), binding (§6), authentication (§7), lifecycle and exit status (§9), refusal codes (§11). |
 | A caller with no SDK | Names (§2); the caller's settings in §3 (`CARAVAN_RPC_PEER_<S>`, `CARAVAN_RPC_TOKEN_<S>`, `CARAVAN_RPC_SHARED_SECRET`); the caller's token order (§7.2); the request address (§8); and the wire itself (`wire-v2.md`). |
 
 Not covered: the interface description format ([`interface.md`](interface.md)), the interface version rule (`wire-v2.md` §2 and Step 5), and how a host provisions credentials. How a description that is invalid or disagrees with the code refuses start-up is checks 15 and 16 (§4.3).
 
-**Status by SDK.** The Python and Rust SDKs follow this contract; the Rust SDK checks an interface description when the program is built, so checks 15 and 16 (§4.3) are Python's only.
+**Status by SDK.** The Python, Rust and TypeScript SDKs follow this contract. The Rust SDK checks an interface description when the program is built and the TypeScript SDK generates its modules from one, so checks 15 and 16 (§4.3) are Python's only. The TypeScript SDK has no serve command and no function adapter, and it refuses to call a `function` callee, whose request it cannot sign.
 
 ---
 
@@ -130,7 +130,7 @@ The checks run in this order; the first that fails refuses. The refusal names ev
 
 Checks 5–12 run only when something is served; a process with no role that serves nothing reads no serving setting. Check 13 applies the credential grammar (§7.4) to each selected, non-empty bearer credential: at the caller, the one each client being built would send, an explicit `token` argument included; at serve, each served interface's token, and the caller's for any explicit client. An SDK registers no provider for a generated caller (Rust: `include_interface!("…", caller)`; Python: a class written by `describe generate`), so a process that holds an interface only as a caller is refused by check 11 when its settings ask it to serve it. Check 14 is the SDK's type binding of every served interface and every split callee, run at boot after the resolver.
 
-Checks 15 and 16 belong to an SDK that compares code with its description when the process starts (Python). An SDK that makes that comparison when the program is built (Rust) reports a disagreement as a build error and never emits these two codes.
+Checks 15 and 16 belong to an SDK that compares code with its description when the process starts (Python). An SDK that makes that comparison when the program is built (Rust) reports a disagreement as a build error and never emits these two codes; neither does one whose modules are generated from the description and refuse to load when they do not match it (TypeScript).
 
 They apply to every served interface and every split callee whose wagon names a committed interface description ([`interface.md`](interface.md)); a wagon with no description is not checked. They run at boot, after check 14 has bound the types and before a port opens, a mount is ready or a function adapter's handler is used:
 
@@ -297,7 +297,7 @@ Table entries:
 * After draining, with no call in flight, the process exits `0`.
 * The **second delivered** stop signal exits at once with status **`128 + n`**, `n` being that second signal's number: `143` for `SIGTERM`, `130` for `SIGINT` (so `SIGTERM` then `SIGINT` exits `130`). The exact status is part of the contract and the process vectors check it.
 * Delivered signals are counted apart from the drain. A drain that something else began (under `main+serve:`, `main` returning) is not a signal: a signal during it is the first, and the drain completes.
-* An SDK may offer a hook that runs after the socket is bound and before ready (Python: `before_ready(handle)`).
+* An SDK may offer a hook that runs after the socket is bound and before ready (Python: `before_ready(handle)`; TypeScript: the `beforeReady` option).
 
 ### 9.2 `main` and the role
 
@@ -311,6 +311,8 @@ Table entries:
 
 *SDK note (Python):* the interruption is an exception raised in the main thread, the way `KeyboardInterrupt` is; it derives from `BaseException`, so `except Exception` does not catch it.
 
+*SDK note (TypeScript):* JavaScript cannot interrupt a running function, so `run` passes `main` an object `{ signal, waitForMain }`. The first stop signal aborts `signal`. A `main` that handles the interruption and carries on says so by calling `waitForMain()`, before the stop or while handling the abort; the process then also waits for it. Without that call the process exits `0` once drained, whatever `main` is doing: an ignored signal, or one `main` only looked at, does not keep the process alive.
+
 **Signals and threads.** An SDK can install signal handlers only where the platform lets it: in Python, in the main thread. Standalone serving started in another thread installs none; the host stops it through the serving handle (Python: `ServingHandle.drain()`), and the stop signals keep whatever handling the host gave them.
 
 ### 9.3 Refusal
@@ -321,7 +323,7 @@ A refusal happens before any socket opens. The process writes **one line** to st
 caravan-rpc: refused: <code>: <name>[,<name>…]
 ```
 
-Mounting and the function adapter raise the refusal to the application instead of exiting (Python: `caravan_rpc.StartupRefusal`, whose `line` is the same text).
+Mounting and the function adapter raise the refusal to the application instead of exiting (Python: `caravan_rpc.StartupRefusal`, TypeScript: `StartupRefusal`; the `line` of each is the same text).
 
 ---
 
@@ -343,9 +345,10 @@ Mounting adds the wire routes to an application that owns its own listener.
   * After the last lifespan stops, the interfaces are not local again until another lifespan startup completes.
 * Authentication is as in §7: `bearer` by default, fail-closed.
 * Python: `caravan_rpc.asgi.mount(app, *interfaces)` returns one framework-free ASGI 3 middleware with a `.handle`; the mount is discarded when that middleware is garbage-collected. An `async def` wagon method is awaited on the application's own event loop; a plain `def` method runs in a worker thread.
+* TypeScript: `mount(wagons)` returns an object with a `fetch` handler, a `node:http` request handler, `ready`, `draining`, `drain()` and `close()`. Each handler takes the `/_caravan/` paths and leaves every other request to the application. Node has no lifespan protocol, so the mount itself is the one owner, from mounting until `close()`.
 * Paths are matched below the ASGI `root_path`: with `root_path` `/api`, the wire routes are `/api/_caravan/…`. `root_path` is removed from `path` only when `path` starts with it.
 * A repeated request field is combined with `, ` as HTTP allows, never reduced to one of its values. A repeated `Authorization` fails bearer authentication (§7), and repeated `Content-Length` values must agree (`400 bad-request` otherwise); values that agree are accepted. The standalone listener does the same.
-* **The HTTP layer's boundary.** An SDK's HTTP layer may reject a malformed request before wire dispatch with its own `400`, whose body need not be a wire error envelope: for example, an HTTP server that refuses conflicting `Content-Length` values while it parses the request. A request it passes on is checked by the wire core as above.
+* **The HTTP layer's boundary.** An SDK's HTTP layer may reject a malformed request before wire dispatch with its own `400`, whose body need not be a wire error envelope: for example, an HTTP server that refuses conflicting `Content-Length` values while it parses the request. Before wire dispatch, the HTTP layer may also return its own `400` for repeated `Content-Length` values that agree, whether received as separate field lines or combined into one list. A request it passes on is checked by the wire core as above.
 
 ---
 

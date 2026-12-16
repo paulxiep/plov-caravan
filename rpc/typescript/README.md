@@ -1,14 +1,15 @@
 # caravan-rpc for TypeScript and JavaScript
 
-The TypeScript and JavaScript SDK of [Caravan](https://github.com/paulxiep/caravan). A wagon's interface is stated once, in an [interface description](https://github.com/paulxiep/caravan/blob/main/wire/interface.md) (`billing.interface.json`); this package generates the TypeScript or JavaScript module that code uses for it, and calls the wagon in process or over the wire.
+The TypeScript and JavaScript SDK of [Caravan](https://github.com/paulxiep/caravan). A wagon's interface is stated once, in an [interface description](https://github.com/paulxiep/caravan/blob/main/wire/interface.md) (`billing.interface.json`); this package generates the TypeScript or JavaScript module that code uses for it, calls the wagon in process or over the wire, and serves it.
 
 ## What works now
 
 | Works | Not in the package yet |
 |---|---|
-| `caravan-rpc check` and `caravan-rpc format`: read a description with every rule of the format, print its identity and digest, or the one diagnostic of its first fault | Serving a wagon over HTTP (`serve`, a mount, a function adapter) and the serve role: a process does not listen yet |
+| `caravan-rpc check` and `caravan-rpc format`: read a description with every rule of the format, print its identity and digest, or the one diagnostic of its first fault | A function adapter: serving a wagon as a cloud function |
 | `caravan-rpc generate`: the types, the declared errors and the wagon's value, as TypeScript, or as JavaScript (`.js` or `.mjs`) with its declarations; `--check` for CI | Calling a function address (`mode: "function"`), whose requests the platform must sign |
 | `provide` and `client`: call a wagon in process, or over the wire ([Wire 2](https://github.com/paulxiep/caravan/blob/main/wire/wire-v2.md)) at the address the settings or the code give | |
+| `run`, `serve` and `mount`: serve a wagon over HTTP, as the role setting says, in code, or in a server of your own | |
 | Listing: `caravan wagons` lists the wagons a project's generated modules declare | |
 
 A generated module carries its description's content and checks, as it loads, that the content is the description it was generated from.
@@ -210,7 +211,7 @@ The same works from plain JavaScript. `client` returns a frozen object with one 
 | an `inproc` entry, or no setting for `Billing` | runs the provider given to `provide` in this process; with none, it fails with `RpcContractError`, code `no-provider` |
 | a `function` (or `lambda`) entry | fails with `RpcContractError`, code `function-unsupported`: this package cannot sign such a request. Nothing is sent and nothing runs locally |
 
-- **Settings are read once**, from the environment, when the first client is built; a later change is not seen. A later `provide` is seen by the next call. `client` runs the caller checks at once, against the wagons whose modules have loaded, and throws `StartupRefusal` (its `code`, `names` and `line`; never a value) for settings it cannot use.
+- **Settings are read once**, from the environment, when the first client is built or serving begins; a later change is not seen. A later `provide` is seen by the next call. `client` runs the caller checks at once, against the wagons whose modules have loaded, and throws `StartupRefusal` (its `code`, `names` and `line`; never a value) for settings it cannot use.
 - **Credentials.** Over the wire, a call sends `Authorization: Bearer` with the first of: the `token` argument, `CARAVAN_RPC_TOKEN_BILLING`, the entry's `tokenSetting`, `CARAVAN_RPC_SHARED_SECRET`. An empty `token` argument sends none. The deadline is `timeoutMs`, the entry's `timeout_ms`, or 30 seconds; it covers the whole call, from the request to the last byte of the answer. Node gives up on a connection that does not open after 10 seconds, so such a call fails then under a longer deadline; after a shorter one, the process can stay alive until those 10 seconds have passed.
 - **Arguments.** An unknown name, or a missing argument that has no default, is refused before anything runs or is sent (`RpcContractError`, status `0`, code `bad-argument`); so is a value that does not fit the description, over the wire. `undefined` for a defaulted argument is the same as leaving it out. A declared argument may also come from a getter, of a class too. In process, values are passed as they are, with no copy: the provider receives a new argument object holding the caller's own values and the defaults, each default new on each call. So a provider in process can see what the wire leaves out, such as a property a struct does not declare: rely on the declared fields alone, and the code behaves the same when the wagon is split.
 - **Values on the wire.** A struct is read field by field (an object with more properties, such as a database row, is accepted, and what it adds is not sent); a map is a plain object, never a `Map`; bytes are a `Uint8Array` (a `Buffer` too) and come back as a plain `Uint8Array`; integers are safe integers. Results come back as ordinary objects, as `JSON.parse` makes them; a field that may be left out and was is absent. Arrays and objects nest at most 256 deep in a message, the message itself counted.
@@ -227,7 +228,94 @@ The same works from plain JavaScript. `client` returns a frozen object with one 
 
 **Trace context.** `withTraceContext({ traceparent, tracestate }, fn)` binds a W3C trace context for `fn` and everything it starts; every call over the wire sends it, and `currentTraceContext()` reads it.
 
-**Other hosts.** `caravan-rpc/portable` names no Node module: `createRuntime(host)` gives `provide`, `client` and the trace functions for a host that brings its own settings, trace store, constant-time comparison and error report, and the global `fetch`.
+**Other hosts.** `caravan-rpc/portable` names no Node module: `createRuntime(host)` gives `provide`, `client`, `mount` (its `fetch` form) and the trace functions for a host that brings its own settings, trace store, constant-time comparison and error report, and the global `fetch`.
+
+## Serve a wagon
+
+A process serves the wagons it has provided. Which ones, and where, is said by the settings of the [start-up contract](https://github.com/paulxiep/caravan/blob/main/wire/startup-v2.md) or in code:
+
+```ts
+import { client, mount, provide, run, serve } from "caravan-rpc";
+import { Billing } from "./billing.caravan.js";
+import { billing } from "./billing.js";
+
+provide(Billing, billing);
+
+// One of these three:
+await run(({ signal }) => startOrders(client(Billing), signal));   // the role setting decides
+await serve([Billing], { port: 9100 });                             // serve in code
+const caravan = mount([Billing]);                                   // routes in a server of your own
+```
+
+`run` does what `CARAVAN_RPC_ROLE` says, so one program is the application, the wagon's server, or both:
+
+| `CARAVAN_RPC_ROLE` | `run(main)` |
+|---|---|
+| not set | runs `main` and gives what it returns or throws |
+| `serve:Billing` | serves `Billing` and never runs `main` |
+| `main+serve:Billing` | serves `Billing` beside `main`, at `CARAVAN_RPC_BIND_ADDR`: `PORT` is `main`'s |
+
+With a role, `run` ends the process itself and its promise never resolves; put what `main` needs to clean up in `main`. `serve` does not end the process: it resolves once the server has drained, and your program goes on from there. Without an array of wagons, `serve` and `mount` serve the role's.
+
+| Option | Of | Meaning |
+|---|---|---|
+| `port` | `serve` | the port to listen on, `0` for any free one; wins over `PORT`, `CARAVAN_RPC_BIND_ADDR` and the default, 8080 |
+| `host` | `serve` | the host name or IP address to listen on; every address by default |
+| `maxBodyBytes` | `serve` | the largest request body, in bytes; wins over `CARAVAN_RPC_MAX_BODY_BYTES` and the default, 4 MiB |
+| `beforeReady` | `run`, `serve` | called with `{ address, port, draining, drain() }` once the port is bound, and waited for before any call is served |
+
+- **Credentials.** A call must carry the token of `CARAVAN_RPC_TOKEN_BILLING`, or else `CARAVAN_RPC_SHARED_SECRET`. A wagon with neither is refused at the start; `CARAVAN_RPC_AUTH=none` serves without.
+- **Refusals.** Settings that cannot be used end the process with status `2` and one line on standard error, before a port opens: `caravan-rpc: refused: token-missing: Billing`. `mount` throws `StartupRefusal` instead.
+- **Local calls.** While a process serves an interface, its own clients call the provider in process.
+
+### How a process stops
+
+| What happens | What a process under `run` with a role does |
+|---|---|
+| The first `SIGTERM` or `SIGINT` | drains: health and new calls get `503`, calls in flight are completed, however long they take; then status `0`. `main`'s `signal` aborts |
+| A second one | ends at once, with `143` or `130` |
+| `main` returns | drains, status `0` |
+| `main` fails | prints the error, drains, status `1` |
+
+What the process has printed is written out before it ends, so a reader of its output that stalls holds it up until a second signal.
+
+Under `serve` a stop signal drains the same way, and a second one ends the process; after the drain the process ends when nothing else of yours keeps it.
+
+After a stop signal `run` does not wait for `main`. A `main` that has work to finish says so, before the stop or while it handles the abort; its failure then gives status `1`, unless it only passes on the interruption (`signal.reason`, or an error caused by it):
+
+```ts
+await run(async ({ signal, waitForMain }) => {
+  waitForMain();
+  while (!signal.aborted) await handleNextOrder();
+  await flush();
+});
+```
+
+### In a server of your own
+
+```js
+const caravan = mount([Billing]);
+
+const listener = (req, res) => {
+  if (!caravan.node(req, res)) app(req, res);
+};
+createServer(listener).on("checkContinue", listener).listen(8080);      // node:http, node:https
+
+const handler = (request) => caravan.fetch(request) ?? app(request);   // a server that speaks fetch
+```
+
+The mount answers every path under `/_caravan/` and leaves any other request untouched. The port, the signals and the shutdown are the application's: `caravan.drain()` makes health and new calls answer `503` and leaves your connections open, `caravan.drain(false)` takes that back, `caravan.ready` and `caravan.draining` say which it is, and `caravan.close()` ends the mount for good.
+
+- **Before a body parser.** Give a request to the mount before anything reads its body; a body already read is answered `400`.
+- **`checkContinue`.** A client may send `Expect: 100-continue` and wait to be asked for its body. Without the `checkContinue` listener above, Node asks for it at once, also when the call is then refused.
+
+### Limits
+
+- **A blocked event loop delays everything.** A provider that computes for five seconds without a pause holds back every other call, the health answer and a stop signal, the second one too, for those five seconds.
+- **A repeated `Content-Length`** is refused with `400` by Node's HTTP parser, also when its values agree. That parser answers what it cannot read itself, with `400`, `413` or `431` and no Caravan error body, as it answers an unknown `Expect` with `417` in a server of your own.
+- **A client must keep its side of the connection open** until it has the answer: Node drops the answer of one that has closed it, though the call has run.
+- A call refused while its body is still coming is answered at once, and the rest of the body is read and dropped for 2 seconds or 16 MiB, after which the connection is cut. A client that reads only once it has sent everything can then see a reset in place of the refusal.
+- A request whose body brings no byte for 30 seconds fails with `400`. A client is disconnected when the system moves none of its answer for 30 seconds: one that has stopped reading, or that takes several megabytes at less than about 40 KB a second.
 
 ## Listing wagons
 

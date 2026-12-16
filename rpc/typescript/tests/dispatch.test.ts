@@ -134,6 +134,24 @@ describe("refusals at Steps 1 to 5 read no body and call nothing", () => {
 });
 
 describe("Step 6 and Step 7", () => {
+  test("conflicting lengths are checked at Step 6 before reading the body", async () => {
+    for (const [version, code] of [["Ledger@1.2.0", "bad-request"], ["Ledger@2.0.0", "interface-mismatch"]] as const) {
+      const { send, counts } = setup({ token: "secret" });
+      const headers = good({ "X-Caravan-Rpc-Interface": version, "Content-Length": "11" });
+      headers.push(["content-length", "12"]);
+      const answer = await send({ headers });
+      assert.deepStrictEqual([answer.status, json(answer).error!.code], [400, code]);
+      assert.deepStrictEqual(counts, { invoked: 0, reads: 0 });
+    }
+  });
+
+  test("a valid length over the limit is 413 before the reader is called", async () => {
+    const { send, counts } = setup({ token: "secret" });
+    const answer = await send({ headers: good({ "Content-Length": "65", "Content-Type": "text/plain" }) });
+    assert.deepStrictEqual([answer.status, json(answer).error!.code], [413, "payload-too-large"]);
+    assert.deepStrictEqual(counts, { invoked: 0, reads: 0 });
+  });
+
   test("size before media type: an oversized body with no JSON media type is 413", async () => {
     const { send, counts } = setup({ token: "secret" });
     const answer = await send({ headers: good({ "Content-Type": "text/plain" }), tooLarge: true });
@@ -245,6 +263,8 @@ describe("Step 8", () => {
   const call = async (provider: object, path = "/_caravan/rpc/Ledger/clear", body?: string) => {
     const reported: unknown[] = [];
     const answer = await setup({ auth: "none", provider, report: (e) => reported.push(e) }).send({ path, ...(body === undefined ? {} : { body }) });
+    // What the caller cannot mend, the serving side is told.
+    if (answer.status === 500) assert.equal(reported.length, 1);
     return { answer, error: json(answer).error, reported };
   };
   const base = { add() {}, clear() {}, listAll() {}, touch() {} };
@@ -268,9 +288,10 @@ describe("Step 8", () => {
     assert.equal(text((await call(Provider, "/_caravan/rpc/Ledger/list_all")).answer), '{"ok":true,"result":[]}');
   });
 
-  test("a result that does not fit is 500 internal", async () => {
-    const { answer, error } = await call({ ...base, listAll: () => [{ amount: "1", tags: [] }] }, "/_caravan/rpc/Ledger/list_all");
+  test("a result that does not fit is 500 internal, and the report names the method and the fault", async () => {
+    const { answer, error, reported } = await call({ ...base, listAll: () => [{ amount: "1", tags: [] }] }, "/_caravan/rpc/Ledger/list_all");
     assert.deepStrictEqual([answer.status, error!.code], [500, "internal"]);
+    assert.equal((reported[0] as Error).message, `Ledger.listAll: ${error!.message}`);
   });
 
   test("a declared error the method lists, with its details", async () => {

@@ -32,7 +32,11 @@
 #   In 2, 3 and 4 the application also provides Billing and calls it with
 #   caravan-rpc: in process (the default applied, the declared error caught
 #   by its class), and over the wire against a node:http server of its own
-#   that checks the request.
+#   that checks the request. One more application file in each (app) is
+#   started twice with only settings different: as the server of Billing
+#   (CARAVAN_RPC_ROLE=serve:Billing on a free port), then as its caller. The
+#   receipt names the process that answered; SIGTERM ends the server with
+#   status 0, and the same call then fails instead of running in the caller.
 #
 # Usage: scenario.sh <source tree> <caravan command> <consumer command>
 # Needs node and pnpm, and network access to install the package's own
@@ -71,10 +75,39 @@ install() {
 }
 RPC="pnpm exec caravan-rpc"
 
+# One application file started twice with only settings different: as the server of Billing
+# (role serve:Billing, a free port), then as its caller (the server's address). The receipt names
+# the process that answered. SIGTERM ends the server with status 0, and the same call then fails
+# instead of running in the caller's own process.
+over_the_wire() {
+  cd "$1"
+  shift
+  port=$(node -e 'const s = require("node:net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); })')
+  env CARAVAN_RPC_ROLE=serve:Billing CARAVAN_RPC_SHARED_SECRET=app-secret PORT="$port" "$@" > "$T/server.out" 2>&1 &
+  pid=$!
+  up=no
+  for _ in $(seq 100); do
+    kill -0 "$pid" 2> /dev/null || break
+    if node -e 'fetch(process.argv[1]).then((r) => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))' "http://127.0.0.1:$port/_caravan/health"; then
+      up=yes
+      break
+    fi
+    sleep 0.2
+  done
+  test "$up" = yes || { kill "$pid" 2> /dev/null || :; cat "$T/server.out"; fail "the application does not serve Billing with CARAVAN_RPC_ROLE=serve:Billing"; }
+  caller() { env CARAVAN_RPC_PEER_BILLING="http://127.0.0.1:$port" CARAVAN_RPC_SHARED_SECRET=app-secret "$@"; }
+  caller "$@" > "$T/call.out" || { kill "$pid" 2> /dev/null || :; fail "the application's call to the server fails"; }
+  grep -qx "receipt EUR-$pid" "$T/call.out" || { kill "$pid" 2> /dev/null || :; fail "the receipt is not the server process's: $(cat "$T/call.out")"; }
+  kill -TERM "$pid"
+  wait "$pid" || fail "the server does not exit 0 on SIGTERM"
+  if caller "$@" > "$T/call.out" 2> "$T/call.err"; then fail "the call succeeds with the server stopped: $(cat "$T/call.out")"; fi
+  ! grep -q receipt "$T/call.out" || fail "the call ran locally with the server stopped"
+}
+
 # 2. TypeScript.
 TS=$T/typescript
 install "$TS" module
-cp "$HERE/ts/main.ts" "$HERE/ts/node-http.d.ts" "$HERE/ts/tsconfig.json" "$TS/"
+cp "$HERE/ts/main.ts" "$HERE/ts/app.ts" "$HERE/ts/node-http.d.ts" "$HERE/ts/node-process.d.ts" "$HERE/ts/tsconfig.json" "$TS/"
 cd "$TS"
 $RPC check billing.interface.json audit.interface.json > "$T/out"
 grep -q '^Billing@1\.4\.0 sha256:[0-9a-f]\{64\} billing\.interface\.json$' "$T/out" || fail "caravan-rpc check: $(cat "$T/out")"
@@ -85,7 +118,8 @@ $RPC generate --check billing.interface.json
 $RPC generate --caller --check audit.interface.json
 "$TSC" -p tsconfig.json || fail "the TypeScript application does not compile"
 node dist/main.js | grep -qx 'typescript consumer: ok' || fail "the compiled TypeScript application does not run"
-echo "OK: TypeScript: the installed command generates, the application compiles strictly and its emitted code runs"
+over_the_wire "$TS" node dist/app.js
+echo "OK: TypeScript: the installed command generates, the application compiles strictly, its emitted code runs, and one file serves and calls Billing across two processes"
 
 # What the JavaScript applications of steps 3 and 4 do with the package, written into each after
 # its imports: provide Billing and call it in process (the default applied, the declared error
@@ -118,6 +152,19 @@ await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const remote = client(Billing, { url: `http://127.0.0.1:${server.address().port}`, token: "consumer-token" });
 const receipt = await remote.charge({ customerId: "c1", amountCents: 250 }).finally(() => server.close());
 check(receipt.amountCents === 250 && receipt.id === "EUR-9", "the remote receipt decodes");
+JS
+
+# What the JavaScript applications of steps 3 and 4 run as a server and as its caller, written after
+# their imports: the shape of ts/app.ts.
+cat > "$T/app.part" <<'JS'
+provide(Billing, {
+  charge: ({ amountCents, currency }) => ({ amountCents, id: `${currency}-${process.pid}` }),
+  async refund() {},
+});
+run(async () => {
+  const receipt = await client(Billing).charge({ customerId: "c1", amountCents: 250 });
+  console.log(`receipt ${receipt.id}`);
+});
 JS
 
 # 3. JavaScript, with no compiler until the declarations are checked.
@@ -168,7 +215,10 @@ console.log("require: ok");
 CJS
 node load.cjs | grep -qx 'require: ok' || fail "a .cjs file cannot require a generated module"
 rm load.cjs main.js
-echo "OK: JavaScript: the application runs with no compiler, the .d.ts type-checks, and require loads the module"
+printf '%s\n' 'import { client, provide, run } from "caravan-rpc";' 'import { Billing } from "./billing.caravan.js";' | cat - "$T/app.part" > app.js
+over_the_wire "$JS" node app.js
+rm app.js
+echo "OK: JavaScript: the application runs with no compiler and serves and calls Billing across two processes, the .d.ts type-checks, and require loads the module"
 
 # 4. JavaScript in a CommonJS package: .mjs and .d.mts.
 CJ=$T/commonjs
@@ -235,7 +285,10 @@ JSON
 "$TSC" -p tsconfig.json || fail "a strict NodeNext .cts file does not compile against the .d.mts"
 (cd dist && cp ../billing.caravan.mjs ../audit.caravan.mjs . && node check.cjs) | grep -qx 'cts consumer: ok' || fail "the compiled .cts file does not run"
 rm -r dist check.cts tsconfig.json main.js
-echo "OK: CommonJS package: require loads the .mjs modules, and a strict NodeNext .cts file compiles against the .d.mts and runs"
+printf '%s\n' 'const { client, provide, run } = require("caravan-rpc");' 'const { Billing } = require("./billing.caravan.mjs");' | cat - "$T/app.part" > app.js
+over_the_wire "$CJ" node app.js
+rm app.js
+echo "OK: CommonJS package: require loads the .mjs modules, one file serves and calls Billing across two processes, and a strict NodeNext .cts file compiles against the .d.mts and runs"
 
 # 5. The wagon list of each directory, and its bytes against the public Go packages.
 list() {

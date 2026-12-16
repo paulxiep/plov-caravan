@@ -81,3 +81,25 @@ export const web = globalThis as unknown as WebGlobals;
  * (HTML's timer initialisation steps clamp to a signed 32-bit integer).
  */
 export const MAX_TIMER_MS = 2 ** 31 - 1;
+
+// ----- Types in the public API -----
+//
+// Where the author's types have a Web global, the API speaks of that type, so
+// that a `Request` of theirs goes in and a `Response` of theirs comes out;
+// where they have none, it speaks of the members declared here.
+
+/** The members of an `AbortSignal` an author uses, for types that declare none. */
+export interface WebAbortSignal {
+  readonly aborted: boolean;
+  readonly reason: any;
+  throwIfAborted(): void;
+  addEventListener(type: "abort", listener: () => void, options?: { readonly once?: boolean }): void;
+  removeEventListener(type: "abort", listener: () => void): void;
+}
+
+/** `Request`, as the author's types have it. */
+export type HostRequest = typeof globalThis extends { Request: { prototype: infer Declared } } ? Declared : WebRequest;
+/** `Response`, as the author's types have it. */
+export type HostResponse = typeof globalThis extends { Response: { prototype: infer Declared } } ? Declared : WebResponse;
+/** `AbortSignal`, as the author's types have it. */
+export type HostAbortSignal = typeof globalThis extends { AbortSignal: { prototype: infer Declared } } ? Declared : WebAbortSignal;

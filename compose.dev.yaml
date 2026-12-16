@@ -91,7 +91,7 @@ services:
         pnpm -C rpc/typescript run typecheck
         pnpm -C rpc/typescript test
         test -f rpc/typescript/dist/generated.js
-        if grep -rlE "[\"']node:" --exclude-dir=cli --exclude=index.js --exclude=index.d.ts rpc/typescript/dist; then
+        if grep -rlE "[\"']node:" --exclude-dir=cli --exclude-dir=node --exclude=index.js --exclude=index.d.ts rpc/typescript/dist; then
           echo "FAIL: an emitted file outside the command and the Node entry names a Node module" >&2; exit 1
         fi
         TC=/workspace/conformance/drivers/typescript/callers
@@ -101,6 +101,7 @@ services:
         done
         cmp conformance/testdata/descriptions/conformance-1.2.0.interface.json conformance/drivers/typescript/provider/conformance-1.2.0.interface.json
         node rpc/typescript/dist/cli/main.js generate --check conformance/drivers/typescript/provider/conformance-1.2.0.interface.json
+        node rpc/typescript/dist/cli/main.js generate --check conformance/drivers/typescript/startup-fixture/unprovided.interface.json
         echo "OK: the generated TypeScript callers and provider are what the generator writes"
 
         # 2f. The TypeScript conformance drivers, which use the package as built: strict types, then the dispatcher's
@@ -147,6 +148,24 @@ services:
           /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --caller-description $$D/conformance-$$c.interface.json --typed-caller \
             --client-cmd "/usr/local/bin/node $$TD/client_driver.ts --caller-dir $$TD/callers/$$c"
         done
+
+        # 3d. Described run with TypeScript serving, no Python or Rust involved: the provider of Conformance at 1.2.0,
+        #     served by the SDK's own listener, answers the provider cases, and every start-up process case passes
+        #     against the fixture, the runner sending the described identity. Two deliberately wrong identities, a newer
+        #     minor and another major, must each fail that run.
+        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --server-cmd "/usr/local/bin/node $$TD/server.ts"
+        /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json \
+          --description $$D/conformance-1.2.0.interface.json --startup-cmd "/usr/local/bin/node $$TD/startup_fixture.ts"
+        sed 's/^  "version": "1\.2\.0"$$/  "version": "2.0.0"/' $$D/conformance-1.2.0.interface.json > /tmp/conformance-2.0.0.interface.json
+        grep -q '"version": "2\.0\.0"' /tmp/conformance-2.0.0.interface.json
+        for d in $$D/conformance-1.3.0.interface.json /tmp/conformance-2.0.0.interface.json; do
+          if /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json --startup-wait 1s \
+            --description $$d --startup-cmd "/usr/local/bin/node $$TD/startup_fixture.ts" > /tmp/wrong-identity.log 2>&1; then
+            echo "FAIL: the start-up cases passed with the identity of $$d" >&2; exit 1
+          fi
+          grep -q 'interface-mismatch' /tmp/wrong-identity.log
+        done
+        echo "OK: a wrong identity fails the start-up process run"
 
         # 4. Install Python SDK from checkout and run lint + unit/integration tests.
         pip install --no-deps --no-build-isolation ./rpc/python
@@ -319,6 +338,18 @@ services:
             --pair "py:$$PY $$DP/client_driver.py --caller-dir $$DP/callers/$$c=rs:$$RD/conformance-rust-described-server"
         done
         $$RD/conformance-rust-unsent-body --server-cmd $$RD/conformance-rust-described-server \
+          --identity Conformance@1.2.0 --refused Conformance@1.3.0 --served Conformance@1.1.0
+
+        # 8f, TypeScript. The caller and provider with the other two SDKs, as start-up needs them: the caller, holding only
+        #     its settings, reaches the described Rust, Python and TypeScript providers; and the TypeScript listener
+        #     answers a refused interface header with the body announced and never sent, as in 8f.
+        for p in "$$RD/conformance-rust-described-server" "$$PY $$DP/server.py" "/usr/local/bin/node $$TD/server.ts"; do
+          /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json \
+            --startup-provider-cmd "$$p" --startup-caller-cmd "/usr/local/bin/node $$TD/startup_caller.ts"
+        done
+        printf '#!/bin/sh\nexec /usr/local/bin/node %s/server.ts\n' "$$TD" > /tmp/typescript-server
+        chmod +x /tmp/typescript-server
+        $$RD/conformance-rust-unsent-body --server-cmd /tmp/typescript-server \
           --identity Conformance@1.2.0 --refused Conformance@1.3.0 --served Conformance@1.1.0
 
         # 8g. An SDK user's crate, built from a temporary directory outside both Cargo workspaces with the SDK as a path

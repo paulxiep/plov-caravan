@@ -397,6 +397,12 @@ func TestHelperStartupFixture(t *testing.T) {
 	if entry == "" {
 		t.Skip("helper process only")
 	}
+	// --touch-file <path> leaves a mark that this child was started.
+	for i, a := range os.Args {
+		if a == "--touch-file" && i+1 < len(os.Args) {
+			_ = os.WriteFile(os.Args[i+1], nil, 0o600)
+		}
+	}
 	os.Exit(fakeFixture(entry))
 }
 
@@ -464,7 +470,7 @@ func fakeFixture(entry string) int {
 		}
 		return 0
 	case "serve":
-		var mu sync.Mutex
+		var mu, logMu sync.Mutex
 		ready, draining := false, false
 		held := make(chan struct{})
 		var inflight sync.WaitGroup
@@ -492,6 +498,28 @@ func fakeFixture(entry string) int {
 		mux.HandleFunc("/_caravan/rpc/", func(w http.ResponseWriter, r *http.Request) {
 			inflight.Add(1)
 			defer inflight.Done()
+			// A described fixture (FAKE_IFACE set) serves Conformance under
+			// that identity only; every other interface keeps its bare name.
+			// FAKE_LOG, when set, receives "<path interface> <header>" for
+			// every request, so a test sees what was sent.
+			header := r.Header.Get("X-Caravan-Rpc-Interface")
+			named := strings.Split(strings.TrimPrefix(r.URL.Path, "/_caravan/rpc/"), "/")[0]
+			if log := os.Getenv("FAKE_LOG"); log != "" {
+				logMu.Lock()
+				f, _ := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+				fmt.Fprintf(f, "%s %s\n", named, header)
+				f.Close()
+				logMu.Unlock()
+			}
+			wantHeader := named
+			if want := os.Getenv("FAKE_IFACE"); want != "" && named == "Conformance" {
+				wantHeader = want
+			}
+			if header != wantHeader {
+				w.WriteHeader(400)
+				_, _ = io.WriteString(w, `{"ok":false,"error":{"code":"interface-mismatch","message":"x"}}`)
+				return
+			}
 			if r.Header.Get("Authorization") != "Bearer t" {
 				w.WriteHeader(401)
 				_, _ = io.WriteString(w, `{"ok":false,"error":{"code":"unauthenticated","message":"x"}}`)
@@ -567,6 +595,11 @@ func fakeFixture(entry string) int {
 
 func helperCmd() []string {
 	return []string{os.Args[0], "-test.run=^TestHelperStartupFixture$", "--"}
+}
+
+// runProcessCase is the bare run of one case.
+func runProcessCase(cmd []string, pc ProcessCase, wait time.Duration) error {
+	return runProcessCaseAs(cmd, pc, wait, "")
 }
 
 func intp(v int) *int       { return &v }

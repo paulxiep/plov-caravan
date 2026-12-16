@@ -7,6 +7,8 @@ import { isVersion } from "./description/model.ts";
 export const WIRE_VERSION = "2";
 export const RPC_PREFIX = "/_caravan/rpc/";
 export const HEALTH_PATH = "/_caravan/health";
+/** What every route of the wire is under. */
+export const ROUTES_PREFIX = "/_caravan/";
 
 export const HEADER_VERSION = "X-Caravan-Rpc-Version";
 export const HEADER_INTERFACE = "X-Caravan-Rpc-Interface";
@@ -16,6 +18,23 @@ export const ANSWER_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   "Content-Type": "application/json",
   [HEADER_VERSION]: WIRE_VERSION,
 });
+
+/**
+ * The one decimal length of a repeated or comma-combined field, or undefined
+ * if invalid. Compare the digits before converting: different large integers
+ * can round to the same number. The caller only compares with a safe limit.
+ */
+export function declaredLength(value: string): number | undefined {
+  let length: string | undefined;
+  for (const part of value.split(",")) {
+    const digits = part.replace(/^[ \t]+|[ \t]+$/g, "");
+    if (!/^[0-9]+$/.test(digits)) return undefined;
+    const normalized = digits.replace(/^0+(?=[0-9])/, "");
+    if (length !== undefined && normalized !== length) return undefined;
+    length = normalized;
+  }
+  return Number(length);
+}
 
 // HTTP parameter values are tokens or quoted strings (RFC 9110 §5.6.6).
 const TOKEN = "[A-Za-z0-9!#$%&'*+.^_`|~-]+";

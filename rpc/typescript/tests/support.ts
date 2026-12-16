@@ -55,8 +55,8 @@ export function project(): string {
   return dir;
 }
 
-/** A strict tsconfig.json in `dir` over `files`, with no host types: generated code needs none. */
-export function strictConfig(dir: string, files: readonly string[]): void {
+/** A strict tsconfig.json in `dir` over `files`, with no host types unless `changes` add them: generated code needs none. */
+export function strictConfig(dir: string, files: readonly string[], changes: object = {}): void {
   const config = {
     compilerOptions: {
       strict: true,
@@ -76,6 +76,7 @@ export function strictConfig(dir: string, files: readonly string[]): void {
       lib: ["esnext"],
       types: [],
       skipLibCheck: false,
+      ...changes,
     },
     files: files.map((f) => relative(dir, resolve(dir, f))),
   };
