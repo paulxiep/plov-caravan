@@ -18,6 +18,13 @@
         "amount_cents": {
           "type": "integer"
         },
+        "document": {
+          "contentEncoding": "base64",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "id": {
           "type": "string"
         },
@@ -69,6 +76,14 @@
           "schema": {
             "type": "string"
           }
+        },
+        {
+          "default": "",
+          "name": "signature",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
         }
       ],
       "result": {
@@ -92,5 +107,5 @@
   ],
   "name": "Billing",
   "schemaVersion": "0.1.0",
-  "version": "1.4.0"
+  "version": "2.0.0"
 }

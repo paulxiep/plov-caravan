@@ -169,15 +169,15 @@ describe("numbers", () => {
   test("the integer bounds", () => {
     assert.deepStrictEqual(roundTrip(numbers, { whole: 9007199254740991, real: 1 }), { whole: 9007199254740991, real: 1 });
     assert.deepStrictEqual(roundTrip(numbers, { whole: -9007199254740991, real: 1 }), { whole: -9007199254740991, real: 1 });
-    fault(() => numbers.encodeRequest({ whole: 9007199254740992, real: 1 }), /^whole: expected an integer/);
+    fault(() => numbers.encodeRequest({ whole: 9007199254740992, real: 1 }), /^whole: expected an integer .*, got a number beyond the safe integers/);
     fault(() => numbers.encodeRequest({ whole: -9007199254740992, real: 1 }), /^whole: expected an integer/);
-    fault(() => numbers.encodeRequest({ whole: 1.5, real: 1 }), /^whole: expected an integer/);
+    fault(() => numbers.encodeRequest({ whole: 1.5, real: 1 }), /^whole: expected an integer .*, got a number with a fraction/);
     fault(() => decodeArgs(numbers, '{"whole":9007199254740992,"real":1}'), /^whole: expected an integer/);
     fault(() => decodeArgs(numbers, '{"whole":-9007199254740992,"real":1}'), /^whole: expected an integer/);
   });
 
   test("a number is finite", () => {
-    for (const real of [Number.NaN, Infinity, -Infinity]) fault(() => numbers.encodeRequest({ whole: 1, real }), /^real: expected a finite number/);
+    for (const real of [Number.NaN, Infinity, -Infinity]) fault(() => numbers.encodeRequest({ whole: 1, real }), /^real: expected a finite number, got (NaN|-?Infinity)$/);
     assert.equal(parseJson(new TextEncoder().encode('{"args":{"whole":1,"real":1e400}}'), { maxDepth: 256 }).ok, false);
   });
 

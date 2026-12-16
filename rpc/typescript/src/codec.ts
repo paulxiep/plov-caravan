@@ -75,6 +75,11 @@ const kindOf = (value: unknown): string => {
   if (value === null) return "null";
   if (Array.isArray(value)) return "an array";
   if (isBytes(value)) return "a Uint8Array";
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return String(value);
+    if (!Number.isInteger(value)) return "a number with a fraction";
+    return Number.isSafeInteger(value) ? "a number" : "a number beyond the safe integers";
+  }
   if (typeof value === "object") return isPlainObject(value) ? "an object" : `an instance of ${Object.prototype.toString.call(value).slice(8, -1)}`;
   return typeof value === "undefined" ? "undefined" : `a ${typeof value}`;
 };

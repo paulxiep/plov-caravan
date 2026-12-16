@@ -19,24 +19,27 @@
 #   4. JavaScript in a package whose "type" is "commonjs": the modules,
 #      generated with --mjs, are loaded with require from a .js file, and a
 #      strict NodeNext .cts file is compiled against the .d.mts and run.
-#   5. `<caravan command> wagons --json` in each directory lists the Billing
+#   5. The application as two projects with no role: one that can only call
+#      Billing, and one that provides it, serving it in code or in an HTTP
+#      server of its own.
+#   6. `<caravan command> wagons --json` in each directory lists the Billing
 #      provider, in the directory's language, and the Audit caller not at all.
 #      In a directory holding only the descriptions and the generated modules
 #      of each form, its bytes are those of the public Go packages
 #      (`<consumer> . .`, conformance/consumers/go).
-#   6. What generate decides, listed: a module's role is not changed by its
+#   7. What generate decides, listed: a module's role is not changed by its
 #      file name or a comment, a person's own billing.caravan.js beside the
 #      description is refused and left as it was, and outputs go beside the
 #      description by the path as given.
 #
-#   In 2, 3 and 4 the application also provides Billing and calls it with
-#   caravan-rpc: in process (the default applied, the declared error caught
-#   by its class), and over the wire against a node:http server of its own
-#   that checks the request. One more application file in each (app) is
-#   started twice with only settings different: as the server of Billing
-#   (CARAVAN_RPC_ROLE=serve:Billing on a free port), then as its caller. The
-#   receipt names the process that answered; SIGTERM ends the server with
-#   status 0, and the same call then fails instead of running in the caller.
+#   The application is orders/, written once, in TypeScript; strip.ts makes the
+#   JavaScript of 3, 4 and 5 from it. In 2, 3 and 4, calls.ts calls Billing in
+#   process and over the wire, where it checks the bytes of each request, and
+#   topology.ts starts the application with only settings different: as one
+#   process, as one that also serves Billing, as two, then with the provider
+#   stopped and with it frozen. It checks the answers, where each call ran and
+#   what was sent; in 5 it does so with the two projects, as two processes and
+#   with the provider stopped.
 #
 # Usage: scenario.sh <source tree> <caravan command> <consumer command>
 # Needs node and pnpm, and network access to install the package's own
@@ -47,14 +50,21 @@ TREE=$(cd "$1" && pwd)
 CARAVAN=$2
 CONSUMER=$3
 HERE=$TREE/conformance/consumers/typescript
+# A signal leaves nothing behind either (but SIGKILL): once the command that is running has ended,
+# the shell exits, and so removes the directory.
+T=
+trap 'test -z "$T" || rm -rf "$T"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 131' QUIT
+trap 'exit 143' TERM
 T=$(mktemp -d)
-trap 'rm -rf "$T"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # 1. Build and pack.
 mkdir "$T/package"
 tar -C "$TREE/rpc/typescript" --exclude=node_modules --exclude=dist -cf - . | tar -C "$T/package" -xf -
-(cd "$T/package" && pnpm install --frozen-lockfile --ignore-scripts > /dev/null && pnpm run build > /dev/null && pnpm pack --pack-destination "$T" > /dev/null)
+(cd "$T/package" && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build && pnpm pack --pack-destination "$T") > "$T/build.log" 2>&1 || { cat "$T/build.log" >&2; fail "the package does not build"; }
 TARBALL=$(ls "$T"/caravan-rpc-*.tgz)
 TSC=$T/package/node_modules/.bin/tsc
 tar -tzf "$TARBALL" | sort > "$T/contents"
@@ -65,6 +75,9 @@ for f in package/dist/generated.js package/dist/generated.d.ts package/dist/cli/
   grep -qx "$f" "$T/contents" || fail "the tarball lacks $f"
 done
 echo "OK: built and packed $(basename "$TARBALL"), $(wc -l < "$T/contents") files and no source"
+# The programs of this directory that check the rest are TypeScript run by Node: they type-check too.
+"$TSC" --noEmit --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --erasableSyntaxOnly --allowImportingTsExtensions --module esnext --moduleResolution bundler \
+  --target esnext --lib esnext --typeRoots "$T/package/node_modules/@types" --types node "$HERE/expect-list.ts" "$HERE/observe.ts" "$HERE/strip.ts" "$HERE/topology.ts" || fail "the scenario's own programs do not type-check"
 
 # A new directory of the given package type with the package installed from the tarball alone.
 install() {
@@ -74,98 +87,25 @@ install() {
   cp "$HERE/billing.interface.json" "$HERE/audit.interface.json" "$1/"
 }
 RPC="pnpm exec caravan-rpc"
-
-# One application file started twice with only settings different: as the server of Billing
-# (role serve:Billing, a free port), then as its caller (the server's address). The receipt names
-# the process that answered. SIGTERM ends the server with status 0, and the same call then fails
-# instead of running in the caller's own process.
-over_the_wire() {
-  cd "$1"
-  shift
-  port=$(node -e 'const s = require("node:net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); })')
-  env CARAVAN_RPC_ROLE=serve:Billing CARAVAN_RPC_SHARED_SECRET=app-secret PORT="$port" "$@" > "$T/server.out" 2>&1 &
-  pid=$!
-  up=no
-  for _ in $(seq 100); do
-    kill -0 "$pid" 2> /dev/null || break
-    if node -e 'fetch(process.argv[1]).then((r) => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))' "http://127.0.0.1:$port/_caravan/health"; then
-      up=yes
-      break
-    fi
-    sleep 0.2
-  done
-  test "$up" = yes || { kill "$pid" 2> /dev/null || :; cat "$T/server.out"; fail "the application does not serve Billing with CARAVAN_RPC_ROLE=serve:Billing"; }
-  caller() { env CARAVAN_RPC_PEER_BILLING="http://127.0.0.1:$port" CARAVAN_RPC_SHARED_SECRET=app-secret "$@"; }
-  caller "$@" > "$T/call.out" || { kill "$pid" 2> /dev/null || :; fail "the application's call to the server fails"; }
-  grep -qx "receipt EUR-$pid" "$T/call.out" || { kill "$pid" 2> /dev/null || :; fail "the receipt is not the server process's: $(cat "$T/call.out")"; }
-  kill -TERM "$pid"
-  wait "$pid" || fail "the server does not exit 0 on SIGTERM"
-  if caller "$@" > "$T/call.out" 2> "$T/call.err"; then fail "the call succeeds with the server stopped: $(cat "$T/call.out")"; fi
-  ! grep -q receipt "$T/call.out" || fail "the call ran locally with the server stopped"
-}
+# Files of this directory as JavaScript: strip js|mjs <output directory> <file.ts>...
+strip() { (cd "$HERE" && node --disable-warning=ExperimentalWarning strip.ts "$@"); }
 
 # 2. TypeScript.
 TS=$T/typescript
 install "$TS" module
-cp "$HERE/ts/main.ts" "$HERE/ts/app.ts" "$HERE/ts/node-http.d.ts" "$HERE/ts/node-process.d.ts" "$HERE/ts/tsconfig.json" "$TS/"
+cp "$HERE"/orders/* "$HERE/calls.ts" "$TS/"
 cd "$TS"
 $RPC check billing.interface.json audit.interface.json > "$T/out"
-grep -q '^Billing@1\.4\.0 sha256:[0-9a-f]\{64\} billing\.interface\.json$' "$T/out" || fail "caravan-rpc check: $(cat "$T/out")"
+grep -q '^Billing@2\.0\.0 sha256:[0-9a-f]\{64\} billing\.interface\.json$' "$T/out" || fail "caravan-rpc check: $(cat "$T/out")"
 $RPC format billing.interface.json | cmp - billing.interface.json || fail "caravan-rpc format changes an accepted description"
 $RPC generate billing.interface.json
 $RPC generate --caller audit.interface.json
 $RPC generate --check billing.interface.json
 $RPC generate --caller --check audit.interface.json
 "$TSC" -p tsconfig.json || fail "the TypeScript application does not compile"
-node dist/main.js | grep -qx 'typescript consumer: ok' || fail "the compiled TypeScript application does not run"
-over_the_wire "$TS" node dist/app.js
-echo "OK: TypeScript: the installed command generates, the application compiles strictly, its emitted code runs, and one file serves and calls Billing across two processes"
-
-# What the JavaScript applications of steps 3 and 4 do with the package, written into each after
-# its imports: provide Billing and call it in process (the default applied, the declared error
-# caught by its class), then call it over the wire against a node:http server that checks the request.
-cat > "$T/calls.part" <<'JS'
-const check = (condition, what) => { if (!condition) throw new Error(what); };
-provide(Billing, {
-  charge({ customerId, amountCents, currency }) {
-    if (amountCents > 10000) throw new CardDeclined("declined", { details: { reason: `limit for ${customerId}` } });
-    return { amountCents, id: `${currency}-1` };
-  },
-  async refund() {},
-});
-const local = client(Billing);
-check((await local.charge({ customerId: "c1", amountCents: 250 })).id === "EUR-1", "an in-process call applies the default");
-const caught = await local.charge({ customerId: "c2", amountCents: 20000 }).catch((error) => error);
-check(caught instanceof CardDeclined && caught.details.reason === "limit for c2", "the in-process error is caught by its class");
-const server = createServer((request, response) => {
-  let body = "";
-  request.on("data", (chunk) => (body += chunk)).on("end", () => {
-    const h = request.headers;
-    const ok = request.method === "POST" && request.url === "/_caravan/rpc/Billing/charge" && h["content-type"] === "application/json" &&
-      h["x-caravan-rpc-version"] === "2" && h["x-caravan-rpc-interface"] === "Billing@1.4.0" && h["authorization"] === "Bearer consumer-token" &&
-      body === '{"args":{"customer_id":"c1","amount_cents":250}}';
-    response.writeHead(ok ? 200 : 500, { "Content-Type": "application/json", "X-Caravan-Rpc-Version": "2" });
-    response.end(ok ? '{"ok":true,"result":{"amount_cents":250,"id":"EUR-9"}}' : '{"ok":false,"error":{"code":"unexpected","message":"an unexpected request"}}');
-  });
-});
-await new Promise((done) => server.listen(0, "127.0.0.1", done));
-const remote = client(Billing, { url: `http://127.0.0.1:${server.address().port}`, token: "consumer-token" });
-const receipt = await remote.charge({ customerId: "c1", amountCents: 250 }).finally(() => server.close());
-check(receipt.amountCents === 250 && receipt.id === "EUR-9", "the remote receipt decodes");
-JS
-
-# What the JavaScript applications of steps 3 and 4 run as a server and as its caller, written after
-# their imports: the shape of ts/app.ts.
-cat > "$T/app.part" <<'JS'
-provide(Billing, {
-  charge: ({ amountCents, currency }) => ({ amountCents, id: `${currency}-${process.pid}` }),
-  async refund() {},
-});
-run(async () => {
-  const receipt = await client(Billing).charge({ customerId: "c1", amountCents: 250 });
-  console.log(`receipt ${receipt.id}`);
-});
-JS
+node dist/calls.js | grep -qx 'calls: ok' || fail "the compiled TypeScript does not call Billing in process and over the wire"
+node "$HERE/topology.ts" same-build TypeScript "$TS" dist/main.js
+echo "OK: TypeScript: the installed command generates, the application compiles strictly, and its emitted code runs"
 
 # 3. JavaScript, with no compiler until the declarations are checked.
 JS=$T/javascript
@@ -175,24 +115,9 @@ $RPC generate --js billing.interface.json
 $RPC generate --js --caller audit.interface.json
 $RPC generate --js --check billing.interface.json
 test ! -e billing.caravan.ts || fail "--js wrote a TypeScript module"
-{
-  cat <<'JS'
-import { createServer } from "node:http";
-import { client, provide } from "caravan-rpc";
-import { Audit } from "./audit.caravan.js";
-import { Billing, CardDeclined } from "./billing.caravan.js";
-
-const tag = (value) => Object.prototype.toString.call(value);
-if (tag(Billing) !== "[object Wagon]" || tag(Audit) !== "[object Caller]") throw new Error("the values are not a wagon and a caller");
-const declined = new CardDeclined("declined", { details: { reason: "limit" } });
-if (declined.code !== "CardDeclined" || declined.details.reason !== "limit" || !(declined instanceof Error)) {
-  throw new Error("the declared error is not as generated");
-}
-JS
-  cat "$T/calls.part"
-  echo 'console.log("javascript consumer: ok");'
-} > main.js
-node main.js | grep -qx 'javascript consumer: ok' || fail "the JavaScript application does not run, or does not call Billing in process and over the wire"
+strip js "$JS" calls.ts orders/main.ts orders/orders.ts orders/billing.ts
+node calls.js | grep -qx 'calls: ok' || fail "the JavaScript does not call Billing in process and over the wire"
+node "$HERE/topology.ts" same-build JavaScript "$JS" main.js
 cat > check.ts <<'TS'
 import { Billing, type BillingProvider, CardDeclined } from "./billing.caravan.js";
 
@@ -214,13 +139,12 @@ if (Object.prototype.toString.call(Billing) !== "[object Wagon]") throw new Erro
 console.log("require: ok");
 CJS
 node load.cjs | grep -qx 'require: ok' || fail "a .cjs file cannot require a generated module"
-rm load.cjs main.js
-printf '%s\n' 'import { client, provide, run } from "caravan-rpc";' 'import { Billing } from "./billing.caravan.js";' | cat - "$T/app.part" > app.js
-over_the_wire "$JS" node app.js
-rm app.js
-echo "OK: JavaScript: the application runs with no compiler and serves and calls Billing across two processes, the .d.ts type-checks, and require loads the module"
+rm load.cjs
+echo "OK: JavaScript: the application runs with no compiler, the .d.ts type-checks, and require loads the module"
 
-# 4. JavaScript in a CommonJS package: .mjs and .d.mts.
+# 4. JavaScript in a CommonJS package: .mjs and .d.mts. The entry, main.js, loads everything with
+# require and provides Billing; the modules it loads use import, and one of them builds the client.
+# Both must reach the one copy of the package for the application to work.
 CJ=$T/commonjs
 install "$CJ" commonjs
 cd "$CJ"
@@ -229,22 +153,25 @@ $RPC generate --mjs --caller audit.interface.json
 $RPC generate --mjs --check billing.interface.json
 $RPC generate --mjs --caller --check audit.interface.json
 test ! -e billing.caravan.js || fail "--mjs wrote a .js module"
-{
-  cat <<'JS'
-const { createServer } = require("node:http");
-const { client, provide } = require("caravan-rpc");
-const { Billing, CardDeclined } = require("./billing.caravan.mjs");
-const { Audit } = require("./audit.caravan.mjs");
+strip mjs "$CJ" calls.ts orders/orders.ts orders/billing.ts
+cat > start.mjs <<'JS'
+import { client } from "caravan-rpc";
+import { Billing } from "./billing.caravan.mjs";
+import { startOrders } from "./orders.mjs";
 
-const tag = (value) => Object.prototype.toString.call(value);
-if (tag(Billing) !== "[object Wagon]" || tag(Audit) !== "[object Caller]") throw new Error("the values are not a wagon and a caller");
-if (new CardDeclined("declined", { details: { reason: "limit" } }).code !== "CardDeclined") throw new Error("the declared error is not as generated");
-(async () => {
+export const start = () => startOrders(client(Billing));
 JS
-  cat "$T/calls.part"
-  echo '})().then(() => console.log("commonjs consumer: ok"), (error) => { console.error(error); process.exitCode = 1; });'
-} > main.js
-node main.js | grep -qx 'commonjs consumer: ok' || fail "a .js file of a CommonJS package cannot require the .mjs modules and caravan-rpc, or does not call Billing"
+cat > main.js <<'JS'
+const { provide, run } = require("caravan-rpc");
+const { Billing } = require("./billing.caravan.mjs");
+const { billing } = require("./billing.mjs");
+const { start } = require("./start.mjs");
+
+provide(Billing, billing);
+run(start);
+JS
+node calls.mjs | grep -qx 'calls: ok' || fail "the .mjs modules do not call Billing in process and over the wire"
+node "$HERE/topology.ts" same-build CommonJS "$CJ" main.js
 cat > check.cts <<'TS'
 import billing = require("./billing.caravan.mjs");
 import audit = require("./audit.caravan.mjs");
@@ -284,19 +211,45 @@ cat > tsconfig.json <<'JSON'
 JSON
 "$TSC" -p tsconfig.json || fail "a strict NodeNext .cts file does not compile against the .d.mts"
 (cd dist && cp ../billing.caravan.mjs ../audit.caravan.mjs . && node check.cjs) | grep -qx 'cts consumer: ok' || fail "the compiled .cts file does not run"
-rm -r dist check.cts tsconfig.json main.js
-printf '%s\n' 'const { client, provide, run } = require("caravan-rpc");' 'const { Billing } = require("./billing.caravan.mjs");' | cat - "$T/app.part" > app.js
-over_the_wire "$CJ" node app.js
-rm app.js
-echo "OK: CommonJS package: require loads the .mjs modules, one file serves and calls Billing across two processes, and a strict NodeNext .cts file compiles against the .d.mts and runs"
+rm -r dist check.cts tsconfig.json
+echo "OK: CommonJS package: require loads the .mjs modules and the package, and a strict NodeNext .cts file compiles against the .d.mts and runs"
 
-# 5. The wagon list of each directory, and its bytes against the public Go packages.
+# The wagon list of a directory: list <directory> [<expected row>]...
 list() {
   dir=$1
   shift
-  (cd "$dir" && "$CARAVAN" wagons --json --exclude node_modules --exclude dist .) > "$T/list" || fail "caravan wagons in $dir exits with $?"
+  # An exclusion that names nothing is allowed, so one set does for a project and for a directory of two.
+  (cd "$dir" && "$CARAVAN" wagons --json --exclude node_modules --exclude dist \
+    --exclude caller/node_modules --exclude caller/dist --exclude billing/node_modules .) > "$T/list" || fail "caravan wagons in $dir exits with $?"
   node "$HERE/expect-list.ts" "$@" < "$T/list"
 }
+
+# 5. Two projects, no role: a TypeScript caller with a JavaScript project that serves Billing in code,
+# then with a CommonJS one that mounts it in a server of its own.
+TWO=$T/two
+mkdir "$TWO"
+install "$TWO/caller" module
+(cd "$TWO/caller" && $RPC generate --caller billing.interface.json)
+cp "$HERE/orders/caller.ts" "$HERE/orders/orders.ts" "$HERE/orders/node.d.ts" "$HERE/orders/tsconfig.json" "$TWO/caller/"
+"$TSC" -p "$TWO/caller/tsconfig.json" || fail "the application that only calls does not compile"
+install "$TWO/billing" module
+(cd "$TWO/billing" && $RPC generate --js billing.interface.json)
+strip js "$TWO/billing" orders/serve.ts orders/billing.ts
+MOUNT=$T/mounted
+install "$MOUNT" commonjs
+(cd "$MOUNT" && $RPC generate --mjs billing.interface.json)
+strip mjs "$MOUNT" orders/mount.ts orders/billing.ts
+# The entry of a CommonJS package loads what it uses with require.
+sed -E 's/^import (\{.*\}) from (".*");$/const \1 = require(\2);/' "$MOUNT/mount.mjs" > "$MOUNT/mount.js"
+rm "$MOUNT/mount.mjs"
+node "$HERE/topology.ts" separate-roots "TypeScript caller, JavaScript serve([Billing])" "$TWO/caller" dist/caller.js "$TWO/billing" serve.js
+node "$HERE/topology.ts" separate-roots "TypeScript caller, CommonJS mount([Billing])" "$TWO/caller" dist/caller.js "$MOUNT" mount.js /about
+list "$TWO/caller"
+list "$TWO/billing" Billing javascript billing.caravan.js billing.interface.json
+list "$TWO" Billing javascript billing/billing.caravan.js billing/billing.interface.json
+echo "OK: two projects with no role: the list holds the provider's project once, and the caller's not at all"
+
+# 6. The wagon list of each form, and its bytes against the public Go packages.
 list "$TS" Billing typescript billing.caravan.ts billing.interface.json
 list "$JS" Billing javascript billing.caravan.js billing.interface.json
 list "$CJ" Billing javascript billing.caravan.mjs billing.interface.json
@@ -314,7 +267,7 @@ for form in typescript:ts javascript:js commonjs:mjs; do
 done
 echo "OK: for each form, the list of the generated modules is the public Go packages' list, byte for byte"
 
-# 6. What generate decides, listed. A refusal changes nothing (compared with a copy).
+# 7. What generate decides, listed. A refusal changes nothing (compared with a copy).
 R=$T/decisions
 mkdir "$R"
 # The installed command, run outside any package.

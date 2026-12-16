@@ -23,7 +23,7 @@ const fail = (what: string): never => {
   console.error(`FAIL: ${what}: ${JSON.stringify(record)}`);
   process.exit(1);
 };
-const VERSIONS: Readonly<Record<string, string>> = { Billing: "1.4.0", Audit: "1.0.0" };
+const VERSIONS: Readonly<Record<string, string>> = { Billing: "2.0.0", Audit: "1.0.0" };
 if (args.length % 4 !== 0) fail("expect-list.ts takes rows of four arguments");
 if (record.diagnostics.length !== 0) fail("the list has diagnostics");
 if (record.wagons.length !== args.length / 4) fail(`the list has ${record.wagons.length} rows, not ${args.length / 4}`);
@@ -31,7 +31,7 @@ const rows: string[] = [];
 for (const [i, row] of record.wagons.entries()) {
   const [name, language, file, description] = args.slice(4 * i, 4 * i + 4);
   if (row.interface !== name || row.language !== language || row.file !== file || row.line !== 3) fail(`row ${i + 1} is not ${name}, ${language}, ${file}:3`);
-  if (row.description?.path !== description || row.description.version !== VERSIONS[name!]) fail(`row ${i + 1}'s description is not ${description}`);
+  if (row.description === null || row.description.path !== description || row.description.version !== VERSIONS[name!]) fail(`row ${i + 1}'s description is not ${description}`);
   rows.push(`${name}, ${language}, ${file}:3`);
 }
 console.log(`OK: the list holds exactly ${rows.length === 0 ? "no row" : rows.join("; ")}`);

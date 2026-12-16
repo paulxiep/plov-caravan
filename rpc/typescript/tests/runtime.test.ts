@@ -297,6 +297,26 @@ describe("settings and the serving set", () => {
     assert.equal(calls.length, 0);
   });
 
+  // A process that also provides the interface must not answer for a peer that fails, however it fails.
+  for (const [what, respond, status] of [
+    ["no answer before the deadline", () => {}, 0],
+    ["503", (_, res) => wire(res, { ok: false, error: { code: "unavailable", message: "draining" } }, 503), 503],
+    ["500", (_, res) => wire(res, { ok: false, error: { code: "internal", message: "broken" } }, 500), 500],
+    ["401", (_, res) => wire(res, { ok: false, error: { code: "unauthenticated", message: "no" } }, 401), 401],
+    ["a reset connection", (_, res) => void res.destroy(), 0],
+  ] as const satisfies readonly (readonly [string, Parameters<typeof testServer>[0], number])[]) {
+    test(`a peer that gives ${what}: the call fails after one request, and the local provider never runs`, async () => {
+      const remote = await server(respond);
+      const peers = JSON.stringify({ Ledger: { mode: "http", url: remote.url, timeout_ms: 300 } });
+      const rt = createRuntime(testHost({ CARAVAN_RPC_PEERS: peers }).host);
+      const { calls, provider } = recorder();
+      provide(rt, Ledger, provider);
+      const kind = status === 401 ? RpcContractError : RpcTransportError;
+      await assert.rejects(connect(rt, Ledger)["clear"]!(), (e) => e instanceof kind && e.status === status);
+      assert.deepStrictEqual([remote.requests.length, calls.length], [1, 0]);
+    });
+  }
+
   test("an argument that does not fit is refused before anything is sent", async () => {
     const remote = await server(entryAnswer);
     const rt = createRuntime(testHost().host);

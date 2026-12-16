@@ -352,6 +352,23 @@ services:
         $$RD/conformance-rust-unsent-body --server-cmd /tmp/typescript-server \
           --identity Conformance@1.2.0 --refused Conformance@1.3.0 --served Conformance@1.1.0
 
+        # 8f, TypeScript, typed. Every described pairing with TypeScript on either side, each caller in its own process: the
+        #     callers generated from 1.2.0, 1.1.0 and 1.3.0 with each provider, as in 8e and 8f. The 1.1.0 caller is
+        #     served, and the 1.3.0 caller is refused with the provider's identity named once.
+        pairs_of() {
+          for c in 1.2.0 1.1.0 1.3.0; do
+            /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --caller-description $$D/conformance-$$c.interface.json --typed-caller \
+              --pair "$$1/$$c=$$2"
+          done
+        }
+        TS="ts:/usr/local/bin/node $$TD/client_driver.ts --caller-dir $$TD/callers"
+        pairs_of "$$TS" "rs:$$RD/conformance-rust-described-server"
+        pairs_of "$$TS" "py:$$PY $$DP/server.py"
+        pairs_of "$$TS" "ts:/usr/local/bin/node $$TD/server.ts"
+        pairs_of "py:$$PY $$DP/client_driver.py --caller-dir $$DP/callers" "ts:/usr/local/bin/node $$TD/server.ts"
+        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --typed-caller \
+          --pair "rs:$$RD/conformance-rust-described-client=ts:/usr/local/bin/node $$TD/server.ts"
+
         # 8g. An SDK user's crate, built from a temporary directory outside both Cargo workspaces with the SDK as a path
         #     dependency: a hand-written described wagon whose types form cycles and a caller and provider generated from
         #     a description answer over HTTP; drift in the code or the file fails the build naming the file, the entry and
@@ -391,7 +408,8 @@ services:
 
         # 9a. The TypeScript package as a user gets it: packed, then installed offline from its tarball into new directories,
         #     one for each output form: TypeScript, JavaScript in an ES module package and in a CommonJS one. Its command
-        #     generates modules, the applications use them, and the `caravan wagons` built from this working copy lists
+        #     generates modules; one build of an application answers the same as one process and as two, each call seen
+        #     in the right process, as do two projects with no role; and `caravan wagons` built from this working copy lists
         #     exactly the providers among them, in the bytes the public Go packages give. Those are built into the Go
         #     consumer from a copy outside the repository whose go.mod replaces Caravan and its description reader with
         #     this working copy.

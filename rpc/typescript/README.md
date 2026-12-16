@@ -27,7 +27,7 @@ Pick the form by the package that holds the module, that is, by its nearest `pac
 | JavaScript or TypeScript in a CommonJS package (`"type": "commonjs"`, which `npm init` may write) | `caravan-rpc generate --mjs` | `billing.caravan.mjs`, `billing.caravan.d.mts` |
 
 - **JavaScript under `"type": "commonjs"`.** Node reads a `.js` file there as CommonJS and refuses the `--js` module. A `.mjs` file is an ES module wherever it is: a CommonJS file loads it with `require("./billing.caravan.mjs")` (Node allows `require` of a module with no top-level `await`), and an ES module imports it.
-- **TypeScript under `"type": "commonjs"`.** The compiler takes a `.ts` file there for CommonJS, and with `verbatimModuleSyntax` it refuses the `.ts` form's `import` and `export` (TS1295, TS1287). Generate `--mjs` and compile against the `.d.mts`: a `.cts` file, or a `.ts` file of that package, writes `import billing = require("./billing.caravan.mjs");` under `verbatimModuleSyntax`, or `import { Billing } from "./billing.caravan.mjs";` without it. Or set `"type": "module"`.
+- **TypeScript under `"type": "commonjs"`.** The compiler takes a `.ts` file there for CommonJS, and with `verbatimModuleSyntax` it refuses the `.ts` form's `import` and `export` (TS1295, TS1287). Generate `--mjs` and compile against the `.d.mts`: a `.cts` file, or a `.ts` file of that package, writes `import billing = require("./billing.caravan.mjs");` under `verbatimModuleSyntax`, or `import { Billing } from "./billing.caravan.mjs";` without it. The compiler does not copy a `.mjs` file: with `outDir`, copy the generated one there. Or set `"type": "module"`.
 - `--mjs` writes the bytes `--js` writes, but for the first line, and its marker states the form `"js"`. Nothing is read from `package.json`: the form is the flag given, so editing a `package.json` never renames or replaces a generated module.
 
 ## Install
@@ -43,13 +43,13 @@ cd /path/to/your/project
 pnpm add /path/to/caravan-rpc-0.0.1.tgz
 ```
 
-The package has no runtime dependency.
+The package has no runtime dependency. For the TypeScript and `--js` forms the project is an ES module package: `pnpm add` in an empty directory writes a `package.json` without `"type": "module"`, so add it.
 
 ## Check and format a description
 
 ```sh
 pnpm exec caravan-rpc check billing.interface.json audit.interface.json
-# Billing@1.4.0 sha256:829d7848b796332e190af54f7c64b538e7136ba9d793f8e48a1b02d60307ca74 billing.interface.json
+# Billing@2.0.0 sha256:a51f7ec805674ad588dd1921a17bdf6ce0239d305e09189d994ed93101b30ac9 billing.interface.json
 # Audit@1.0.0 sha256:a094a49678925e40dabf358725490f9fc3dba66bff064803e41e4eff1420a98e audit.interface.json
 
 pnpm exec caravan-rpc format billing.interface.json > formatted.json
@@ -114,7 +114,7 @@ export const billing = {
 };
 ```
 
-For an interface `Billing` the module exports:
+The examples here use [this `billing.interface.json`](https://github.com/paulxiep/caravan/blob/main/conformance/consumers/typescript/billing.interface.json). For an interface `Billing` the module exports:
 
 | Name | What it is |
 |---|---|
@@ -213,9 +213,9 @@ The same works from plain JavaScript. `client` returns a frozen object with one 
 
 - **Settings are read once**, from the environment, when the first client is built or serving begins; a later change is not seen. A later `provide` is seen by the next call. `client` runs the caller checks at once, against the wagons whose modules have loaded, and throws `StartupRefusal` (its `code`, `names` and `line`; never a value) for settings it cannot use.
 - **Credentials.** Over the wire, a call sends `Authorization: Bearer` with the first of: the `token` argument, `CARAVAN_RPC_TOKEN_BILLING`, the entry's `tokenSetting`, `CARAVAN_RPC_SHARED_SECRET`. An empty `token` argument sends none. The deadline is `timeoutMs`, the entry's `timeout_ms`, or 30 seconds; it covers the whole call, from the request to the last byte of the answer. Node gives up on a connection that does not open after 10 seconds, so such a call fails then under a longer deadline; after a shorter one, the process can stay alive until those 10 seconds have passed.
-- **Arguments.** An unknown name, or a missing argument that has no default, is refused before anything runs or is sent (`RpcContractError`, status `0`, code `bad-argument`); so is a value that does not fit the description, over the wire. `undefined` for a defaulted argument is the same as leaving it out. A declared argument may also come from a getter, of a class too. In process, values are passed as they are, with no copy: the provider receives a new argument object holding the caller's own values and the defaults, each default new on each call. So a provider in process can see what the wire leaves out, such as a property a struct does not declare: rely on the declared fields alone, and the code behaves the same when the wagon is split.
+- **Arguments.** An unknown name, or a missing argument that has no default, is refused before anything runs or is sent (`RpcContractError`, status `0`, code `bad-argument`); so is a value that does not fit the description, over the wire. `undefined` for a defaulted argument is the same as leaving it out. A declared argument may also come from a getter, of a class too. In process, values are passed as they are, with no copy: the provider receives a new argument object holding the caller's own values and the defaults, each default new on each call. See [what a split changes](#what-a-split-changes).
 - **Values on the wire.** A struct is read field by field (an object with more properties, such as a database row, is accepted, and what it adds is not sent); a map is a plain object, never a `Map`; bytes are a `Uint8Array` (a `Buffer` too) and come back as a plain `Uint8Array`; integers are safe integers. Results come back as ordinary objects, as `JSON.parse` makes them; a field that may be left out and was is absent. Arrays and objects nest at most 256 deep in a message, the message itself counted.
-- **No retry, no redirect.** A call is sent once; a redirect is not followed.
+- **No retry, no redirect.** A call is sent once; a redirect is not followed. After an `RpcTransportError` the provider may have run the call, or may still run it: a deadline ends the wait, not the work.
 - A method that returns nothing gives `undefined`, whatever the provider returned.
 
 | Error | When |
@@ -226,7 +226,7 @@ The same works from plain JavaScript. `client` returns a frozen object with one 
 | `RpcAuthError` | `401`; it is an `RpcContractError` |
 | `RpcTransportError` | No connection, the deadline, a redirect, a `5xx`, or an answer that breaks the wire contract |
 
-**Trace context.** `withTraceContext({ traceparent, tracestate }, fn)` binds a W3C trace context for `fn` and everything it starts; every call over the wire sends it, and `currentTraceContext()` reads it.
+**Trace context.** `withTraceContext({ traceparent, tracestate }, fn)` binds a W3C trace context for `fn` and everything it starts; every call over the wire sends it, and `currentTraceContext()` reads it. To pass on the trace of a request you serve, give its two headers, or `""` for one it does not have. A provider called in process sees the same context as one called over the wire.
 
 **Other hosts.** `caravan-rpc/portable` names no Node module: `createRuntime(host)` gives `provide`, `client`, `mount` (its `fetch` form) and the trace functions for a host that brings its own settings, trace store, constant-time comparison and error report, and the global `fetch`.
 
@@ -242,7 +242,7 @@ import { billing } from "./billing.js";
 provide(Billing, billing);
 
 // One of these three:
-await run(({ signal }) => startOrders(client(Billing), signal));   // the role setting decides
+await run(() => startOrders(client(Billing)));                        // the role setting decides
 await serve([Billing], { port: 9100 });                             // serve in code
 const caravan = mount([Billing]);                                   // routes in a server of your own
 ```
@@ -255,7 +255,7 @@ const caravan = mount([Billing]);                                   // routes in
 | `serve:Billing` | serves `Billing` and never runs `main` |
 | `main+serve:Billing` | serves `Billing` beside `main`, at `CARAVAN_RPC_BIND_ADDR`: `PORT` is `main`'s |
 
-With a role, `run` ends the process itself and its promise never resolves; put what `main` needs to clean up in `main`. `serve` does not end the process: it resolves once the server has drained, and your program goes on from there. Without an array of wagons, `serve` and `mount` serve the role's.
+With a role, `run` ends the process itself and its promise never resolves; put what `main` needs to clean up in `main`. With none, `run` takes no signal of the process: `main`'s `signal` never aborts, and the process stops as your own program does. `serve` does not end the process: it resolves once the server has drained, and your program goes on from there. Without an array of wagons, `serve` and `mount` serve the role's.
 
 | Option | Of | Meaning |
 |---|---|---|
@@ -317,6 +317,72 @@ The mount answers every path under `/_caravan/` and leaves any other request unt
 - A call refused while its body is still coming is answered at once, and the rest of the body is read and dropped for 2 seconds or 16 MiB, after which the connection is cut. A client that reads only once it has sent everything can then see a reset in place of the refusal.
 - A request whose body brings no byte for 30 seconds fails with `400`. A client is disconnected when the system moves none of its answer for 30 seconds: one that has stopped reading, or that takes several megabytes at less than about 40 KB a second.
 
+## Run it whole, or split
+
+One entry point does for every arrangement. It provides the wagon, and hands the application its client:
+
+```ts
+// main.ts
+import { client, provide, run } from "caravan-rpc";
+import { Billing } from "./billing.caravan.js";
+import { billing } from "./billing.js";
+import { startOrders } from "./orders.js";
+
+provide(Billing, billing);
+await run(() => startOrders(client(Billing)));
+```
+
+`startOrders(billing: Billing)` starts the application's own HTTP server on `PORT` and calls `billing.charge(…)`. It returns a promise that settles when that server closes: with a role such as `main+serve:Billing`, `main` returning is what ends the process.
+
+In one process, with no settings:
+
+```sh
+PORT=8080 node dist/main.js
+```
+
+The same build as two services, each command in a terminal of its own:
+
+```sh
+CARAVAN_RPC_ROLE=serve:Billing PORT=9100 CARAVAN_RPC_SHARED_SECRET=change-me node dist/main.js
+```
+
+```sh
+CARAVAN_RPC_PEER_BILLING=http://127.0.0.1:9100 PORT=8080 CARAVAN_RPC_SHARED_SECRET=change-me node dist/main.js
+```
+
+The first answers `http://127.0.0.1:9100/_caravan/health` with `200` once it serves. Nothing is built again and no code asks where Billing runs. A call can now fail on the way: handle `RpcTransportError`. With the first process stopped, a call fails with it, and never runs in the caller instead.
+
+**Check the setting's name.** `CARAVAN_RPC_PEER_BILING` names no wagon of the process and is ignored, as the start-up contract says: Billing then runs in the caller, with no message.
+
+To split across two projects, copy `billing.interface.json` to the one that calls and generate its module there with `--caller`. Its entry point provides nothing; the other project serves with `serve([Billing])` or `mount([Billing])`. Neither needs a role. The settings stay as above: the address for the caller, `PORT` for `serve`, and the same `CARAVAN_RPC_SHARED_SECRET` for both.
+
+### What a split changes
+
+The same code runs, and a call that keeps to the description gives the same values. These differ:
+
+| | In one process | Split |
+|---|---|---|
+| A value the description does not allow (`1.5` for an integer, a `Date` for a string, a missing field) | passes unchecked, as an argument, a result or an error's details | refused: `bad-argument` for an argument, `500 internal` for a result or an error |
+| A property a struct does not declare | reaches the other side | is not sent. Do not return a database row that holds a secret |
+| A result's fields | in the provider's order | in the description's: `JSON.stringify` of it gives other bytes for the same value |
+| Arguments and results | the same objects: a change on one side is seen on the other, and a class instance stays one | plain copies |
+| An error the method does not declare | the thrown value itself | `RpcRemoteError`, with its name as `code` and its message; a thrown value that is no error loses its text |
+| A declared error | the thrown object, with its `cause` | a new one: `code`, message and `details` |
+| A failure on the way | none | `RpcTransportError`, or `RpcAuthError` for a wrong token |
+| Size and time | no limit; `timeoutMs` is not used | 4 MiB for a request by default, about 3 MiB of bytes, as base64 adds a third; 30 seconds by default |
+
+Run your tests split as well as whole: the first two rows are mistakes that one process does not show.
+
+A real application in this form is [`conformance/consumers/typescript/orders`](https://github.com/paulxiep/caravan/tree/main/conformance/consumers/typescript/orders), with its [`billing.interface.json`](https://github.com/paulxiep/caravan/blob/main/conformance/consumers/typescript/billing.interface.json) one directory up. To try it, put both in a new project with this package installed, generate, compile with the `tsconfig.json` there, and run the commands above. Then:
+
+```sh
+curl -X POST 'http://127.0.0.1:8080/charges?customer=c1&amount=250'
+```
+
+The repository's verifier does this from the package's tarball, in TypeScript, in JavaScript and in a CommonJS package. One build of each gives the same answers whole, split and as `main+serve:Billing`, every call is seen to run once in the right process, and with the provider stopped or frozen each call fails and runs nowhere else.
+
+This example keeps receipts and the next receipt number in memory. Each run starts fresh. A restart or a move to another process loses earlier receipts and can reuse their numbers. To keep refunds working across deployments, store both in durable storage shared by all Billing instances.
+
 ## Listing wagons
 
 A generated module's first two statements are its marker, which [`caravan wagons`](https://github.com/paulxiep/caravan/blob/main/wire/wagons.md) reads without parsing the rest of the file:
@@ -324,7 +390,7 @@ A generated module's first two statements are its marker, which [`caravan wagons
 ```ts
 // Generated by caravan-rpc. Do not edit; run: caravan-rpc generate billing.interface.json
 import * as $ from "caravan-rpc/generated";
-const $pin = $.wagon("ts", "billing.interface.json", "Billing", "1.4.0", "sha256:829d7848…");
+const $pin = $.wagon("ts", "billing.interface.json", "Billing", "2.0.0", "sha256:a51f7ec8…");
 ```
 
 A provider's module is one row, `typescript` for a `.ts` module and `javascript` for a `.js` or `.mjs` one; a caller's module (`$.caller`) is none. The list accepts an interface name of up to 128 characters and reads no description or module file of more than 4194304 bytes; it reports a longer name or a larger file instead of listing it. `generate` refuses both, with and without `--check`, and writes nothing; `check` and `format` accept such a description, which the interface format does not limit. A module embeds its description, so a description close to the size limit has a module over it. Exclude the directories of installed packages and compiled output:
