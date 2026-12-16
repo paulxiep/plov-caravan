@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A generated caller gives no row and its description is still checked; a provider and a caller of one description, and two providers of one name, each give what they state."
+}

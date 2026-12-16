@@ -69,7 +69,7 @@ Subcommands:
   compile  [--target=name] [--config=path] phases 1–4 + write artifacts to <output_dir>/<target>/generated/ (default target from caravan.yaml's default_target)
   up       [--target=name] [--config=path] ECR build/push + tofu init+apply on the on-disk HCL (Fargate targets only)
   down     [--target=name] [--config=path] tofu destroy on the on-disk HCL (Fargate targets only)
-  wagons   [--json] [--exclude dir]... [dir...] list the wagons the Python and Rust source declares (see `+"`caravan wagons --help`"+`)
+  wagons   [--json] [--exclude dir]... [dir...] list the wagons the source declares (see `+"`caravan wagons --help`"+`)
 
 Flags:
   --config=PATH    path to caravan.yaml (default: ./caravan.yaml)

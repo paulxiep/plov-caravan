@@ -17,7 +17,7 @@ import (
 
 // Language returns the recognizer of *.py files.
 func Language() source.Language {
-	return source.Language{Name: "python", Extension: ".py", Recognize: recognize, ValidName: validName}
+	return source.Language{Name: "python", Extensions: []string{".py"}, Recognize: recognize, ValidName: validName}
 }
 
 // word is the name every spelling of the marker holds, once normalized.

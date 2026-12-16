@@ -20,9 +20,9 @@ import (
 
 const wagonsUsage = `Usage: caravan wagons [--json] [--exclude <dir>]... [dir...]
 
-Lists the wagons that the Python and Rust source below each directory declares,
-the current directory when none is given. It only reads files and needs no
-caravan.yaml.
+Lists the wagons that the Python, Rust, TypeScript and JavaScript source below
+each directory declares, the current directory when none is given. It only
+reads files and needs no caravan.yaml.
 
   --json            print one JSON record per directory, the format of wire/wagons.md
   --exclude <dir>   leave out a directory and everything below it; repeatable
@@ -32,7 +32,12 @@ Nothing is left out unless you exclude it. Usual exclusions:
 
   Python   caravan wagons --exclude .venv .
   Rust     caravan wagons --exclude target .
-  Node     caravan wagons --exclude node_modules .
+  Node     caravan wagons --exclude node_modules --exclude dist .
+
+Every .ts, .js and .mjs file, a .d.ts file excepted, is opened, whatever it is. A
+file over 4194304 bytes is not read and is an error, so a large bundle in a
+dependency or build directory makes the list incomplete: exclude them, as
+above.
 
 Directories and exclusions are relative to the current directory. Options go
 before the directories; write ./-x for a directory named -x. A directory

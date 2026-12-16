@@ -171,3 +171,31 @@ func OtherCall(at Position) diag.Diagnostic {
 func BareReference(at Position) diag.Diagnostic {
 	return notListed(at, "the marker is used here without marking a class", decorate)
 }
+
+// OtherForm is a generated module whose marker names an output form the
+// generator does not write.
+func OtherForm(at Position, form string) diag.Diagnostic {
+	return finding(diag.WagonsMarkerMalformed, at,
+		fmt.Sprintf("the marker's output form is %s, and the generator writes only \"ts\" and \"js\"", Quote(form)), "")
+}
+
+// NotGenerated is a file that names the generated-code package where a
+// generated module does not: only the module the generator wrote is listed.
+func NotGenerated(at Position, pkg string) diag.Diagnostic {
+	return notListed(at,
+		fmt.Sprintf("%s is named here, but not by the first statements of a generated module, so nothing is listed", Quote(pkg)),
+		"scan the module the generator wrote, and exclude the directory of bundled output")
+}
+
+// CompiledCopy is a JavaScript file that holds a TypeScript module's marker:
+// the compiler's output, whose source is listed instead.
+func CompiledCopy(at Position) diag.Diagnostic {
+	return notListed(at, "the marker is TypeScript compiled to JavaScript, so it is not listed",
+		"scan the source, or exclude the directory that holds the compiled output")
+}
+
+// RenamedModule is a TypeScript file that holds a JavaScript module's marker.
+func RenamedModule(at Position) diag.Diagnostic {
+	return notListed(at, "the marker is a JavaScript module under a TypeScript name, so it is not listed",
+		"generate the module again")
+}

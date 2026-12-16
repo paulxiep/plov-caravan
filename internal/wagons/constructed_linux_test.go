@@ -1,6 +1,7 @@
 package wagons
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -249,4 +250,40 @@ func TestConstructedTraversalOrder(t *testing.T) {
 		records[i] = b
 	}
 	equalBytes(t, "reversed listings", records[1], records[0])
+}
+
+// TestConstructedModuleLinks: a generated module that is a link is not read,
+// and a description reached through a link is outside the scan, for the
+// TypeScript and JavaScript languages as for the others.
+func TestConstructedModuleLinks(t *testing.T) {
+	through := func(path string) []byte {
+		return []byte(strings.Replace(string(generated("ts", "wagon")), `"sample.interface.json"`, `"`+path+`"`, 1))
+	}
+	root := build(t, map[string]node{
+		"out/moved.ts":              {bytes: generated("ts", "wagon")},
+		"out/moved.js":              {bytes: generated("js", "wagon")},
+		"out/sample.interface.json": {bytes: sample(t)},
+		"r/sample.interface.json":   {bytes: sample(t)},
+		"r/own.ts":                  {bytes: generated("ts", "wagon")},
+		"r/file-link.ts":            {link: "../out/moved.ts"},
+		"r/file-link.js":            {link: "../out/moved.js"},
+		"r/dir-link":                {link: "../out"},
+		"r/through-dir.ts":          {bytes: through("dir-link/sample.interface.json")},
+		"r/sub/keep.ts":             {text: ""},
+		"r/sub-link":                {link: "sub"},
+		"r/through-sub.ts":          {bytes: through("sub-link/../sample.interface.json")},
+	})
+	opts := wagons.Options{Dir: "r"}
+	rec := newRecorder(t, os.DirFS(root), opts)
+	res, _, err := Scan(context.Background(), rec, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFindings(t, res.List.Diagnostics,
+		finding{"wagons.description-outside-scan", "through-dir.ts", 2, `the description "dir-link/sample.interface.json" is outside the scan`},
+		finding{"wagons.description-outside-scan", "through-sub.ts", 2, `the description "sub-link/../sample.interface.json" is outside the scan`},
+	)
+	if got := interfaces(res.List); !slices.Equal(got, []string{"own.ts:2:Sample"}) {
+		t.Errorf("rows %q: a linked module is not read", got)
+	}
 }

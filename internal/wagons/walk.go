@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -157,10 +158,12 @@ func (t *tree) walk(ctx context.Context, languages []source.Language) ([]sourceF
 	return files, found, nil
 }
 
-// selectLanguage returns the language whose extension ends name.
+// selectLanguage returns the language one of whose extensions ends name,
+// unless a suffix the language excepts does too.
 func selectLanguage(languages []source.Language, name string) (source.Language, bool) {
+	ends := func(s string) bool { return strings.HasSuffix(name, s) }
 	for _, l := range languages {
-		if strings.HasSuffix(name, l.Extension) {
+		if slices.ContainsFunc(l.Extensions, ends) && !slices.ContainsFunc(l.Except, ends) {
 			return l, true
 		}
 	}

@@ -142,6 +142,10 @@ func largeDescription(p string) string {
 	return fmt.Sprintf("the description %s is larger than %d bytes and was not read", source.Quote(p), MaxFileSize)
 }
 
+func staleDescription(p string) string {
+	return fmt.Sprintf("the module was generated from another version or other bytes of the description %s", source.Quote(p))
+}
+
 // invalidDescription stands in the description, at the reader's position.
 func invalidDescription(path string, l loaded) diag.Diagnostic {
 	if l.invalid == nil {

@@ -1,5 +1,5 @@
 {
   "dir": ["."],
   "exclude": [],
-  "shows": "TypeScript and Go folders, with descriptions beside them, add nothing: only *.py and *.rs are read, and a description only when a marker names it."
+  "shows": "A Go folder adds nothing, and neither does a TypeScript file that does not name the generated-code package: a file is read only in a language the list reads, and a description only when a marker names it."
 }

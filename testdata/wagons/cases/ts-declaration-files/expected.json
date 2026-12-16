@@ -1,0 +1,1 @@
+{"diagnostics":[],"excluded":[],"format":"build.caravanserai.wagons","root":".","schemaVersion":"0.1.0","wagons":[{"description":{"digest":"sha256:5e3d9db7912eaecd3ab152b407430aea24ee04bb44da49a94f0d34c9467ee0cc","path":"app/sample.interface.json","version":"1.0.0"},"file":"app/sample.ts","interface":"Sample","language":"typescript","line":2}]}

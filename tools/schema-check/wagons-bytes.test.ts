@@ -103,9 +103,10 @@ describe("findings", () => {
   });
 
   test("an unknown code and a wrong severity are found", () => {
-    assert.ok(findings({ c: { expected: record(diagnostic("wagons.made-up", 1)) + "\n" } }).some((f) => f.includes("not one of the fifteen")));
+    assert.ok(findings({ c: { expected: record(diagnostic("wagons.made-up", 1)) + "\n" } }).some((f) => f.includes("not one of the sixteen")));
     assert.ok(findings({ s: { expected: record(diagnostic("wagons.marker-not-listed", 1, "error")) + "\n" } }).some((f) => f.includes('not "warning"')));
     assert.ok(findings({ e: { expected: record(diagnostic("wagons.name-mismatch", 1, "warning")) + "\n" } }).some((f) => f.includes('not "error"')));
+    assert.ok(findings({ g: { expected: record(diagnostic("wagons.generated-stale", 1, "warning")) + "\n" } }).some((f) => f.includes('not "error"')));
   });
 
   test("a code used by no case and not named in the README section is found", () => {

@@ -21,18 +21,19 @@ import (
 // lines is a recognizer for the scan's own tests, so that they do not depend
 // on a language's marker rules. Files end in ".py". Each line
 //
-//	declare NAME [PATH]
-//	call NAME PATH
+//	declare NAME [PATH [VERSION DIGEST]]
+//	call NAME PATH [VERSION DIGEST]
 //
 // is a declaration at column 1 of that line. NAME "-" states no name, and
-// NAME '""' an empty one.
+// NAME '""' an empty one. Files named *.skip.py are not its files.
 // Every other line is ignored.
 func lines() source.Language {
 	valid := regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	return source.Language{
-		Name:      "test",
-		Extension: ".py",
-		ValidName: valid.MatchString,
+		Name:       "test",
+		Extensions: []string{".py"},
+		Except:     []string{".skip.py"},
+		ValidName:  valid.MatchString,
 		Recognize: func(data []byte) source.File {
 			var f source.File
 			for i, line := range strings.Split(string(data), "\n") {
@@ -52,6 +53,9 @@ func lines() source.Language {
 				if len(w) > 2 {
 					p := w[2]
 					d.Description = &p
+				}
+				if len(w) > 4 {
+					d.Generated = &source.Generated{Version: w[3], Digest: w[4]}
 				}
 				f.Declarations = append(f.Declarations, d)
 			}
@@ -131,9 +135,9 @@ func interfaces(l *wagons.List) []string {
 //     is set (a file system without Lstat), the root's leading components may
 //     be listed too.
 //   - Opening: a regular file with a writable name in a directory that may be
-//     listed, not excluded, named *.py or *.rs, or named *.interface.json and
-//     mentioned by name in the text of some *.py or *.rs file that may be
-//     opened.
+//     listed, not excluded, named *.py, *.rs, *.ts, *.js or *.mjs but not *.d.ts, or
+//     named *.interface.json and mentioned by name in the text of some such
+//     source file that may be opened.
 //   - Each directory is listed at most once and each file opened at most once.
 type recorder struct {
 	t       *testing.T
@@ -256,7 +260,16 @@ func (r *recorder) mayRead(p string) bool {
 	return ok && mode.IsRegular() && writableName(name) && !r.excluded(p) && r.mayList(dir)
 }
 
-func isSource(p string) bool { return strings.HasSuffix(p, ".py") || strings.HasSuffix(p, ".rs") }
+// isSource is the rule on which files a scan may open as source: the five
+// languages' extensions, and never a declaration file.
+func isSource(p string) bool {
+	for _, ext := range []string{".py", ".rs", ".ts", ".js", ".mjs"} {
+		if strings.HasSuffix(p, ext) {
+			return !strings.HasSuffix(p, ".d.ts")
+		}
+	}
+	return false
+}
 
 // mayOpen is the rule on opening: a source file, or a description some source
 // file's text names.

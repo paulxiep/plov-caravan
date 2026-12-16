@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A generated TypeScript module is listed in every spelling its grammar allows: both quotation marks, no semicolons, comments between tokens, a directive, a licence header and a #! line before it, a byte-order mark, a trailing comma, arguments over lines; what follows the call is not read."
+}

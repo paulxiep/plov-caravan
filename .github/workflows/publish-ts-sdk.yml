@@ -1,7 +1,9 @@
 name: Publish TS SDK to npm
 
 # Manual-trigger workflow that publishes caravan-rpc (the TypeScript SDK
-# at rpc/typescript/) to npm.
+# at rpc/typescript/) to npm. It type-checks, tests and builds the package
+# with Node 26 and the pnpm its manifest names, then packs and publishes the
+# built files; nothing runs on a push.
 #
 # npm supports OIDC trusted publishers (since July 2025) AND classic
 # automation tokens. For the first squat publish the package doesn't
@@ -40,28 +42,41 @@ jobs:
     environment:
       name: npm
       url: https://www.npmjs.com/package/caravan-rpc
+    defaults:
+      run:
+        working-directory: rpc/typescript
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: rpc/typescript/package.json
+
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "26"
           registry-url: "https://registry.npmjs.org"
 
+      - name: Install the development dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Type-check and test
+        run: pnpm run typecheck && pnpm test
+
+      - name: Build
+        run: pnpm run build
+
       - name: List files that will ship
-        working-directory: rpc/typescript
-        run: npm pack --dry-run
+        run: pnpm pack --dry-run
 
       - name: Publish (dry-run)
         if: inputs.dry_run
-        working-directory: rpc/typescript
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --dry-run --access public
+        run: pnpm publish --dry-run --no-git-checks --access public
 
       - name: Publish (REAL)
         if: '!inputs.dry_run'
-        working-directory: rpc/typescript
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public
+        run: pnpm publish --no-git-checks --access public

@@ -78,6 +78,28 @@ services:
         (cd tools/schema-check && node --test wagons-bytes.test.ts)
         node tools/schema-check/wagons-bytes.ts testdata/wagons/cases testdata/wagons/README.md
 
+        # 2e. The TypeScript package: the pnpm its manifest names, frozen install, scripts off, no runtime dependency; strict
+        #     types, then the code that runs anywhere again with no Node types; its tests, which build it and run every
+        #     shared description vector; no emitted file outside the command names a Node module. Then the generated
+        #     callers of Conformance: each stands beside the published description's bytes and is what the generator writes.
+        test "pnpm@$$(pnpm --version)" = "$$(sed -n 's/.*"packageManager": *"\([^"]*\)".*/\1/p' rpc/typescript/package.json)"
+        if grep -Eq '"(dependencies|optionalDependencies|peerDependencies)"' rpc/typescript/package.json; then
+          echo "FAIL: the TypeScript package declares a runtime dependency" >&2; exit 1
+        fi
+        pnpm -C rpc/typescript install --frozen-lockfile --ignore-scripts
+        pnpm -C rpc/typescript run typecheck
+        pnpm -C rpc/typescript test
+        test -f rpc/typescript/dist/generated.js
+        if grep -rlE "[\"']node:" --exclude-dir=cli rpc/typescript/dist; then
+          echo "FAIL: an emitted file outside the command names a Node module" >&2; exit 1
+        fi
+        TC=/workspace/conformance/drivers/typescript/callers
+        for c in 1.1.0 1.2.0 1.3.0; do
+          cmp conformance/testdata/descriptions/conformance-$$c.interface.json $$TC/$$c/conformance-$$c.interface.json
+          node rpc/typescript/dist/cli/main.js generate --caller --check $$TC/$$c/conformance-$$c.interface.json
+        done
+        echo "OK: the generated TypeScript callers are what the generator writes"
+
         # 3. Verify conformance kit, Go reference peer, and independent external driver.
         go -C conformance vet ./...
         go -C conformance test -race -v ./... ./testdata/independent_driver
@@ -317,6 +339,18 @@ services:
         if grep -nE 'panic[[:space:]]*\(' /dev/null $$(find internal/diag internal/wagons wagons -name '*.go' ! -name '*_test.go') $$(find . -maxdepth 1 -name '*.go' ! -name '*_test.go'); then
           echo "FAIL: panic( in a non-test Go file of internal/diag, internal/wagons, wagons or the root package" >&2; exit 1
         fi
+
+        # 9a. The TypeScript package as a user gets it: packed, then installed offline from its tarball into new directories,
+        #     one for each output form: TypeScript, JavaScript in an ES module package and in a CommonJS one. Its command
+        #     generates modules, the applications use them, and the `caravan wagons` built from this working copy lists
+        #     exactly the providers among them, in the bytes the public Go packages give. Those are built into the Go
+        #     consumer from a copy outside the repository whose go.mod replaces Caravan and its description reader with
+        #     this working copy.
+        GOWORK=off go build -modfile=/tmp/root-local.mod -o /tmp/caravan ./cmd/caravan
+        GC=$$(mktemp -d)
+        cp -R conformance/consumers/go/. "$$GC"
+        (cd "$$GC" && go mod edit -require github.com/paulxiep/caravan@v0.0.0 -replace github.com/paulxiep/caravan=/workspace -replace github.com/paulxiep/caravan/conformance/wire=/workspace/conformance/wire && GOWORK=off go mod tidy && GOWORK=off go build -o /tmp/consumer .)
+        sh conformance/consumers/typescript/scenario.sh /workspace /tmp/caravan /tmp/consumer
 
         # 9b. The same module as a user gets it, committed to a disposable repository and resolved with no workspace file
         #     and no replace directive: its requirements match go.sum, the description reader at its pinned revision

@@ -159,7 +159,7 @@ targets:
 
 ```bash
 caravan check                           # Lex + parse + schema validation
-caravan wagons --exclude .venv .        # List the wagons your Python and Rust source declares
+caravan wagons --exclude .venv .        # List the wagons your Python, Rust, TypeScript and JavaScript source declares
 caravan spec --target=dev-split         # Inspect resolved per-target plan as JSON
 caravan compile --target=dev-split      # Emit compose override or HCL to caravan-out/
 caravan up --target=dev-split           # Build, emit if needed, and apply
@@ -206,7 +206,8 @@ The [`conformance/`](conformance/) kit validates every SDK and external implemen
 | [`conformance/`](conformance) | Reference peer, declarative `vectors/wire-v2.json`, runner, independent driver, and Python/Rust drivers |
 | [`rpc/python`](rpc/python) | Python `caravan-rpc` SDK (`@wagon`, `provide`, `client`, HTTP & AWS Lambda handlers, resource adapters) |
 | [`rpc/rust`](rpc/rust) | Rust `caravan-rpc` + `caravan-rpc-macros` workspace (`#[wagon]` proc-macro, Axum/Lambda server, sync/async clients, `trybuild` tests, WASM-safe `--no-default-features`) |
-| [`rpc/typescript`](rpc/typescript), [`rpc/go`](rpc/go), `rpc/{dotnet,elixir,ruby}` | Reserved SDK package namespaces (`0.0.1` placeholders) |
+| [`rpc/typescript`](rpc/typescript) | TypeScript and JavaScript SDK, in progress: checks interface descriptions and generates modules from them; calling and serving are not in it yet |
+| [`rpc/go`](rpc/go), `rpc/{dotnet,elixir,ruby}` | Reserved SDK package namespaces (`0.0.1` placeholders) |
 | [`docs/`](docs) | Architecture, thesis, IR, HCL walkthrough, and cloud/language mapping references |
 
 ## Development & Verification

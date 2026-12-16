@@ -27,9 +27,13 @@ const MaxNameLength = 128
 type Language struct {
 	// Name is the value of a row's language.
 	Name string
-	// Extension selects the files, matched byte for byte at the end of the
-	// file's name (".py").
-	Extension string
+	// Extensions select the files, each matched byte for byte at the end of
+	// the file's name (".py").
+	Extensions []string
+	// Except names the endings of files that carry one of Extensions and are
+	// not this language's (".d.ts"). The walk refuses them before it opens
+	// anything.
+	Except []string
 	// Recognize reads one file's markers. It never panics and always ends,
 	// whatever the bytes are.
 	Recognize func(data []byte) File
@@ -86,10 +90,22 @@ type Declaration struct {
 	// Description is the path the marker names, as written once its literal
 	// is decoded, or nil when it names none.
 	Description *string
+	// Generated is the version and digest of the description that the
+	// module's code was generated from, for a language whose generator
+	// states them in the marker; nil for the others. The scan refuses the
+	// declaration when the description it reads is not that one.
+	Generated *Generated
 	// Markers are the positions of the declaration's markers, in order and at
 	// least one. Each is one registration the SDK would make; the row stands
 	// at the first.
 	Markers []Position
+}
+
+// Generated is the description a generated module was built from, as its
+// marker states it.
+type Generated struct {
+	Version string
+	Digest  string
 }
 
 // Position is a place in a file.

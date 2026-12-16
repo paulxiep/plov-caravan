@@ -18,7 +18,7 @@ import (
 
 // Language returns the recognizer of *.rs files.
 func Language() source.Language {
-	return source.Language{Name: "rust", Extension: ".rs", Recognize: recognize, ValidName: validName}
+	return source.Language{Name: "rust", Extensions: []string{".rs"}, Recognize: recognize, ValidName: validName}
 }
 
 func recognize(data []byte) source.File {

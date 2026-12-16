@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A module generated from another version of its description, or from the same version with other bytes, is refused for a provider and for a caller, and gives no row; a current module is listed; a wrong name is reported as a mismatch before staleness."
+}

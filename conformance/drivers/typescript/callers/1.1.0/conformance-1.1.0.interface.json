@@ -1,0 +1,375 @@
+{
+  "$defs": {
+    "BinaryRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "payload": {
+          "contentEncoding": "base64",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "payload"
+      ],
+      "type": "object"
+    },
+    "EchoCollections": {
+      "additionalProperties": false,
+      "properties": {
+        "counts": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "items": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "record": {
+          "$ref": "#/$defs/BinaryRecord"
+        }
+      },
+      "required": [
+        "counts",
+        "items",
+        "mode",
+        "record"
+      ],
+      "type": "object"
+    },
+    "EchoOptional": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "label": {
+          "type": "string"
+        },
+        "req": {
+          "type": "string"
+        },
+        "tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "count",
+        "label",
+        "req",
+        "tag"
+      ],
+      "type": "object"
+    },
+    "EchoScalars": {
+      "additionalProperties": false,
+      "properties": {
+        "f": {
+          "type": "number"
+        },
+        "flag": {
+          "type": "boolean"
+        },
+        "maybe": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "n": {
+          "type": "integer"
+        },
+        "s": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "f",
+        "flag",
+        "maybe",
+        "n",
+        "s"
+      ],
+      "type": "object"
+    },
+    "ForwardedTrace": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "traceparent": {
+          "type": "string"
+        },
+        "tracestate": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "traceparent",
+        "tracestate"
+      ],
+      "type": "object"
+    },
+    "Mode": {
+      "enum": [
+        "fast",
+        "safe"
+      ],
+      "type": "string"
+    },
+    "TraceReport": {
+      "additionalProperties": false,
+      "properties": {
+        "forwarded": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForwardedTrace"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "traceparent": {
+          "type": "string"
+        },
+        "tracestate": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "forwarded",
+        "traceparent",
+        "tracestate"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "async_echo",
+      "params": [
+        {
+          "name": "text",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": 0,
+          "name": "delay_ms",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "echo_bytes",
+      "params": [
+        {
+          "name": "data",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "contentEncoding": "base64",
+        "type": "string"
+      }
+    },
+    {
+      "name": "echo_collections",
+      "params": [
+        {
+          "name": "items",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "counts",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "mode",
+          "schema": {
+            "$ref": "#/$defs/Mode"
+          }
+        },
+        {
+          "name": "record",
+          "schema": {
+            "$ref": "#/$defs/BinaryRecord"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/EchoCollections"
+      }
+    },
+    {
+      "name": "echo_optional",
+      "params": [
+        {
+          "name": "req",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": "default",
+          "name": "label",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": null,
+          "name": "tag",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": 7,
+          "name": "count",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/EchoOptional"
+      }
+    },
+    {
+      "name": "echo_scalars",
+      "params": [
+        {
+          "name": "s",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "n",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "f",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "name": "flag",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "maybe",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/EchoScalars"
+      }
+    },
+    {
+      "name": "echo_trace",
+      "params": [
+        {
+          "default": false,
+          "name": "forward",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "default": "",
+          "name": "text",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/TraceReport"
+      }
+    },
+    {
+      "name": "fail_logical",
+      "params": [
+        {
+          "name": "code",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "message",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "ping",
+      "params": []
+    }
+  ],
+  "name": "Conformance",
+  "schemaVersion": "0.1.0",
+  "version": "1.1.0"
+}

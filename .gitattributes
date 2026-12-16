@@ -19,6 +19,7 @@ testdata/interface/** text eol=lf
 # A generated caller is committed and a verifier step compares it byte for byte
 # with what the generator writes, which is LF only.
 conformance/drivers/python/described/callers/**/*_caller.py text eol=lf
+conformance/drivers/typescript/callers/**/*.caravan.ts text eol=lf
 
 # Callers kept as an earlier generator wrote them. A test relies on each having
 # exactly the size of the caller generated over it, so a checkout must not add

@@ -1,8 +1,8 @@
 // Package wagons is the wagon scan: it walks one directory of a file system,
-// reads the Python and Rust sources there with the recognizers, resolves the
-// descriptions their markers name, checks the names and assembles the record
-// of package github.com/paulxiep/caravan/wagons, by the rules of
-// wire/wagons.md.
+// reads the Python, Rust, TypeScript and JavaScript sources there with the
+// recognizers, resolves the descriptions their markers name, checks the names
+// and assembles the record of package github.com/paulxiep/caravan/wagons, by
+// the rules of wire/wagons.md.
 //
 // The scan opens only directories, the source files a language selects and the
 // descriptions markers name; it follows no link and runs nothing.
@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/paulxiep/caravan/internal/diag"
+	"github.com/paulxiep/caravan/internal/wagons/ecmascript"
 	"github.com/paulxiep/caravan/internal/wagons/python"
 	"github.com/paulxiep/caravan/internal/wagons/rust"
 	"github.com/paulxiep/caravan/internal/wagons/source"
@@ -31,7 +32,7 @@ type Result struct {
 
 // languages are the languages the scan lists.
 func languages() []source.Language {
-	return []source.Language{python.Language(), rust.Language()}
+	return []source.Language{python.Language(), rust.Language(), ecmascript.TypeScript(), ecmascript.JavaScript()}
 }
 
 // Scan scans opts.Dir of fsys. It returns the result and its diagnostics,

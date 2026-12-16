@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": ["packages", "built"],
+  "shows": "There are no default skips, so a project excludes its dependency and output directories (here packages and built; node_modules and dist are built by the Go test, since Git ignores them): nothing below them is read, and a module that names a description under one gets description-outside-scan."
+}
