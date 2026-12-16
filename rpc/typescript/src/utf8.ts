@@ -67,10 +67,16 @@ export function decodeUtf8(bytes: Uint8Array, start = 0, end = bytes.length): st
 }
 
 /** The UTF-8 bytes of `text`; a lone surrogate is written as U+FFFD, as TextEncoder writes it. */
-export function encodeUtf8(text: string): Uint8Array {
-  const out: number[] = [];
+export function encodeUtf8(text: string): Uint8Array<ArrayBuffer> {
+  // At most three bytes for each UTF-16 unit; what is not used is cut off.
+  const out = new Uint8Array(text.length * 3);
+  let o = 0;
   for (let i = 0; i < text.length; i += 1) {
     let point = text.charCodeAt(i);
+    if (point < 0x80) {
+      out[o++] = point;
+      continue;
+    }
     if (point >= 0xd800 && point <= 0xdbff && i + 1 < text.length) {
       const low = text.charCodeAt(i + 1);
       if (low >= 0xdc00 && low <= 0xdfff) {
@@ -79,16 +85,18 @@ export function encodeUtf8(text: string): Uint8Array {
       }
     }
     if (point >= 0xd800 && point <= 0xdfff) point = 0xfffd;
-    if (point < 0x80) out.push(point);
-    else if (point < 0x800) out.push(0xc0 | (point >> 6), 0x80 | (point & 0x3f));
-    else if (point < 0x10000) out.push(0xe0 | (point >> 12), 0x80 | ((point >> 6) & 0x3f), 0x80 | (point & 0x3f));
-    else
-      out.push(
-        0xf0 | (point >> 18),
-        0x80 | ((point >> 12) & 0x3f),
-        0x80 | ((point >> 6) & 0x3f),
-        0x80 | (point & 0x3f),
-      );
+    if (point < 0x800) {
+      out[o++] = 0xc0 | (point >> 6);
+    } else {
+      if (point < 0x10000) {
+        out[o++] = 0xe0 | (point >> 12);
+      } else {
+        out[o++] = 0xf0 | (point >> 18);
+        out[o++] = 0x80 | ((point >> 12) & 0x3f);
+      }
+      out[o++] = 0x80 | ((point >> 6) & 0x3f);
+    }
+    out[o++] = 0x80 | (point & 0x3f);
   }
-  return Uint8Array.from(out);
+  return out.slice(0, o);
 }

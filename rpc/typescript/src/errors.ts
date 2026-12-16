@@ -2,6 +2,8 @@
 // meaning are those of every Caravan SDK: a remote error carries what the
 // provider answered; a declared error is one a method lists, caught by its class.
 
+import { type Refusal, type RefusalCode, refusalLine } from "./resolve.ts";
+
 /** Base class of every Caravan RPC error. */
 export class RpcError extends Error {
   static {
@@ -72,5 +74,87 @@ export abstract class RpcDeclaredError<Code extends string = string, Details = u
     if (typeof code !== "string") throw new TypeError(`${new.target.name} has no static code; generate its module again`);
     const details: unknown = (options as { readonly details?: unknown } | undefined)?.details;
     super(code, message ?? "", options?.cause === undefined ? { details } : { cause: options.cause, details });
+  }
+}
+
+/**
+ * A call the contract refuses (HTTP 400, 404 or 413), or one refused before it
+ * is sent or run (status 0): an argument that does not fit the description, a
+ * callee this process cannot reach. `code` names the refusal (`bad-argument`,
+ * `interface-mismatch`, `no-provider`, …); it may be empty when the answer
+ * carried none.
+ */
+export class RpcContractError extends RpcError {
+  static {
+    this.prototype.name = "RpcContractError";
+  }
+
+  /** The HTTP status, or 0 when nothing was answered. */
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** The provider refused the caller's credential (HTTP 401). */
+export class RpcAuthError extends RpcContractError {
+  static {
+    this.prototype.name = "RpcAuthError";
+  }
+}
+
+/** What `RpcTransportError` takes besides its message. */
+export interface TransportErrorOptions extends ErrorOptions {
+  /** The HTTP status; 0 (the default) when no response completed. */
+  readonly status?: number;
+  /** The answer's error code, when it carried one. */
+  readonly code?: string;
+}
+
+/**
+ * The call did not complete as the wire states: no connection, a deadline
+ * passed, a redirect, a 5xx, or a 200 answer whose headers, envelope or
+ * result break the contract. It is never retried.
+ */
+export class RpcTransportError extends RpcError {
+  static {
+    this.prototype.name = "RpcTransportError";
+  }
+
+  readonly status: number;
+  readonly code: string;
+
+  constructor(message: string, options?: TransportErrorOptions) {
+    super(message, options?.cause === undefined ? undefined : { cause: options.cause });
+    this.status = options?.status ?? 0;
+    this.code = options?.code ?? "";
+  }
+}
+
+/**
+ * The start-up contract refused the settings or the wagons: `code` is the
+ * refusal's code and `names` the settings or interfaces it names, never a
+ * value. `line` is the refusal as a process writes it to standard error.
+ * It is not an `RpcError`: no call was made.
+ */
+export class StartupRefusal extends Error {
+  static {
+    this.prototype.name = "StartupRefusal";
+  }
+
+  readonly code: RefusalCode;
+  readonly names: readonly string[];
+  readonly line: string;
+
+  constructor(refusal: Refusal) {
+    const line = refusalLine(refusal);
+    super(line);
+    this.code = refusal.code;
+    this.names = Object.freeze([...refusal.names]);
+    this.line = line;
   }
 }

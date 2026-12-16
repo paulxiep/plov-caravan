@@ -1,13 +1,14 @@
 # caravan-rpc for TypeScript and JavaScript
 
-The TypeScript and JavaScript SDK of [Caravan](https://github.com/paulxiep/caravan). A wagon's interface is stated once, in an [interface description](https://github.com/paulxiep/caravan/blob/main/wire/interface.md) (`billing.interface.json`), and this package generates the TypeScript or JavaScript module that code uses for it.
+The TypeScript and JavaScript SDK of [Caravan](https://github.com/paulxiep/caravan). A wagon's interface is stated once, in an [interface description](https://github.com/paulxiep/caravan/blob/main/wire/interface.md) (`billing.interface.json`); this package generates the TypeScript or JavaScript module that code uses for it, and calls the wagon in process or over the wire.
 
 ## What works now
 
 | Works | Not in the package yet |
 |---|---|
-| `caravan-rpc check` and `caravan-rpc format`: read a description with every rule of the format, print its identity and digest, or the one diagnostic of its first fault | Calling a wagon: `client` |
-| `caravan-rpc generate`: the types, the declared errors and the wagon's value, as TypeScript, or as JavaScript (`.js` or `.mjs`) with its declarations; `--check` for CI | Providing and serving a wagon: `provide`, `serve` |
+| `caravan-rpc check` and `caravan-rpc format`: read a description with every rule of the format, print its identity and digest, or the one diagnostic of its first fault | Serving a wagon over HTTP (`serve`, a mount, a function adapter) and the serve role: a process does not listen yet |
+| `caravan-rpc generate`: the types, the declared errors and the wagon's value, as TypeScript, or as JavaScript (`.js` or `.mjs`) with its declarations; `--check` for CI | Calling a function address (`mode: "function"`), whose requests the platform must sign |
+| `provide` and `client`: call a wagon in process, or over the wire ([Wire 2](https://github.com/paulxiep/caravan/blob/main/wire/wire-v2.md)) at the address the settings or the code give | |
 | Listing: `caravan wagons` lists the wagons a project's generated modules declare | |
 
 A generated module carries its description's content and checks, as it loads, that the content is the description it was generated from.
@@ -185,6 +186,49 @@ A byte-order mark before the first line is ignored when the line is read, as a C
 
 `--check` writes nothing. It passes when every file of the form and role asked for is there with the bytes `generate` writes, and nothing else there is in the way. Otherwise it fails with status `1`, naming each file that is missing, was generated from other bytes of the description, is of the other role, differs in any other way, or is in the way, and gives the one piece of advice above.
 
+## Call and provide a wagon
+
+```ts
+import { client, provide } from "caravan-rpc";
+import { Billing, CardDeclined } from "./billing.caravan.js";
+
+provide(Billing, {
+  charge: ({ customerId, amountCents, currency }) => ({ amountCents, id: `${currency}-1` }),
+  refund() {},
+});
+
+const billing = client(Billing);                     // or client(Billing, { url, token, timeoutMs })
+const receipt = await billing.charge({ customerId: "c1", amountCents: 500 });
+```
+
+The same works from plain JavaScript. `client` returns a frozen object with one function per method, by its name in code; each works when taken off the object. Where a call goes is decided by the [start-up contract](https://github.com/paulxiep/caravan/blob/main/wire/startup-v2.md) (§8):
+
+| The process has | A call of `Billing` |
+|---|---|
+| `client(Billing, { url })` | goes over the wire to `url`, whatever the settings say |
+| `CARAVAN_RPC_PEER_BILLING`, or an `http` entry for `Billing` in `CARAVAN_RPC_PEERS` | goes over the wire to that address |
+| an `inproc` entry, or no setting for `Billing` | runs the provider given to `provide` in this process; with none, it fails with `RpcContractError`, code `no-provider` |
+| a `function` (or `lambda`) entry | fails with `RpcContractError`, code `function-unsupported`: this package cannot sign such a request. Nothing is sent and nothing runs locally |
+
+- **Settings are read once**, from the environment, when the first client is built; a later change is not seen. A later `provide` is seen by the next call. `client` runs the caller checks at once, against the wagons whose modules have loaded, and throws `StartupRefusal` (its `code`, `names` and `line`; never a value) for settings it cannot use.
+- **Credentials.** Over the wire, a call sends `Authorization: Bearer` with the first of: the `token` argument, `CARAVAN_RPC_TOKEN_BILLING`, the entry's `tokenSetting`, `CARAVAN_RPC_SHARED_SECRET`. An empty `token` argument sends none. The deadline is `timeoutMs`, the entry's `timeout_ms`, or 30 seconds; it covers the whole call, from the request to the last byte of the answer. Node gives up on a connection that does not open after 10 seconds, so such a call fails then under a longer deadline; after a shorter one, the process can stay alive until those 10 seconds have passed.
+- **Arguments.** An unknown name, or a missing argument that has no default, is refused before anything runs or is sent (`RpcContractError`, status `0`, code `bad-argument`); so is a value that does not fit the description, over the wire. `undefined` for a defaulted argument is the same as leaving it out. A declared argument may also come from a getter, of a class too. In process, values are passed as they are, with no copy: the provider receives a new argument object holding the caller's own values and the defaults, each default new on each call. So a provider in process can see what the wire leaves out, such as a property a struct does not declare: rely on the declared fields alone, and the code behaves the same when the wagon is split.
+- **Values on the wire.** A struct is read field by field (an object with more properties, such as a database row, is accepted, and what it adds is not sent); a map is a plain object, never a `Map`; bytes are a `Uint8Array` (a `Buffer` too) and come back as a plain `Uint8Array`; integers are safe integers. Results come back as ordinary objects, as `JSON.parse` makes them; a field that may be left out and was is absent. Arrays and objects nest at most 256 deep in a message, the message itself counted.
+- **No retry, no redirect.** A call is sent once; a redirect is not followed.
+- A method that returns nothing gives `undefined`, whatever the provider returned.
+
+| Error | When |
+|---|---|
+| A declared error class (`CardDeclined`) | The provider answered an error the method lists, with details that fit its declaration |
+| `RpcRemoteError` | Any other error the provider answered: its `code`, `message` and `details` as sent |
+| `RpcContractError` | `400`, `404` or `413`, or a call refused before it was sent (`status` `0`) |
+| `RpcAuthError` | `401`; it is an `RpcContractError` |
+| `RpcTransportError` | No connection, the deadline, a redirect, a `5xx`, or an answer that breaks the wire contract |
+
+**Trace context.** `withTraceContext({ traceparent, tracestate }, fn)` binds a W3C trace context for `fn` and everything it starts; every call over the wire sends it, and `currentTraceContext()` reads it.
+
+**Other hosts.** `caravan-rpc/portable` names no Node module: `createRuntime(host)` gives `provide`, `client` and the trace functions for a host that brings its own settings, trace store, constant-time comparison and error report, and the global `fetch`.
+
 ## Listing wagons
 
 A generated module's first two statements are its marker, which [`caravan wagons`](https://github.com/paulxiep/caravan/blob/main/wire/wagons.md) reads without parsing the rest of the file:
@@ -201,7 +245,7 @@ A provider's module is one row, `typescript` for a `.ts` module and `javascript`
 caravan wagons --json --exclude node_modules --exclude dist .
 ```
 
-`caravan-rpc/generated` is the entry point of generated modules only. Application code imports the generated module, not `caravan-rpc/generated`: a file that names `caravan-rpc/generated` without beginning as a generated module is listed as a warning.
+`caravan-rpc/generated` is the entry point of generated modules only. Application code imports the generated module and `caravan-rpc`, not `caravan-rpc/generated`: a file that names `caravan-rpc/generated` without beginning as a generated module is listed as a warning.
 
 ## License
 

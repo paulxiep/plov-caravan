@@ -80,8 +80,9 @@ services:
 
         # 2e. The TypeScript package: the pnpm its manifest names, frozen install, scripts off, no runtime dependency; strict
         #     types, then the code that runs anywhere again with no Node types; its tests, which build it and run every
-        #     shared description vector; no emitted file outside the command names a Node module. Then the generated
-        #     callers of Conformance: each stands beside the published description's bytes and is what the generator writes.
+        #     shared description vector; no emitted file outside the command and the Node entry names a Node module. Then
+        #     the generated callers and provider of Conformance: each stands beside the published description's bytes and
+        #     is what the generator writes.
         test "pnpm@$$(pnpm --version)" = "$$(sed -n 's/.*"packageManager": *"\([^"]*\)".*/\1/p' rpc/typescript/package.json)"
         if grep -Eq '"(dependencies|optionalDependencies|peerDependencies)"' rpc/typescript/package.json; then
           echo "FAIL: the TypeScript package declares a runtime dependency" >&2; exit 1
@@ -90,15 +91,24 @@ services:
         pnpm -C rpc/typescript run typecheck
         pnpm -C rpc/typescript test
         test -f rpc/typescript/dist/generated.js
-        if grep -rlE "[\"']node:" --exclude-dir=cli rpc/typescript/dist; then
-          echo "FAIL: an emitted file outside the command names a Node module" >&2; exit 1
+        if grep -rlE "[\"']node:" --exclude-dir=cli --exclude=index.js --exclude=index.d.ts rpc/typescript/dist; then
+          echo "FAIL: an emitted file outside the command and the Node entry names a Node module" >&2; exit 1
         fi
         TC=/workspace/conformance/drivers/typescript/callers
         for c in 1.1.0 1.2.0 1.3.0; do
           cmp conformance/testdata/descriptions/conformance-$$c.interface.json $$TC/$$c/conformance-$$c.interface.json
           node rpc/typescript/dist/cli/main.js generate --caller --check $$TC/$$c/conformance-$$c.interface.json
         done
-        echo "OK: the generated TypeScript callers are what the generator writes"
+        cmp conformance/testdata/descriptions/conformance-1.2.0.interface.json conformance/drivers/typescript/provider/conformance-1.2.0.interface.json
+        node rpc/typescript/dist/cli/main.js generate --check conformance/drivers/typescript/provider/conformance-1.2.0.interface.json
+        echo "OK: the generated TypeScript callers and provider are what the generator writes"
+
+        # 2f. The TypeScript conformance drivers, which use the package as built: strict types, then the dispatcher's
+        #     answers to every request of the described run, with no socket.
+        test "pnpm@$$(pnpm --version)" = "$$(sed -n 's/.*"packageManager": *"\([^"]*\)".*/\1/p' conformance/drivers/typescript/package.json)"
+        pnpm -C conformance/drivers/typescript install --frozen-lockfile --ignore-scripts
+        pnpm -C conformance/drivers/typescript run typecheck
+        pnpm -C conformance/drivers/typescript test
 
         # 3. Verify conformance kit, Go reference peer, and independent external driver.
         go -C conformance vet ./...
@@ -129,6 +139,14 @@ services:
         fi
         grep -qF "names the provider identity Conformance@1.2.0 0 time(s)" /tmp/wrong-identity.log
         echo "OK: the described run refused a peer with a wrong identity"
+
+        # 3c. Described run with TypeScript: each generated caller, its identity built in, calls the Go peer as a typed
+        #     caller, scripted faults included.
+        TD=/workspace/conformance/drivers/typescript
+        for c in 1.2.0 1.1.0 1.3.0; do
+          /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --caller-description $$D/conformance-$$c.interface.json --typed-caller \
+            --client-cmd "/usr/local/bin/node $$TD/client_driver.ts --caller-dir $$TD/callers/$$c"
+        done
 
         # 4. Install Python SDK from checkout and run lint + unit/integration tests.
         pip install --no-deps --no-build-isolation ./rpc/python

@@ -50,7 +50,7 @@ export interface JsonNumber extends At {
   readonly kind: "number";
   /** The source text, as written. */
   readonly raw: string;
-  /** The IEEE-754 double it denotes: always finite. */
+  /** The IEEE-754 double it denotes: finite, unless the parse kept a number outside its range, which is then ±Infinity. */
   readonly value: number;
 }
 
@@ -75,6 +75,11 @@ export interface JsonOptions {
   readonly start?: number;
   /** The deepest an array or object may open; one that would open deeper is a syntax fault at its bracket. */
   readonly maxDepth: number;
+  /**
+   * A number outside the range of an IEEE-754 double, such as `1e400`: a syntax
+   * fault at the number (the default), or kept, for the reader to refuse.
+   */
+  readonly outOfRange?: "fault" | "keep";
 }
 
 class Fault {
@@ -119,7 +124,7 @@ function hexValue(b: number | undefined): number {
  * Never throws: any input gives the value or the first syntax fault.
  */
 export function parseJson(bytes: Uint8Array, options: JsonOptions): JsonParse {
-  const parser = new Parser(bytes, options.start ?? 0, options.maxDepth);
+  const parser = new Parser(bytes, options);
   try {
     parser.skipSpace();
     const value = parser.value(0);
@@ -149,11 +154,13 @@ class Parser {
   pos: number;
   private readonly bytes: Uint8Array;
   private readonly maxDepth: number;
+  private readonly keepsOutOfRange: boolean;
 
-  constructor(bytes: Uint8Array, start: number, maxDepth: number) {
+  constructor(bytes: Uint8Array, options: JsonOptions) {
     this.bytes = bytes;
-    this.pos = start;
-    this.maxDepth = maxDepth;
+    this.pos = options.start ?? 0;
+    this.maxDepth = options.maxDepth;
+    this.keepsOutOfRange = options.outOfRange === "keep";
   }
 
   skipSpace(): void {
@@ -334,7 +341,7 @@ class Parser {
     }
     const raw = decodeUtf8(bytes, start, i);
     const value = Number(raw);
-    if (!Number.isFinite(value)) throw new Fault(start, "a number outside the range of an IEEE-754 double");
+    if (!Number.isFinite(value) && !this.keepsOutOfRange) throw new Fault(start, "a number outside the range of an IEEE-754 double");
     this.pos = i;
     return { kind: "number", start, end: i, depth, raw, value };
   }

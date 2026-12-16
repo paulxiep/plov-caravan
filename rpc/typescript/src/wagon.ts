@@ -56,6 +56,10 @@ export interface WagonInternals {
 
 const internals = new WeakMap<object, WagonInternals>();
 
+// Every wagon and caller loaded, in load order: loading a module is what makes
+// its interface known to the start-up checks.
+const pinned: object[] = [];
+
 /** The SDK's view of a wagon or caller, or undefined for any other value. */
 export function wagonInternals(value: unknown): WagonInternals | undefined {
   return typeof value === "object" && value !== null ? internals.get(value) : undefined;
@@ -125,6 +129,7 @@ function pin(form: string, path: string, name: string, version: string, digest: 
     for (const code of description.errors.keys()) if (!classes.has(code)) refuse(`${name} declares ${code}, and the module has no class for it`);
     const value = Object.freeze(Object.create(null, { [Symbol.toStringTag]: { value: caller ? "Caller" : "Wagon" } }));
     internals.set(value, { caller, form, path, description, contract: copy, errors: classes });
+    pinned.push(value);
     return value;
   };
 }
@@ -141,4 +146,9 @@ export function wagon(form: Form, path: string, name: string, version: string, d
 /** The pin of a caller module (`caravan-rpc generate --caller`); see `wagon`. */
 export function caller(form: Form, path: string, name: string, version: string, digest: string): CallerPin {
   return pin(form, path, name, version, digest, true) as CallerPin;
+}
+
+/** Every wagon and caller whose module has loaded, in load order. */
+export function pinnedWagons(): readonly object[] {
+  return pinned;
 }

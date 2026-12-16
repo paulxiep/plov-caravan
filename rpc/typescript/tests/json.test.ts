@@ -80,6 +80,8 @@ test("syntax faults name the token where parsing fails", () => {
   assert.equal(fault("[1,]"), 3);
   assert.equal(fault('{"a": 1,}'), 8);
   assert.equal(fault("1e400"), 0);
+  const kept = parseJson(bytes("-1e400"), { maxDepth: 1, outOfRange: "keep" });
+  assert.ok(kept.ok && kept.value.kind === "number" && kept.value.value === -Infinity && kept.value.raw === "-1e400");
   assert.equal(fault('"a\tb"'), 2);
   assert.equal(fault("[[[]]]", 2), 2);
   assert.equal(fault("{} x"), 3);

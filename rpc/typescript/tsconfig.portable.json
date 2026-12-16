@@ -4,5 +4,5 @@
     "types": []
   },
   "include": ["src"],
-  "exclude": ["src/cli"]
+  "exclude": ["src/cli", "src/index.ts"]
 }

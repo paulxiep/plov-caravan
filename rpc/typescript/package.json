@@ -1,7 +1,7 @@
 {
   "name": "caravan-rpc",
   "version": "0.0.1",
-  "description": "Caravan's TypeScript and JavaScript SDK: check, format and generate code from Caravan interface descriptions.",
+  "description": "Caravan's TypeScript and JavaScript SDK: check, format and generate code from Caravan interface descriptions, and call wagons in process or over the wire.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Rachapong Chirarattananon",
@@ -21,6 +21,14 @@
     "codegen"
   ],
   "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./portable": {
+      "types": "./dist/portable.d.ts",
+      "default": "./dist/portable.js"
+    },
     "./generated": {
       "types": "./dist/generated.d.ts",
       "default": "./dist/generated.js"

@@ -29,6 +29,11 @@
 #      description is refused and left as it was, and outputs go beside the
 #      description by the path as given.
 #
+#   In 2, 3 and 4 the application also provides Billing and calls it with
+#   caravan-rpc: in process (the default applied, the declared error caught
+#   by its class), and over the wire against a node:http server of its own
+#   that checks the request.
+#
 # Usage: scenario.sh <source tree> <caravan command> <consumer command>
 # Needs node and pnpm, and network access to install the package's own
 # development dependencies in step 1. Nothing is written in the source tree.
@@ -69,7 +74,7 @@ RPC="pnpm exec caravan-rpc"
 # 2. TypeScript.
 TS=$T/typescript
 install "$TS" module
-cp "$HERE/ts/main.ts" "$HERE/ts/tsconfig.json" "$TS/"
+cp "$HERE/ts/main.ts" "$HERE/ts/node-http.d.ts" "$HERE/ts/tsconfig.json" "$TS/"
 cd "$TS"
 $RPC check billing.interface.json audit.interface.json > "$T/out"
 grep -q '^Billing@1\.4\.0 sha256:[0-9a-f]\{64\} billing\.interface\.json$' "$T/out" || fail "caravan-rpc check: $(cat "$T/out")"
@@ -82,6 +87,39 @@ $RPC generate --caller --check audit.interface.json
 node dist/main.js | grep -qx 'typescript consumer: ok' || fail "the compiled TypeScript application does not run"
 echo "OK: TypeScript: the installed command generates, the application compiles strictly and its emitted code runs"
 
+# What the JavaScript applications of steps 3 and 4 do with the package, written into each after
+# its imports: provide Billing and call it in process (the default applied, the declared error
+# caught by its class), then call it over the wire against a node:http server that checks the request.
+cat > "$T/calls.part" <<'JS'
+const check = (condition, what) => { if (!condition) throw new Error(what); };
+provide(Billing, {
+  charge({ customerId, amountCents, currency }) {
+    if (amountCents > 10000) throw new CardDeclined("declined", { details: { reason: `limit for ${customerId}` } });
+    return { amountCents, id: `${currency}-1` };
+  },
+  async refund() {},
+});
+const local = client(Billing);
+check((await local.charge({ customerId: "c1", amountCents: 250 })).id === "EUR-1", "an in-process call applies the default");
+const caught = await local.charge({ customerId: "c2", amountCents: 20000 }).catch((error) => error);
+check(caught instanceof CardDeclined && caught.details.reason === "limit for c2", "the in-process error is caught by its class");
+const server = createServer((request, response) => {
+  let body = "";
+  request.on("data", (chunk) => (body += chunk)).on("end", () => {
+    const h = request.headers;
+    const ok = request.method === "POST" && request.url === "/_caravan/rpc/Billing/charge" && h["content-type"] === "application/json" &&
+      h["x-caravan-rpc-version"] === "2" && h["x-caravan-rpc-interface"] === "Billing@1.4.0" && h["authorization"] === "Bearer consumer-token" &&
+      body === '{"args":{"customer_id":"c1","amount_cents":250}}';
+    response.writeHead(ok ? 200 : 500, { "Content-Type": "application/json", "X-Caravan-Rpc-Version": "2" });
+    response.end(ok ? '{"ok":true,"result":{"amount_cents":250,"id":"EUR-9"}}' : '{"ok":false,"error":{"code":"unexpected","message":"an unexpected request"}}');
+  });
+});
+await new Promise((done) => server.listen(0, "127.0.0.1", done));
+const remote = client(Billing, { url: `http://127.0.0.1:${server.address().port}`, token: "consumer-token" });
+const receipt = await remote.charge({ customerId: "c1", amountCents: 250 }).finally(() => server.close());
+check(receipt.amountCents === 250 && receipt.id === "EUR-9", "the remote receipt decodes");
+JS
+
 # 3. JavaScript, with no compiler until the declarations are checked.
 JS=$T/javascript
 install "$JS" module
@@ -90,7 +128,10 @@ $RPC generate --js billing.interface.json
 $RPC generate --js --caller audit.interface.json
 $RPC generate --js --check billing.interface.json
 test ! -e billing.caravan.ts || fail "--js wrote a TypeScript module"
-cat > main.js <<'JS'
+{
+  cat <<'JS'
+import { createServer } from "node:http";
+import { client, provide } from "caravan-rpc";
 import { Audit } from "./audit.caravan.js";
 import { Billing, CardDeclined } from "./billing.caravan.js";
 
@@ -100,9 +141,11 @@ const declined = new CardDeclined("declined", { details: { reason: "limit" } });
 if (declined.code !== "CardDeclined" || declined.details.reason !== "limit" || !(declined instanceof Error)) {
   throw new Error("the declared error is not as generated");
 }
-console.log("javascript consumer: ok");
 JS
-node main.js | grep -qx 'javascript consumer: ok' || fail "the JavaScript application does not run"
+  cat "$T/calls.part"
+  echo 'console.log("javascript consumer: ok");'
+} > main.js
+node main.js | grep -qx 'javascript consumer: ok' || fail "the JavaScript application does not run, or does not call Billing in process and over the wire"
 cat > check.ts <<'TS'
 import { Billing, type BillingProvider, CardDeclined } from "./billing.caravan.js";
 
@@ -136,16 +179,22 @@ $RPC generate --mjs --caller audit.interface.json
 $RPC generate --mjs --check billing.interface.json
 $RPC generate --mjs --caller --check audit.interface.json
 test ! -e billing.caravan.js || fail "--mjs wrote a .js module"
-cat > main.js <<'JS'
+{
+  cat <<'JS'
+const { createServer } = require("node:http");
+const { client, provide } = require("caravan-rpc");
 const { Billing, CardDeclined } = require("./billing.caravan.mjs");
 const { Audit } = require("./audit.caravan.mjs");
 
 const tag = (value) => Object.prototype.toString.call(value);
 if (tag(Billing) !== "[object Wagon]" || tag(Audit) !== "[object Caller]") throw new Error("the values are not a wagon and a caller");
 if (new CardDeclined("declined", { details: { reason: "limit" } }).code !== "CardDeclined") throw new Error("the declared error is not as generated");
-console.log("commonjs consumer: ok");
+(async () => {
 JS
-node main.js | grep -qx 'commonjs consumer: ok' || fail "a .js file of a CommonJS package cannot require the .mjs modules"
+  cat "$T/calls.part"
+  echo '})().then(() => console.log("commonjs consumer: ok"), (error) => { console.error(error); process.exitCode = 1; });'
+} > main.js
+node main.js | grep -qx 'commonjs consumer: ok' || fail "a .js file of a CommonJS package cannot require the .mjs modules and caravan-rpc, or does not call Billing"
 cat > check.cts <<'TS'
 import billing = require("./billing.caravan.mjs");
 import audit = require("./audit.caravan.mjs");
