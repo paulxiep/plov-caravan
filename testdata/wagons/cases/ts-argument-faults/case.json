@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Each fault of a generated module's call is one finding at its const: the arguments are read left to right and the first fault decides, whichever of the two codes it has; then the end of the statement; then the output form; a JavaScript form in a .ts file is a warning."
+}

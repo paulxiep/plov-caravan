@@ -641,9 +641,10 @@ def lists_error(interface_cls: type, method_name: str, error_cls: type) -> bool:
 
 def wire_details(error: RpcDeclaredError[Any]) -> tuple[Any, bool]:
     """A raised declared error's details as wire JSON, and whether there are any."""
-    if error.details is None:
+    details = error.details
+    if details is None:
         return None, False
-    return _codec.to_wire_json(error.details, "error.details", hint=type(error).details_type()), True
+    return _codec.to_wire_json(details, "error.details", hint=type(error).details_type()), True
 
 
 def remote_error(
@@ -653,12 +654,15 @@ def remote_error(
     message: str,
     details: Any,
     has_details: bool,
+    *,
+    nesting: int | None = None,
 ) -> RpcRemoteError:
     """What a caller raises for a logical error answer (``wire/interface.md`` §6).
 
     The typed error when the method lists ``code`` and the details agree with
     its declaration; otherwise the generic :class:`RpcRemoteError` with the
     code, the message and the raw details. ``details: null`` is no details.
+    ``nesting`` is how deep the answer nests (see ``_codec.from_wire_json``).
     """
     generic = RpcRemoteError(code, message, details=details, has_details=has_details)
     error_cls = next((e for e in raises_of(interface_cls, method_name) if e.__name__ == code), None)
@@ -671,7 +675,7 @@ def remote_error(
     if not present:
         return generic
     try:
-        decoded = _codec.from_wire_json(details, details_type, "error.details")
+        decoded = _codec.from_wire_json(details, details_type, "error.details", nesting=nesting)
     except (BadArgumentError, ContractBindingError, RecursionError):
         return generic
     return _typed(error_cls, message, decoded)

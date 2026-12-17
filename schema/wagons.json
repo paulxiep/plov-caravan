@@ -67,7 +67,7 @@
           "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
         },
         "language": {
-          "description": "python or rust in this version; an open value, so a later SDK adds rows with a new value.",
+          "description": "python, rust, typescript or javascript in this version; an open value, so a later SDK adds rows with a new value.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*$"
         },
@@ -170,7 +170,8 @@
                   "wagons.description-missing",
                   "wagons.description-unreadable",
                   "wagons.description-invalid",
-                  "wagons.name-mismatch"
+                  "wagons.name-mismatch",
+                  "wagons.generated-stale"
                 ]
               }
             }

@@ -1,0 +1,5 @@
+{
+  "dir": [".", "app", "app/inner"],
+  "exclude": [],
+  "shows": "One tree scanned from three roots, each inside the one before: every path is relative to its own root, the description path of a module is the plain path from that root, and from the innermost root the description above it is outside the scan."
+}

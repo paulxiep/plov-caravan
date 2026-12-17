@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Only names ending .ts and .js are read, matched byte for byte: .mts, .cts, .tsx, .ts.map, .ts.bak, .TS and .Ts files, and a file named ts, are not opened."
+}

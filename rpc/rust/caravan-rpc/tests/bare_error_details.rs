@@ -15,6 +15,7 @@
 
 #[path = "trybuild/support/loopback.rs"]
 mod loopback;
+mod support;
 
 use std::sync::{Arc, OnceLock};
 
@@ -81,7 +82,7 @@ fn post(note: Value) -> (u16, Value) {
         .send()
         .expect("a raw call");
     let status = response.status().as_u16();
-    (status, response.json().expect("a JSON body"))
+    (status, support::answer(status, &response.bytes().expect("a body")))
 }
 
 #[test]

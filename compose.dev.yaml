@@ -46,7 +46,7 @@ services:
           echo "FAIL: node_caller declares a runtime dependency" >&2; exit 1
         fi
         rm -rf /tmp/node-caller && mkdir /tmp/node-caller
-        cp conformance/testdata/node_caller/caller.ts conformance/testdata/node_caller/package.json /tmp/node-caller/
+        cp conformance/testdata/node_caller/caller.ts conformance/testdata/node_caller/strict.ts conformance/testdata/node_caller/package.json /tmp/node-caller/
 
         # 2c. Validate schema/interface.json's structural fixtures with the independent JSON Schema validator: pinned ajv, frozen install, scripts off, no runtime dependency.
         test "pnpm@$$(pnpm --version)" = "$$(sed -n 's/.*"packageManager": *"\([^"]*\)".*/\1/p' tools/schema-check/package.json)"
@@ -78,6 +78,39 @@ services:
         (cd tools/schema-check && node --test wagons-bytes.test.ts)
         node tools/schema-check/wagons-bytes.ts testdata/wagons/cases testdata/wagons/README.md
 
+        # 2e. The TypeScript package: the pnpm its manifest names, frozen install, scripts off, no runtime dependency; strict
+        #     types, then the code that runs anywhere again with no Node types; its tests, which build it and run every
+        #     shared description vector; no emitted file outside the command and the Node entry names a Node module. Then
+        #     the generated callers and provider of Conformance: each stands beside the published description's bytes and
+        #     is what the generator writes.
+        test "pnpm@$$(pnpm --version)" = "$$(sed -n 's/.*"packageManager": *"\([^"]*\)".*/\1/p' rpc/typescript/package.json)"
+        if grep -Eq '"(dependencies|optionalDependencies|peerDependencies)"' rpc/typescript/package.json; then
+          echo "FAIL: the TypeScript package declares a runtime dependency" >&2; exit 1
+        fi
+        pnpm -C rpc/typescript install --frozen-lockfile --ignore-scripts
+        pnpm -C rpc/typescript run typecheck
+        pnpm -C rpc/typescript test
+        test -f rpc/typescript/dist/generated.js
+        if grep -rlE "[\"']node:" --exclude-dir=cli --exclude-dir=node --exclude=index.js --exclude=index.d.ts rpc/typescript/dist; then
+          echo "FAIL: an emitted file outside the command and the Node entry names a Node module" >&2; exit 1
+        fi
+        TC=/workspace/conformance/drivers/typescript/callers
+        for c in 1.1.0 1.2.0 1.3.0; do
+          cmp conformance/testdata/descriptions/conformance-$$c.interface.json $$TC/$$c/conformance-$$c.interface.json
+          node rpc/typescript/dist/cli/main.js generate --caller --check $$TC/$$c/conformance-$$c.interface.json
+        done
+        cmp conformance/testdata/descriptions/conformance-1.2.0.interface.json conformance/drivers/typescript/provider/conformance-1.2.0.interface.json
+        node rpc/typescript/dist/cli/main.js generate --check conformance/drivers/typescript/provider/conformance-1.2.0.interface.json
+        node rpc/typescript/dist/cli/main.js generate --check conformance/drivers/typescript/startup-fixture/unprovided.interface.json
+        echo "OK: the generated TypeScript callers and provider are what the generator writes"
+
+        # 2f. The TypeScript conformance drivers, which use the package as built: strict types, then the dispatcher's
+        #     answers to every request of the described run, with no socket.
+        test "pnpm@$$(pnpm --version)" = "$$(sed -n 's/.*"packageManager": *"\([^"]*\)".*/\1/p' conformance/drivers/typescript/package.json)"
+        pnpm -C conformance/drivers/typescript install --frozen-lockfile --ignore-scripts
+        pnpm -C conformance/drivers/typescript run typecheck
+        pnpm -C conformance/drivers/typescript test
+
         # 3. Verify conformance kit, Go reference peer, and independent external driver.
         go -C conformance vet ./...
         go -C conformance test -race -v ./... ./testdata/independent_driver
@@ -107,6 +140,32 @@ services:
         fi
         grep -qF "names the provider identity Conformance@1.2.0 0 time(s)" /tmp/wrong-identity.log
         echo "OK: the described run refused a peer with a wrong identity"
+
+        # 3c. Described run with TypeScript: each generated caller, its identity built in, calls the Go peer as a typed
+        #     caller, scripted faults included.
+        TD=/workspace/conformance/drivers/typescript
+        for c in 1.2.0 1.1.0 1.3.0; do
+          /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --caller-description $$D/conformance-$$c.interface.json --typed-caller \
+            --client-cmd "/usr/local/bin/node $$TD/client_driver.ts --caller-dir $$TD/callers/$$c"
+        done
+
+        # 3d. Described run with TypeScript serving, no Python or Rust involved: the provider of Conformance at 1.2.0,
+        #     served by the SDK's own listener, answers the provider cases, and every start-up process case passes
+        #     against the fixture, the runner sending the described identity. Two deliberately wrong identities, a newer
+        #     minor and another major, must each fail that run.
+        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --server-cmd "/usr/local/bin/node $$TD/server.ts"
+        /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json \
+          --description $$D/conformance-1.2.0.interface.json --startup-cmd "/usr/local/bin/node $$TD/startup_fixture.ts"
+        sed 's/^  "version": "1\.2\.0"$$/  "version": "2.0.0"/' $$D/conformance-1.2.0.interface.json > /tmp/conformance-2.0.0.interface.json
+        grep -q '"version": "2\.0\.0"' /tmp/conformance-2.0.0.interface.json
+        for d in $$D/conformance-1.3.0.interface.json /tmp/conformance-2.0.0.interface.json; do
+          if /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json --startup-wait 1s \
+            --description $$d --startup-cmd "/usr/local/bin/node $$TD/startup_fixture.ts" > /tmp/wrong-identity.log 2>&1; then
+            echo "FAIL: the start-up cases passed with the identity of $$d" >&2; exit 1
+          fi
+          grep -q 'interface-mismatch' /tmp/wrong-identity.log
+        done
+        echo "OK: a wrong identity fails the start-up process run"
 
         # 4. Install Python SDK from checkout and run lint + unit/integration tests.
         pip install --no-deps --no-build-isolation ./rpc/python
@@ -149,13 +208,14 @@ services:
         sh $$DP/wheel_test.sh /workspace $$D/conformance-1.2.0.interface.json
 
         # 5f. The oldest Pydantic the SDK accepts: the SDK builds schemas for deeply nested types with parts of Pydantic
-        #     that are not public, so the depth tests also run against the minimum of the SDK's Pydantic range (read from
-        #     pyproject.toml), installed into a directory of its own put first on PYTHONPATH; the image's environment is
-        #     unchanged for later steps. The step first checks that this directory's Pydantic is the one imported.
+        #     that are not public, so the depth tests, of types and of messages, also run against the minimum of the SDK's
+        #     Pydantic range (read from pyproject.toml), installed into a directory of its own put first on PYTHONPATH; the
+        #     image's environment is unchanged for later steps. The step first checks that this directory's Pydantic is the
+        #     one imported.
         PMIN=$$(sed -n 's/^ *"pydantic>=\([0-9.]*\),.*/\1/p' rpc/python/pyproject.toml)
         pip install --quiet --target /tmp/pydantic-minimum "pydantic==$$PMIN"
         PYTHONPATH=/tmp/pydantic-minimum python -c "import sys, pydantic; got = [int(p) for p in pydantic.VERSION.split('.')]; want = [int(p) for p in sys.argv[1].split('.')]; want += [0] * (len(got) - len(want)); print('pydantic', pydantic.VERSION, 'from', pydantic.__file__); sys.exit(0 if got == want else 'imported pydantic ' + pydantic.VERSION + ', not ' + sys.argv[1])" "$$PMIN"
-        PYTHONPATH=/tmp/pydantic-minimum pytest -q -p no:cacheprovider rpc/python/tests/test_interface_depth.py rpc/python/tests/test_interface_depth_parity.py
+        PYTHONPATH=/tmp/pydantic-minimum pytest -q -p no:cacheprovider rpc/python/tests/test_interface_depth.py rpc/python/tests/test_interface_depth_parity.py rpc/python/tests/test_json_text.py
 
         # 6. Verify Rust SDK across feature combinations and run workspace tests (including trybuild).
         #    Every Rust build from here on is made without debug information or incremental compilation: the verifier
@@ -176,6 +236,7 @@ services:
 
         # 7. Build Rust conformance driver and run Wire 2 conformance runner against Rust server and client.
         cargo build --manifest-path conformance/drivers/rust/Cargo.toml --bins
+        cargo test --manifest-path conformance/drivers/rust/Cargo.toml --bins
         /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json \
           --server-cmd "/workspace/conformance/drivers/rust/target/debug/conformance-rust-server" \
           --client-cmd "/workspace/conformance/drivers/rust/target/debug/conformance-rust-client"
@@ -281,6 +342,35 @@ services:
         $$RD/conformance-rust-unsent-body --server-cmd $$RD/conformance-rust-described-server \
           --identity Conformance@1.2.0 --refused Conformance@1.3.0 --served Conformance@1.1.0
 
+        # 8f, TypeScript. The caller and provider with the other two SDKs, as start-up needs them: the caller, holding only
+        #     its settings, reaches the described Rust, Python and TypeScript providers; and the TypeScript listener
+        #     answers a refused interface header with the body announced and never sent, as in 8f.
+        for p in "$$RD/conformance-rust-described-server" "$$PY $$DP/server.py" "/usr/local/bin/node $$TD/server.ts"; do
+          /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json \
+            --startup-provider-cmd "$$p" --startup-caller-cmd "/usr/local/bin/node $$TD/startup_caller.ts"
+        done
+        printf '#!/bin/sh\nexec /usr/local/bin/node %s/server.ts\n' "$$TD" > /tmp/typescript-server
+        chmod +x /tmp/typescript-server
+        $$RD/conformance-rust-unsent-body --server-cmd /tmp/typescript-server \
+          --identity Conformance@1.2.0 --refused Conformance@1.3.0 --served Conformance@1.1.0
+
+        # 8f, TypeScript, typed. Every described pairing with TypeScript on either side, each caller in its own process: the
+        #     callers generated from 1.2.0, 1.1.0 and 1.3.0 with each provider, as in 8e and 8f. The 1.1.0 caller is
+        #     served, and the 1.3.0 caller is refused with the provider's identity named once.
+        pairs_of() {
+          for c in 1.2.0 1.1.0 1.3.0; do
+            /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --caller-description $$D/conformance-$$c.interface.json --typed-caller \
+              --pair "$$1/$$c=$$2"
+          done
+        }
+        TS="ts:/usr/local/bin/node $$TD/client_driver.ts --caller-dir $$TD/callers"
+        pairs_of "$$TS" "rs:$$RD/conformance-rust-described-server"
+        pairs_of "$$TS" "py:$$PY $$DP/server.py"
+        pairs_of "$$TS" "ts:/usr/local/bin/node $$TD/server.ts"
+        pairs_of "py:$$PY $$DP/client_driver.py --caller-dir $$DP/callers" "ts:/usr/local/bin/node $$TD/server.ts"
+        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --typed-caller \
+          --pair "rs:$$RD/conformance-rust-described-client=ts:/usr/local/bin/node $$TD/server.ts"
+
         # 8g. An SDK user's crate, built from a temporary directory outside both Cargo workspaces with the SDK as a path
         #     dependency: a hand-written described wagon whose types form cycles and a caller and provider generated from
         #     a description answer over HTTP; drift in the code or the file fails the build naming the file, the entry and
@@ -318,9 +408,20 @@ services:
           echo "FAIL: panic( in a non-test Go file of internal/diag, internal/wagons, wagons or the root package" >&2; exit 1
         fi
 
-        # 9b. The same module as a user gets it, committed to a disposable repository and resolved with no workspace file
-        #     and no replace directive: its requirements match go.sum, the description reader at its pinned revision
-        #     included; an unrelated module adds it with `go get` and lists wagons through the public packages alone; and
-        #     `go install` of the command, by revision and by @latest, gives a command whose wagon lists are the expected
-        #     ones.
-        sh conformance/consumers/go/scenario.sh /workspace
+        # 9a. The TypeScript package as a user gets it: packed, then installed offline from its tarball into new directories,
+        #     one for each output form: TypeScript, JavaScript in an ES module package and in a CommonJS one. Its command
+        #     generates modules; one build of an application answers the same as one process and as two, each call seen
+        #     in the right process, as do two projects with no role; and `caravan wagons` built from this working copy lists
+        #     exactly the providers among them, in the bytes the public Go packages give. Those are built into the Go
+        #     consumer from a copy outside the repository whose go.mod replaces Caravan and its description reader with
+        #     this working copy.
+        GOWORK=off go build -modfile=/tmp/root-local.mod -o /tmp/caravan ./cmd/caravan
+        GC=$$(mktemp -d)
+        cp -R conformance/consumers/go/. "$$GC"
+        (cd "$$GC" && go mod edit -require github.com/paulxiep/caravan@v0.0.0 -replace github.com/paulxiep/caravan=/workspace -replace github.com/paulxiep/caravan/conformance/wire=/workspace/conformance/wire && GOWORK=off go mod tidy && GOWORK=off go build -o /tmp/consumer .)
+        sh conformance/consumers/typescript/scenario.sh /workspace /tmp/caravan /tmp/consumer
+
+        # 9b. Install the candidate with its declared dependencies. Go reads sibling
+        #     modules from local Git history. Steps 9 and 9a exercise the current
+        #     sources together, including any changes to conformance/wire.
+        sh conformance/consumers/go/scenario.sh /workspace /src

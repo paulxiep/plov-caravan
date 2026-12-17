@@ -31,6 +31,8 @@
 #![cfg(all(feature = "client", feature = "server"))]
 #![allow(clippy::too_many_arguments)]
 
+mod support;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -147,7 +149,7 @@ fn raw(base: &str, iface: &str, method: &str, args: Value) -> (u16, Value) {
         .send()
         .expect("a raw call");
     let status = response.status().as_u16();
-    let body: Value = response.json().expect("a JSON body");
+    let body = support::answer(status, &response.bytes().expect("a body"));
     assert_ne!(status, 500, "{iface}.{method} {args}: {body}");
     (status, body)
 }

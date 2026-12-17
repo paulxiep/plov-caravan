@@ -12,11 +12,12 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "module": "nodenext",
     "target": "esnext",
     "lib": ["esnext"],
     "types": ["node"],
     "skipLibCheck": false
   },
-  "files": ["caller.ts", "caller.test.ts"]
+  "files": ["caller.ts", "caller.test.ts", "strict.ts"]
 }

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use thiserror::Error;
 
 use caravan_rpc::codec::{
@@ -215,7 +215,7 @@ async fn owned_roundtrip_defaults_bounds_and_closed_structs_body() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
-    let body: Value = resp.json().await.unwrap();
+    let body = support::answer(200, &resp.bytes().await.unwrap());
     assert_eq!(
         body,
         json!({
@@ -236,7 +236,7 @@ async fn owned_roundtrip_defaults_bounds_and_closed_structs_body() {
         .await
         .unwrap();
     assert_eq!(bad_mode_resp.status(), 400);
-    let bad_mode_body: Value = bad_mode_resp.json().await.unwrap();
+    let bad_mode_body = support::answer(400, &bad_mode_resp.bytes().await.unwrap());
     assert_eq!(bad_mode_body["error"]["code"], "bad-argument");
     assert!(
         !mode_invoked.load(Ordering::SeqCst),

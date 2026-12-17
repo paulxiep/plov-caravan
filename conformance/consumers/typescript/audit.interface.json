@@ -1,0 +1,19 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "record",
+      "params": [
+        {
+          "name": "event",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Audit",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

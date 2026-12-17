@@ -84,7 +84,7 @@ func main() {
 	startupCallerCmd := flag.String("startup-caller-cmd", "", "Start-up pair mode, with --startup-provider-cmd: the caller command, which makes one call and writes its outcome as one JSON line (startup-driver.md).")
 	var pairs multiFlag
 	flag.Var(&pairs, "pair", "Repeatable live pairing in the form client-name:client-cmd=server-name:server-cmd.")
-	descriptionPath := flag.String("description", "", "Described run: the provider's interface description. Every Wire 2 mode then sends and expects <name>@<version> where the bare run sends and expects the bare name, and runs the described cases of --versions.")
+	descriptionPath := flag.String("description", "", "Described run: the provider's interface description. Every Wire 2 mode then sends and expects <name>@<version> where the bare run sends and expects the bare name, and runs the described cases of --versions. --startup-cmd then sends it as the interface header of its requests for Conformance. Not for the start-up pair mode alone.")
 	callerDescriptionPath := flag.String("caller-description", "", "Described run, --client-cmd and --pair: the description the caller under test speaks for, when it is not --description. Selects that caller's call set.")
 	peerDescriptionPath := flag.String("peer-description", "", "Described run: start the in-process Go peers with this description instead of --description (a peer with a wrong identity, which the run must catch).")
 	versionsPath := flag.String("versions", "vectors/versions.json", "Path to the described run's cases. Without --description, when given, its bare cases also run against the provider under test (--self-test, --server-url, --server-cmd).")
@@ -92,7 +92,7 @@ func main() {
 	flag.Parse()
 
 	const usage = "usage: runner --vectors <path> [--description <file> [--caller-description <file>] [--versions <path>]] (--self-test | --server-url <url> | --server-cmd <cmd> | --client-cmd <cmd> | --pair <c:cmd=s:cmd>)\n" +
-		"       runner --startup-vectors <path> --startup-cmd <cmd>\n" +
+		"       runner --startup-vectors <path> --startup-cmd <cmd> [--description <file>]\n" +
 		"       runner --startup-vectors <path> --startup-provider-cmd <cmd> --startup-caller-cmd <cmd>"
 	if (*startupProviderCmd == "") != (*startupCallerCmd == "") {
 		fmt.Fprintln(os.Stderr, "--startup-provider-cmd and --startup-caller-cmd are given together\n"+usage)
@@ -104,19 +104,38 @@ func main() {
 		os.Exit(2)
 	}
 
+	// Pair mode never sends the interface header itself, so a description
+	// beside it alone has nothing to apply to.
+	if *descriptionPath != "" && *startupCmd == "" && !*selfTest && *serverURL == "" && *serverCmd == "" && *clientCmd == "" && len(pairs) == 0 {
+		fmt.Fprintln(os.Stderr, "--description applies to --startup-cmd and the Wire 2 modes, not to the pair mode alone\n"+usage)
+		os.Exit(2)
+	}
+
 	var failed bool
 	if *startupCmd != "" || startupPair {
+		// The description is read before any child starts, by the reader of
+		// the Wire 2 modes.
+		startupIdentity, startupTag := "", ""
+		if *descriptionPath != "" && *startupCmd != "" {
+			desc, err := peer.LoadDescription(*descriptionPath)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "FAIL: --description: %v\n", err)
+				os.Exit(1)
+			}
+			startupIdentity = desc.Identity()
+			startupTag = ", described " + startupIdentity
+		}
 		startupSuite, err := LoadStartupSuite(*startupVectors)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "FAIL: load start-up vectors %s: %v\n", *startupVectors, err)
 			os.Exit(1)
 		}
 		if *startupCmd != "" {
-			if err := runStartupProcessCases(startupSuite, *startupCmd, *startupWait); err != nil {
-				fmt.Fprintf(os.Stderr, "FAIL [startup-cmd]: %v\n", err)
+			if err := runStartupProcessCases(startupSuite, *startupCmd, *startupWait, startupIdentity); err != nil {
+				fmt.Fprintf(os.Stderr, "FAIL [startup-cmd%s]: %v\n", startupTag, err)
 				failed = true
 			} else {
-				fmt.Println("PASS [startup-cmd]")
+				fmt.Printf("PASS [startup-cmd%s]\n", startupTag)
 			}
 		}
 		if startupPair {
@@ -1293,6 +1312,34 @@ func jsonValuesEqual(a, b any) bool {
 	}
 }
 
+// decodeOutcome reads one line of a driver under the rules of a message, and
+// takes only the exact member names. encoding/json alone would repair broken
+// text, keep the last of two equal names and take a name in another letter
+// case for a field, and so hide what the driver wrote.
+func decodeOutcome(line []byte) (peer.DriverOutcome, error) {
+	var o peer.DriverOutcome
+	if err := wire.ValidateValueJSON(line); err != nil {
+		return o, err
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(line, &members); err != nil {
+		return o, err
+	}
+	for name, field := range map[string]any{
+		"id": &o.ID, "outcome": &o.Outcome, "result": &o.Result, "category": &o.Category, "status": &o.Status,
+		"code": &o.Code, "message": &o.Message, "details": &o.Details, "declared": &o.Declared,
+	} {
+		raw, ok := members[name]
+		if !ok {
+			continue
+		}
+		if err := json.Unmarshal(raw, field); err != nil {
+			return o, fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	return o, nil
+}
+
 func parseDriverOutcomes(stdout []byte) ([]peer.DriverOutcome, error) {
 	var out []peer.DriverOutcome
 	sc := bufio.NewScanner(bytes.NewReader(stdout))
@@ -1302,8 +1349,8 @@ func parseDriverOutcomes(stdout []byte) ([]peer.DriverOutcome, error) {
 		if line == "" {
 			continue
 		}
-		var o peer.DriverOutcome
-		if err := json.Unmarshal([]byte(line), &o); err != nil {
+		o, err := decodeOutcome([]byte(line))
+		if err != nil {
 			return nil, fmt.Errorf("invalid driver JSONL line %q: %w", line, err)
 		}
 		out = append(out, o)
@@ -1433,7 +1480,8 @@ func (s *serverProcess) waitReady(port int, baseURL string, timeout time.Duratio
 
 // waitHealthyUnless waits until the server at baseURL answers its health
 // check ready, and gives up at the timeout or once stop is closed (a nil stop
-// never is).
+// never is). No connection and a whole 503 mean not yet; a broken answer fails
+// at once, since a later good one would hide it.
 func waitHealthyUnless(baseURL string, timeout time.Duration, stop <-chan struct{}) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -1448,10 +1496,14 @@ func waitHealthyUnless(baseURL string, timeout time.Duration, stop <-chan struct
 	}
 	for ctx.Err() == nil {
 		resp, body, err := doHTTP(ctx, http.MethodGet, baseURL+wire.HealthPath, nil, "")
-		if err == nil && ctx.Err() == nil && resp.StatusCode == http.StatusOK &&
-			wire.ValidateResponseHeaders(resp.Header) == nil &&
-			wire.ValidateReadyHealthEnvelope([]byte(body)) == nil {
-			return nil
+		if resp != nil && ctx.Err() == nil {
+			answer := httpAnswer{status: resp.StatusCode, header: resp.Header, body: []byte(body), cut: err}
+			if err := answer.checkHealth(); err != nil {
+				return fmt.Errorf("server at %s, health: %w", baseURL, err)
+			}
+			if answer.status == http.StatusOK {
+				return nil
+			}
 		}
 		select {
 		case <-time.After(50 * time.Millisecond):

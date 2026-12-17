@@ -65,6 +65,14 @@ caravan-rpc = { git = "https://github.com/paulxiep/caravan", features = ["client
 ```
 
 ```bash
+# TypeScript and JavaScript SDK (Node >= 26) — Wire 2 (unreleased, from a checkout):
+cd rpc/typescript
+pnpm install --frozen-lockfile --ignore-scripts && pnpm run build && pnpm pack
+cd /path/to/your/project
+pnpm add /path/to/caravan-rpc-0.0.1.tgz
+```
+
+```bash
 # Caravan CLI (Go >= 1.26)
 go install github.com/paulxiep/caravan/cmd/caravan@latest
 # Or build from a local clone:
@@ -124,9 +132,25 @@ fn setup() {
 }
 ```
 
-For Rust containers reusing the same binary image, wrap your entrypoint in `caravan_rpc::run(main)` so `CARAVAN_RPC_ROLE` decides whether the binary runs the application, serves an interface over HTTP, or both. `run` always uses the process runtime, even under AWS Lambda; a Lambda entrypoint uses `caravan_rpc::function::FunctionAdapter`. `run_or_serve`, kept for older code, delegates to `run` and keeps one older rule: when `AWS_LAMBDA_RUNTIME_API` is set, a `serve:` or `peer-<Interface>` role serves through the function adapter. Both SDKs follow the [start-up contract](wire/startup-v2.md) described below. See [`rpc/python/README.md`](rpc/python/README.md) and [`rpc/rust/caravan-rpc/README.md`](rpc/rust/caravan-rpc/README.md) for full SDK guides.
+**TypeScript and JavaScript (an interface description):** the interface is stated in `billing.interface.json`, and `caravan-rpc generate` writes the module the code imports (`--js` for plain JavaScript).
 
-In Python, `run(main)` does what `CARAVAN_RPC_ROLE` says: unset runs `main` in process, `serve:<Interface>` serves it, and `main+serve:<Interface>` serves it beside `main`; `peer-<Interface>` is kept as an alias of `serve:<Interface>`. `serve(...)` serves in code, `caravan_rpc.asgi.mount(app, ...)` adds the wire routes to an ASGI application, and `python -m caravan_rpc.serve` is a thin adapter over the same serving path. Serving is fail-closed: a process without a token for each served interface prints one `caravan-rpc: refused: ...` line and exits `2` before opening a socket. In Rust the same operations are `caravan_rpc::run(main)`, `Serve`, `mount::Mount` (explicit routes for a host axum router) and `function::FunctionAdapter`. The settings, roles, binding, authentication and refusals are specified in the [start-up contract](wire/startup-v2.md).
+```ts
+import { client, provide, run } from "caravan-rpc";
+import { Billing } from "./billing.caravan.js";
+
+provide(Billing, {
+  charge: ({ amountCents, currency }) => ({ amountCents, id: `${currency}-1` }),
+  async refund() {},
+});
+
+await run(async () => {
+  const receipt = await client(Billing).charge({ customerId: "c1", amountCents: 250 });
+});
+```
+
+For Rust containers reusing the same binary image, wrap your entrypoint in `caravan_rpc::run(main)` so `CARAVAN_RPC_ROLE` decides whether the binary runs the application, serves an interface over HTTP, or both. `run` always uses the process runtime, even under AWS Lambda; a Lambda entrypoint uses `caravan_rpc::function::FunctionAdapter`. `run_or_serve`, kept for older code, delegates to `run` and keeps one older rule: when `AWS_LAMBDA_RUNTIME_API` is set, a `serve:` or `peer-<Interface>` role serves through the function adapter. All three SDKs follow the [start-up contract](wire/startup-v2.md) described below. See [`rpc/python/README.md`](rpc/python/README.md), [`rpc/rust/caravan-rpc/README.md`](rpc/rust/caravan-rpc/README.md) and [`rpc/typescript/README.md`](rpc/typescript/README.md) for full SDK guides.
+
+In Python, `run(main)` does what `CARAVAN_RPC_ROLE` says: unset runs `main` in process, `serve:<Interface>` serves it, and `main+serve:<Interface>` serves it beside `main`; `peer-<Interface>` is kept as an alias of `serve:<Interface>`. `serve(...)` serves in code, `caravan_rpc.asgi.mount(app, ...)` adds the wire routes to an ASGI application, and `python -m caravan_rpc.serve` is a thin adapter over the same serving path. Serving is fail-closed: a process without a token for each served interface prints one `caravan-rpc: refused: ...` line and exits `2` before opening a socket. In Rust the same operations are `caravan_rpc::run(main)`, `Serve`, `mount::Mount` (explicit routes for a host axum router) and `function::FunctionAdapter`. In TypeScript and JavaScript they are `run(main)`, `serve([Billing])` and `mount([Billing])`; see [`rpc/typescript/README.md`](rpc/typescript/README.md). The settings, roles, binding, authentication and refusals are specified in the [start-up contract](wire/startup-v2.md).
 
 ### 3. Declare targets in `caravan.yaml` and run
 
@@ -159,7 +183,7 @@ targets:
 
 ```bash
 caravan check                           # Lex + parse + schema validation
-caravan wagons --exclude .venv .        # List the wagons your Python and Rust source declares
+caravan wagons --exclude .venv .        # List the wagons your Python, Rust, TypeScript and JavaScript source declares
 caravan spec --target=dev-split         # Inspect resolved per-target plan as JSON
 caravan compile --target=dev-split      # Emit compose override or HCL to caravan-out/
 caravan up --target=dev-split           # Build, emit if needed, and apply
@@ -203,10 +227,11 @@ The [`conformance/`](conformance/) kit validates every SDK and external implemen
 | [`wire/wire-v2.md`](wire/wire-v2.md) | Authoritative Caravan RPC Wire 2 specification and driver protocol |
 | [`wire/startup-v2.md`](wire/startup-v2.md) | Start-up contract: settings, roles, binding, authentication modes, lifecycle and refusal codes |
 | [`conformance/wire`](conformance/wire) | Standalone zero-dependency Go Wire 2 codec, server, and client package |
-| [`conformance/`](conformance) | Reference peer, declarative `vectors/wire-v2.json`, runner, independent driver, and Python/Rust drivers |
+| [`conformance/`](conformance) | Reference peer, declarative `vectors/wire-v2.json`, runner, independent driver, Python, Rust and TypeScript drivers, and the projects of an SDK user (`consumers/`) |
 | [`rpc/python`](rpc/python) | Python `caravan-rpc` SDK (`@wagon`, `provide`, `client`, HTTP & AWS Lambda handlers, resource adapters) |
 | [`rpc/rust`](rpc/rust) | Rust `caravan-rpc` + `caravan-rpc-macros` workspace (`#[wagon]` proc-macro, Axum/Lambda server, sync/async clients, `trybuild` tests, WASM-safe `--no-default-features`) |
-| [`rpc/typescript`](rpc/typescript), [`rpc/go`](rpc/go), `rpc/{dotnet,elixir,ruby}` | Reserved SDK package namespaces (`0.0.1` placeholders) |
+| [`rpc/typescript`](rpc/typescript) | TypeScript and JavaScript SDK for Node: checks interface descriptions, generates modules from them, calls wagons in process or over the wire, and serves them (`run`, `serve`, `mount`) |
+| [`rpc/go`](rpc/go), `rpc/{dotnet,elixir,ruby}` | Reserved SDK package namespaces (`0.0.1` placeholders) |
 | [`docs/`](docs) | Architecture, thesis, IR, HCL walkthrough, and cloud/language mapping references |
 
 ## Development & Verification
@@ -214,7 +239,7 @@ The [`conformance/`](conformance/) kit validates every SDK and external implemen
 The full verification suite runs inside a pinned Linux container (`Dockerfile.dev` + `compose.dev.yaml`) containing Go, Python 3.12, Rust, and Node 26 (with pnpm), with the host checkout mounted read-only:
 
 ```bash
-# Run the complete verification gate (Go wire + conformance + Python + Rust + 4-way SDK matrix + start-up pair cases + compiler tests)
+# Run the complete verification gate (Go wire + conformance + Python + Rust + TypeScript + the SDK pairings + start-up pair cases + compiler tests)
 docker compose -f compose.dev.yaml run --build --rm verify
 
 # Clean up containers, named volumes, and locally built verification images
@@ -222,6 +247,8 @@ docker compose -f compose.dev.yaml down -v --rmi local
 ```
 
 This is the exact same command executed by GitHub Actions in [`.github/workflows/rpc-conformance.yml`](.github/workflows/rpc-conformance.yml).
+
+Use a full Git checkout for verification. The Go tests run the compiler and wagon list against the current `conformance/wire` sources. The install test builds the current CLI and an external consumer with the dependencies declared in `go.mod`. Go reads the declared wire revision from local Git history. Editing wire by itself requires no change to the root dependency.
 
 To run individual component suites directly on your host:
 
@@ -247,7 +274,7 @@ cargo test --manifest-path rpc/rust/Cargo.toml --workspace
 | PyPI | [`caravan-rpc`](https://pypi.org/project/caravan-rpc/) | `0.1.1` | Wire 1 | Wire 2 implemented in [`rpc/python`](rpc/python/README.md) (unreleased) |
 | crates.io | [`caravan-rpc`](https://crates.io/crates/caravan-rpc) | `0.1.1` | Wire 1 | Wire 2 implemented in [`rpc/rust/caravan-rpc`](rpc/rust/caravan-rpc/README.md) (unreleased) |
 | crates.io | [`caravan-rpc-macros`](https://crates.io/crates/caravan-rpc-macros) | `0.1.1` | Wire 1 | Wire 2 proc-macro companion crate in `rpc/rust` (unreleased) |
-| npm | `caravan-rpc` | `0.0.1` | — | Namespace reservation placeholder |
+| npm | `caravan-rpc` | `0.0.1` | — | Wire 2 implemented in [`rpc/typescript`](rpc/typescript/README.md) (unreleased); `0.0.1` is a placeholder |
 | Go | `github.com/paulxiep/caravan/rpc/go` | `v0.0.1` | — | Namespace reservation placeholder |
 
 Published `0.1.1` releases remain on Wire 1 until the next versioned release is tagged and published; until then, use a source or git dependency to run Wire 2.

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // ClientConfig configures a Wire 2 HTTP client.
@@ -56,6 +57,18 @@ func NewClient(cfg ClientConfig) *Client {
 // Call invokes POST {base}/_caravan/rpc/{iface}/{method} with named arguments.
 // If ifaceHeader is empty, iface is sent bare. resultOut may be nil to discard
 // the result or a pointer to decode the JSON result into (including *json.RawMessage).
+// encoding/json does that decoding: in a struct it takes a name in another
+// letter case for a field's. To keep such names apart, as the wire does, pass a
+// *json.RawMessage or a pointer to a map.
+//
+// Arguments that the rules of wire/wire-v2.md §3 do not allow (text that is
+// not valid UTF-8, a name given twice, more than 256 levels) are refused with
+// a *ContractError of status 0 and code bad-argument, and nothing is sent.
+// So is a struct type with two fields for one name, of which encoding/json
+// loses one or both in silence. Nothing is repaired, but what a MarshalJSON or
+// MarshalText did to its own text before it returned it cannot be seen. Such a
+// method that panics makes Call panic. Whether an integer is in the safe range of its
+// declared type is for the caller to check: that type is not known here.
 func (c *Client) Call(
 	ctx context.Context,
 	iface string,
@@ -70,12 +83,9 @@ func (c *Client) Call(
 	if ifaceHeader == "" {
 		ifaceHeader = iface
 	}
-	bodyBytes, err := json.Marshal(map[string]any{"args": args})
+	bodyBytes, err := encodeMessage(map[string]any{"args": args}, 2)
 	if err != nil {
 		return &ContractError{Status: 0, Code: CodeBadArgument, Message: fmt.Sprintf("marshal args: %v", err)}
-	}
-	if err := ValidateValueJSON(bodyBytes); err != nil {
-		return &ContractError{Status: 0, Code: CodeBadArgument, Message: err.Error()}
 	}
 
 	callCtx := ctx
@@ -318,9 +328,15 @@ func parseOKResponse(raw []byte, resultOut any) error {
 	}
 }
 
+// parseErrorEnvelope reads the body of a status other than 200, which alone
+// decides the category. A body that is no error envelope is kept whole as the
+// message, or dropped when it is not text.
 func parseErrorEnvelope(raw []byte) (string, string) {
 	if code, msg, _, err := ValidateErrorEnvelope(raw); err == nil {
 		return code, msg
+	}
+	if !utf8.Valid(raw) {
+		return "", ""
 	}
 	return "", strings.TrimSpace(string(raw))
 }

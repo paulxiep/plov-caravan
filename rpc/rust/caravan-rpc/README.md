@@ -427,7 +427,9 @@ The generator reads only a file in the exact byte form a provider's export write
 ### Limits
 
 - **One interface name per executable.** An executable cannot hold two described wagons with the same interface name, even if it calls only one of them, so two versions of one interface cannot be generated (or written) into one binary. Building a client refuses with `caravan-rpc: refused: setting-collision: Billing` (`client_with` returns it), and serving prints that line and exits `2`. Two different interfaces in one executable are fine.
-- **Values on the wire.** A value nested 128 arrays or objects deep is refused when it is decoded (an argument, a result or error details); 127 is accepted. Encoding has no such limit.
+- **Messages.** Each name appears once in its object, no text holds an unpaired surrogate, and at most 256 arrays and objects are open at once, the envelope included ([`wire/wire-v2.md`](../../../wire/wire-v2.md) §3, "JSON text"): an argument and an error's details nest at most 254 deep, a result 255. The rules hold for what is sent too. Two map keys that serialize to one name, or a value nested too deep, fail the call as `RpcError::Contract` (status `0`, `bad-argument`) before anything is sent; in a provider's answer they give the caller `500 internal` and write a line starting `caravan-rpc:` to the provider's standard error, as every `internal` error does.
+- **Names serde_json keeps for itself.** An object whose first name is `$serde_json::private::RawValue` or `$serde_json::private::Number` has a hidden meaning to serde_json when any crate of your program turns on its `raw_value` or `arbitrary_precision` feature: where your type is `serde_json::Value` (or holds one), such an object then does not arrive as it was sent. With `arbitrary_precision` on, a `serde_json::Value` that holds a number cannot be sent as an argument or a result either. The SDK turns on neither; in an error's untyped details every name is a name.
+- **Stack.** Where the system reports how much stack a thread has left (Linux, macOS and Windows do, WASM does not), the SDK reads and writes every message the wire allows as long as one level of your type, an array or object with all it holds without a `Box` or a `Vec`, takes at most 256 KiB of stack (a struct of 100 `Option<String>` fields takes 54 KiB without optimization and 17 KiB with it), moving to a larger stack on the same thread when the thread's own may not be enough. Your own recursion over a deep value (a derived `Debug`, `Clone` or `PartialEq` calls itself once per level too) uses the stack it is called on, and overflowing that ends the process. The larger stack comes from the `stacker` crate, which compiles a small assembly file: building for a target needs a C compiler for it, for musl too.
 - **Defaults.** A parameter default whose JSON text nests more than 100 levels of `[…]` and `{…}` is refused by the build: `#[default(json = "…")]` cannot hold it. For a recursive struct that holds its children in a list, each level of the struct is two levels of JSON, so the limit is reached at 51 structs.
 
 **Depth of typed bindings.** Along any path that starts at a parameter, a result or an error's details and follows the fields of the structs it reaches, each list, map and nullable level counts one and each struct entered counts one; a described wagon's types may nest at most 30. The limit applies to `#[wagon(description = "…")]` and to `include_interface!`; a wagon without a description is not counted. A description nested deeper stays a valid description, and other SDKs may bind it; this SDK refuses it before rustc evaluates the type:
@@ -588,6 +590,29 @@ Every server and client now goes through the start-up contract's checks; the ent
 
 A served route always calls the provider registered for its interface when the call is made, so register providers with `provide` before serving begins (`no-provider` otherwise).
 
+### Moving from an earlier build
+
+The SDK reads and writes every message under the [JSON text rules of the wire](../../../wire/wire-v2.md), and some public types changed with that. A `#[wagon]` application that names none of these compiles as it did.
+
+| Public item | Earlier | Now | What to change |
+|---|---|---|---|
+| `codec::decode_request_envelope` | gives `BTreeMap<String, Box<RawValue>>` | gives `BTreeMap<String, Box<str>>` | `&*args["x"]` for `args["x"].get()` |
+| `server::ArgsMap`, so also the arguments a hand-written `server::MethodHandler` gets | a map to `Box<RawValue>` | a map to `Box<str>` | `serde_json::from_str(&args["n"])` for `serde_json::from_str(args["n"].get())` |
+| `codec::ParsedOkEnvelope::ResultRaw` | holds a `Box<RawValue>` | holds a `Box<str>` | `&*raw` for `raw.get()` |
+| `codec::CodecError` | two variants | a third, `NoMemory(String)`: the value needs more stack than the thread has, and the system has no memory for more | a `match` that names every variant needs `CodecError::NoMemory(message) => …`: a failure of this process, not of the value |
+| `serde_json`'s `raw_value` feature | turned on by the SDK for the whole program | not turned on by the `client` feature, or with neither; the libraries behind `server` still turn it on | an application whose own types use `serde_json::value::RawValue` turns it on itself, whatever features it uses: `serde_json = { version = "1", features = ["raw_value"] }` |
+| `serde_json`'s `unbounded_depth` feature | off | turned on by the SDK for the whole program | nothing: it only adds `Deserializer::disable_recursion_limit` |
+| the `stacker` crate | not used | a dependency | building needs a C compiler for the target (see "Stack" under [Limits](#limits)) |
+
+These are public but hidden from the documentation, for the code `#[wagon]` writes. Code that calls them by hand changes too:
+
+| Hidden item | Earlier | Now | What to change |
+|---|---|---|---|
+| `errors::CallFailure::into_parts` | the details are an `Option<Box<RawValue>>` | an `Option<Box<str>>` | `details.as_deref()` for `details.as_ref().map(|d| d.get())` |
+| `startup::Remote::dispatch_sync`, `dispatch_async` | give a `Box<RawValue>` | give a `Box<str>` | `&*reply` for `reply.get()` |
+| `errors::WireErrorEncoder`, with `EncodeStructuredWireError` and `EncodeDisplayWireError` | borrow the error | borrow it mutably, to move its details out | `(&mut &mut WireErrorEncoder(&mut e)).__caravan_encode_wire_error()` for `(&&WireErrorEncoder(&e)).__caravan_encode_wire_error()` |
+| `WireError::__caravan_take_details` | none | a method with a default | nothing: a hand-written `WireError` stays as it is |
+
 ## Resource adapters
 
 Caravan-shipped impls of common resource seams (gated by feature flags so users only pull in the backends they need):
@@ -619,6 +644,7 @@ Backend selection is driven by explicit Caravan-emitted markers:
 ## Versions
 
 - **Unreleased**: follows the [start-up contract](../../../wire/startup-v2.md): `run`, `Serve`, `mount::Mount`, `function::FunctionAdapter`, `client_with`; settings read once; fail-closed serving; `run_or_serve` delegates to `run`. **Breaking:** the entry points that bypassed the contract's checks are removed (see "Migrating from the unchecked entry points"). Interface descriptions: `#[wagon(description = "…")]`, `#[derive(WireShape)]`, `#[derive(WagonError)]`, `#[wire(name = "…")]`, `caravan_rpc::export` and `include_interface!` (see "Interface descriptions"). `Mount::build()` and `FunctionAdapter::build()` return `BuildError`, not a bare `StartupRefusal`; read a refusal's `code`, `names` or `line()` through `BuildError::Refused(r)` or `.refusal()`. **Breaking:** `WagonMetadata` is `#[non_exhaustive]` and gained `version`; it can no longer be built with a struct expression outside the crate (read its fields instead).
+  - **Breaking:** every message follows the wire's JSON text rules, and arguments, results and details are handed over as `Box<str>`, not `Box<RawValue>`. `CodecError` has a new variant, and `serde_json`'s `raw_value` is no longer turned on for you (see "Moving from an earlier build").
   - **Breaking:** `#[wagon(local)]` and `#[wagon(identity)]` are retired and fail the build: every wagon can be called across processes. For an interface that must stay in its process, remove `#[wagon]` and use an ordinary trait; to keep it a wagon, give it a wire-compatible contract and write `#[wagon]`. `WagonMetadata` no longer has `local_only`, the `local-only` refusal is gone, `ClientError::NoProvider` is gone (a type that is not a `#[wagon]` trait is `ClientError::NotAWagon`), and a plain trait can no longer be provided.
   - **Breaking:** `provide`, `Serve::interface`, `mount::Mount::interface` and `function::FunctionAdapter::interface` require the new bound `caravan_rpc::Servable`, which holds for `dyn Trait` of a `#[wagon]` trait and of `include_interface!` without `caller`, and cannot be implemented by hand. A generic helper over `provide` writes `T: ?Sized + caravan_rpc::Servable + Send + Sync + 'static`; one over a serving type writes `T: ?Sized + caravan_rpc::Servable + 'static`.
   - `include_interface!("…", caller)` generates a caller of an interface declared elsewhere: it can only call (see "Generating code from a description").

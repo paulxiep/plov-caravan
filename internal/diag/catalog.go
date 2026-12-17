@@ -43,6 +43,7 @@ var (
 	WagonsDescriptionUnreadable  = entry("wagons", "description-unreadable", SeverityError, "the description cannot be read or is too large")
 	WagonsDescriptionInvalid     = entry("wagons", "description-invalid", SeverityError, "the description reader refuses the bytes")
 	WagonsNameMismatch           = entry("wagons", "name-mismatch", SeverityError, "the description's name is not the marker's")
+	WagonsGeneratedStale         = entry("wagons", "generated-stale", SeverityError, "a generated module was built from another version or other bytes of its description")
 	WagonsMarkerNotListed        = entry("wagons", "marker-not-listed", SeverityWarning, "a marker is outside what the scan can list, so nothing is listed for it")
 )
 
@@ -62,6 +63,7 @@ var catalog = []Code{
 	WagonsDescriptionUnreadable,
 	WagonsDescriptionInvalid,
 	WagonsNameMismatch,
+	WagonsGeneratedStale,
 	WagonsMarkerNotListed,
 }
 

@@ -19,6 +19,8 @@
 //!
 //! Nothing here writes into the repository.
 
+mod support;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -830,7 +832,7 @@ fn calls_through_generated_code() {
             .send()
             .unwrap();
         let status = response.status().as_u16();
-        (status, serde_json::from_str::<Value>(&response.text().unwrap()).unwrap())
+        (status, support::answer(status, &response.bytes().unwrap()))
     };
     let (status, body) = raw(json!({"value": {"req": "r", "req_null": null, "opt": null}}));
     assert_eq!(

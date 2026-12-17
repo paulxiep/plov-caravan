@@ -60,12 +60,11 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import _pinned, _resolve, _startup, provide
+from . import _jsontext, _pinned, _resolve, _startup, provide
 from ._wire import (
     CODE_INTERNAL,
     HEADER_WIRE_VERSION,
     WIRE_VERSION,
-    dump_json_strict,
 )
 
 
@@ -265,7 +264,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 "Content-Type": "application/json",
                 HEADER_WIRE_VERSION: WIRE_VERSION,
             },
-            "body": dump_json_strict(
+            "body": _jsontext.write(
                 {
                     "ok": False,
                     "error": {

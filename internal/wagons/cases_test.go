@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/paulxiep/caravan/wagons"
@@ -67,8 +68,8 @@ func TestCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 43 {
-		t.Errorf("found %d cases, want 43", len(entries))
+	if len(entries) != 54 {
+		t.Errorf("found %d cases, want 54", len(entries))
 	}
 	plain := func(r *recorder) fs.FS { return r }
 	for _, e := range entries {
@@ -95,14 +96,54 @@ func TestCases(t *testing.T) {
 	}
 }
 
-// TestOtherLanguagesOpenNothing: the TypeScript and Go folders give no row, and
-// none of their files is opened, the descriptions beside them included.
+// TestOtherLanguagesOpenNothing: the Go folder gives no row and none of its
+// files is opened, the descriptions beside the sources included; the one
+// TypeScript file is opened, because TypeScript is read, and gives nothing.
 func TestOtherLanguagesOpenNothing(t *testing.T) {
 	c, _ := readCase(t, "other-languages")
 	_, recs := scanCase(t, os.DirFS(filepath.Join(casesDir, "other-languages", "tree")), c, func(r *recorder) fs.FS { return r })
 	for _, r := range recs {
-		if len(r.opened) != 0 {
-			t.Errorf("opened %v", r.opened)
+		if len(r.opened) != 1 || r.opened["web/src/client.ts"] != 1 {
+			t.Errorf("opened %v, want only web/src/client.ts", r.opened)
+		}
+	}
+}
+
+// TestExcludedDirectoriesHoldFiles: an exclusion that names a directory of
+// the tree must hide something, or the case shows nothing; this also catches
+// a directory that Git ignores and a checkout therefore lacks. A case whose
+// `shows` says it is "naming nothing" is the exception.
+func TestExcludedDirectoriesHoldFiles(t *testing.T) {
+	entries, err := os.ReadDir(casesDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		name := e.Name()
+		raw, err := os.ReadFile(filepath.Join(casesDir, name, "case.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _ := readCase(t, name)
+		if strings.Contains(string(raw), "naming nothing") {
+			continue
+		}
+		for _, dir := range c.Dir {
+			for _, x := range c.Exclude {
+				if dir != "." && !strings.HasPrefix(x, dir+"/") {
+					continue
+				}
+				files := 0
+				_ = filepath.WalkDir(filepath.Join(casesDir, name, "tree", x), func(_ string, d fs.DirEntry, err error) error {
+					if err == nil && d.Type().IsRegular() {
+						files++
+					}
+					return nil
+				})
+				if files == 0 {
+					t.Errorf("%s: the exclusion %q holds no file", name, x)
+				}
+			}
 		}
 	}
 }

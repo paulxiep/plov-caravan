@@ -31,14 +31,16 @@ import copy
 import dataclasses
 import enum
 import inspect
+import itertools
 import math
 import re
 import sys
 import threading
+import traceback
 import warnings
 import types
 import typing
-from collections.abc import Callable
+from collections.abc import Callable, Generator, Iterable
 from typing import (
     Annotated,
     Any,
@@ -51,9 +53,9 @@ from typing import (
 
 from pydantic import BaseModel, RootModel, TypeAdapter
 from pydantic.dataclasses import is_pydantic_dataclass
-from pydantic_core import SchemaValidator, core_schema
+from pydantic_core import SchemaValidator, ValidationError, core_schema
 
-from . import _pinned
+from . import _custom, _jsontext, _pinned, _stack
 from ._adapters import (
     LOCAL_FIELD_ALIAS_PREFIX,
     OMITTED,
@@ -102,7 +104,7 @@ _FIELD_QUALIFIER_ORIGINS: frozenset[Any] = (
 # - order-preserving hint cache key -> compiled Wire 2 SchemaValidator
 _cache_lock = threading.Lock()
 _cache: dict[tuple[type, str], tuple[dict[str, Any], Any]] = {}
-_wire_validators: dict[Any, SchemaValidator] = {}
+_wire_validators: dict[Any, _Validator] = {}
 _UNCACHEABLE = object()
 
 
@@ -508,6 +510,103 @@ def _collect_referenced_defs(
     return found
 
 
+class _Validator:
+    """A compiled schema, in two forms.
+
+    An ordinary value is validated by the schema as it is. A deeply nested one
+    (``_stack``) is validated by the same schema with each definition compiled
+    by itself and entered through ``_entrance``, until what is left is ordinary: Pydantic counts the entries of
+    recursive types within one validation and refuses the 256th (fewer on some
+    platforms), although a type may need more than one entry for each level of
+    the value.
+    """
+
+    __slots__ = ("_by_definition", "_ordinary", "_schema")
+
+    def __init__(self, schema: dict[str, Any]) -> None:
+        self._ordinary = SchemaValidator(schema)
+        self._schema = schema if schema.get("type") == "definitions" else None
+        self._by_definition: SchemaValidator | None = None
+
+    @property
+    def current(self) -> SchemaValidator:
+        """The form for the value this thread is decoding."""
+        if self._schema is None or not _stack.in_deep_value():
+            return self._ordinary
+        if self._by_definition is None:
+            self._by_definition = _compile_by_definition(self._schema)
+        return self._by_definition
+
+
+def _compile_by_definition(schema: dict[str, Any]) -> SchemaValidator:
+    bodies = {
+        d["ref"]: {key: part for key, part in d.items() if key != "ref"}
+        for d in schema["definitions"]
+    }
+
+    def compiler(inner: dict[str, Any], definitions: list[Any]) -> Callable[[], SchemaValidator]:
+        return lambda: SchemaValidator(core_schema.definitions_schema(inner, definitions))
+
+    entrances: list[Any] = []
+    for ref, body in bodies.items():
+        ordinary = core_schema.definition_reference_schema(ref)
+        enter = _entrance(compiler(body, entrances), compiler(ordinary, schema["definitions"]))
+        entrances.append(core_schema.no_info_plain_validator_function(enter, ref=ref))
+    return compiler(schema["schema"], entrances)()
+
+
+class _NestedError(ValueError):
+    """What is wrong in a deeply nested value, and the steps from the point of
+    entry to it. Each entry reports one error: quoting the whole report of the
+    entry inside it would repeat the innermost one at every level."""
+
+    def __init__(self, steps: tuple[int | str, ...], reason: str) -> None:
+        super().__init__(reason)
+        self.steps = steps
+
+
+# Past this many errors only their number is given: Pydantic lists all or none,
+# and the list takes many times the memory of the value.
+_MAX_ERRORS = 1000
+
+
+def _nested_error(exc: ValidationError) -> _NestedError:
+    if exc.error_count() > _MAX_ERRORS:
+        return _NestedError((), f"{exc.error_count()} errors")
+    errors = exc.errors(include_url=False, include_input=False)
+    for error in errors:
+        inside = error.get("ctx", {}).get("error")
+        if isinstance(inside, ValidationError):
+            inside = _nested_error(inside)
+        if isinstance(inside, _NestedError):
+            return _NestedError((*error["loc"], *inside.steps), str(inside))
+    return _NestedError(tuple(errors[0]["loc"]), errors[0]["msg"])
+
+
+def _entrance(
+    compile_validator: Callable[[], SchemaValidator],
+    compile_ordinary: Callable[[], SchemaValidator] | None = None,
+) -> Callable[[Any], Any]:
+    """Validates a value as an entry of a recursive type, by a validator of its
+    own, compiled at the first entry because the type contains itself.
+    ``compile_ordinary`` gives another one for a value that is not deeply nested."""
+    compiled: list[Callable[[Any], Any]] = []
+
+    def enter(v: Any) -> Any:
+        if not compiled:
+            validate = compile_validator().validate_python
+            other = validate if compile_ordinary is None else compile_ordinary().validate_python
+            compiled.extend((validate, other))
+        if not _stack.in_deep_value():
+            return compiled[1](v)
+        try:
+            return _stack.step(compiled[0], v, compiled[1])
+        except ValidationError as exc:
+            raise _nested_error(exc) from None
+
+    return enter
+
+
 def _compile_python_validator(
     schema: dict[str, Any],
     defs: dict[str, dict[str, Any]],
@@ -515,7 +614,7 @@ def _compile_python_validator(
     from_wire_predecode: bool,
     extra_defs: dict[str, dict[str, Any] | None] | None = None,
     self_overrides: dict[str, dict[str, Any]] | None = None,
-) -> SchemaValidator:
+) -> _Validator:
     ready_extra = {k: v for k, v in (extra_defs or {}).items() if v is not None}
     pool = {**defs, **ready_extra}
     stop_refs = frozenset(self_overrides.keys()) if self_overrides else frozenset()
@@ -544,8 +643,8 @@ def _compile_python_validator(
             if extra_schema is not None and extra_ref not in emitted_refs:
                 transformed_defs.append(extra_schema)
                 emitted_refs.add(extra_ref)
-        return SchemaValidator(core_schema.definitions_schema(schema, transformed_defs))
-    return SchemaValidator(schema)
+        return _Validator(core_schema.definitions_schema(schema, transformed_defs))
+    return _Validator(schema)
 
 
 _JSON_NULL = "null"
@@ -901,22 +1000,6 @@ def _make_dict_fields_predecoder(
     return _predecode
 
 
-def _make_lazy_predecoder(
-    target_schema: dict[str, Any],
-    defs: dict[str, dict[str, Any]],
-) -> Callable[[Any], Any]:
-    compiled: list[SchemaValidator] = []
-
-    def _run(v: Any) -> Any:
-        if not compiled:
-            compiled.append(
-                SchemaValidator(_wire_predecode_schema(target_schema, defs))
-            )
-        return compiled[0].validate_python(v)
-
-    return _run
-
-
 def _wire_predecode_schema(
     schema: dict[str, Any],
     defs: dict[str, dict[str, Any]],
@@ -957,7 +1040,7 @@ def _wire_predecode_schema(
             return _wrap_before(_wire_check_any, core_schema.any_schema())
         if ref_name in _seen_refs:
             return core_schema.no_info_plain_validator_function(
-                _make_lazy_predecoder(target, defs)
+                _entrance(lambda: SchemaValidator(_wire_predecode_schema(target, defs)))
             )
         return _wire_predecode_schema(
             target,
@@ -2945,8 +3028,8 @@ def _raw_wire_schema(hint: Any) -> dict[str, Any]:
         ) from None
 
 
-def _get_wire_validator(hint: Any) -> SchemaValidator:
-    """Build and cache a single-pass Wire 2 ``SchemaValidator`` for ``hint``."""
+def _get_wire_validator(hint: Any) -> _Validator:
+    """Build and cache a single-pass Wire 2 validator for ``hint``."""
     cache_key = _hint_cache_key(hint)
     if cache_key is not _UNCACHEABLE:
         with _cache_lock:
@@ -2970,7 +3053,7 @@ def _get_wire_validator(hint: Any) -> SchemaValidator:
             ]
         else:
             transformed = core_schema.definitions_schema(transformed, resolved_extras)
-    validator = SchemaValidator(transformed)
+    validator = _Validator(transformed)
     if cache_key is not _UNCACHEABLE:
         with _cache_lock:
             _wire_validators[cache_key] = validator
@@ -3000,19 +3083,41 @@ def decode_bytes_b64(raw: Any, path: str = "bytes") -> bytes:
     return decoded
 
 
+_JSON_LEAVES = frozenset({str, int, bool, type(None)})
+
+
 def _validate_any_finite(raw: Any, path: str) -> Any:
     """Verify untyped JSON values contain only finite numbers."""
-    if type(raw) is float and not math.isfinite(raw):
-        raise BadArgumentError(f"{path}: non-finite float is not allowed")
-    if isinstance(raw, list):
-        for i, item in enumerate(raw):
-            _validate_any_finite(item, f"{path}[{i}]")
-    elif isinstance(raw, dict):
-        for k, v in raw.items():
-            if type(k) is not str:
-                raise BadArgumentError(f"{path}: object keys must be strings")
-            _validate_any_finite(v, f"{path}.{k}")
+    pending = [raw]
+    while pending:
+        node = pending.pop()
+        if type(node) is float:
+            if not math.isfinite(node):
+                raise _untyped_error(raw, path)
+        elif isinstance(node, list):
+            pending.extend([item for item in node if type(item) not in _JSON_LEAVES])
+        elif isinstance(node, dict):
+            for key in node:
+                if type(key) is not str:
+                    raise _untyped_error(raw, path)
+            pending.extend([item for item in node.values() if type(item) not in _JSON_LEAVES])
     return raw
+
+
+def _untyped_error(raw: Any, path: str) -> BadArgumentError:
+    """The first fault ``_validate_any_finite`` found, with the path to it."""
+    pending = [(raw, path)]
+    while pending:
+        node, at = pending.pop()
+        if type(node) is float and not math.isfinite(node):
+            return BadArgumentError(f"{at}: non-finite float is not allowed")
+        if isinstance(node, list):
+            pending.extend([(item, f"{at}[{i}]") for i, item in enumerate(node)][::-1])
+        elif isinstance(node, dict):
+            if any(type(key) is not str for key in node):
+                return BadArgumentError(f"{at}: object keys must be strings")
+            pending.extend([(item, f"{at}.{key}") for key, item in node.items()][::-1])
+    return BadArgumentError(f"{path}: not a JSON value")
 
 
 def _resolve_class_hints(cls: type) -> dict[str, Any]:
@@ -3025,6 +3130,14 @@ def _resolve_class_hints(cls: type) -> dict[str, Any]:
         return getattr(cls, "__annotations__", {})
 
 
+def _unsafe_integer(value: int, path: str) -> BadArgumentError:
+    # Python writes out no integer of more digits than its limit.
+    size = str(value) if value.bit_length() < 1000 else f"of {value.bit_length()} bits"
+    return BadArgumentError(
+        f"{path}: integer {size} outside safe range [{MIN_SAFE_INT}, {MAX_SAFE_INT}]"
+    )
+
+
 def _to_finite_float(value: int | float, path: str) -> float:
     try:
         fval = float(value)
@@ -3035,7 +3148,7 @@ def _to_finite_float(value: int | float, path: str) -> float:
     return fval
 
 
-def _value_matches_branch(value: Any, branch: Any) -> bool:
+def _value_matches_branch(value: Any, branch: Any, reads: _Reads) -> bool:
     base = _strip_annotated(branch)
     if base is Any or isinstance(base, typing.TypeVar):
         return True
@@ -3068,7 +3181,7 @@ def _value_matches_branch(value: Any, branch: Any) -> bool:
         return isinstance(value, dict)
     if isinstance(base, type) and issubclass(base, BaseModel):
         return isinstance(value, BaseModel) and PydanticModelAdapter.is_compatible_model(
-            value, base
+            value, base, reads.field
         )
     dc_match = DataclassAdapter.is_dataclass_hint(base)
     if dc_match is not None:
@@ -3086,17 +3199,218 @@ def to_wire_json(value: Any, path: str = "value", *, hint: Any = Any) -> Any:
     omitted, ``Field(exclude=True)`` is honored, and ``int`` values in
     ``float`` positions (including nested ``list[float]`` or ``-> float``) are
     converted to finite IEEE-754 floats.
+
+    A value with more than 256 arrays and objects inside each other, one that
+    contains itself included, is a ``BadArgumentError``: no message can hold it.
     """
-    return _to_wire_json(value, path, hint=hint, exact=False)
+    try:
+        encoded = _encode(value, path, hint, False, 0, _Reads())
+        return _run_encoders(encoded) if type(encoded) is types.GeneratorType else encoded
+    except _jsontext.NestingError:
+        raise _jsontext.NestingError(path) from None
+    except (BadArgumentError, ContractBindingError):
+        raise
+    except Exception as exc:
+        # The value's own code failed: an iterator, a property, a serializer.
+        raise _unencodable(value, path, exc) from exc
 
 
-def _to_wire_json(
-    value: Any,
-    path: str = "value",
-    *,
-    hint: Any = Any,
-    exact: bool = False,
-) -> Any:
+def _unencodable(value: Any, path: str, exc: Exception) -> BadArgumentError:
+    # Unlike ``str(exc)``, this gives a text even when the exception's own fails.
+    reason = "".join(traceback.format_exception_only(exc)).strip()
+    return BadArgumentError(f"{path}: {type(value).__name__} cannot be encoded: {reason}")
+
+
+# Encoding one value gives the encoded value or, for one with values inside, its
+# encoder: a generator that yields the encoder of each inner value, is sent what
+# that gives, and returns the encoded whole. ``_run_encoders`` keeps the open
+# encoders in a list, so a value's nesting takes nothing from the caller's stack.
+# ``depth`` is the number of arrays and objects open around the value; for the
+# encoder of an array or object it counts that one too. ``reads`` holds what
+# values of an author's own class gave, even on a failed attempt.
+type _Encoder = Generator[_Encoder, Any, Any]
+
+# More open encoders than any value within the nesting limit needs: a value that
+# contains itself with no array or object in between (a ``RootModel`` can) ends here.
+_MAX_ENCODERS = 16 * _jsontext.MAX_NESTING
+
+
+def _run_encoders(encoder: _Encoder) -> Any:
+    opened = [encoder]
+    value: Any = None
+    error: BaseException | None = None
+    while True:
+        try:
+            inner = opened[-1].send(value) if error is None else opened[-1].throw(error)
+        except StopIteration as done:
+            opened.pop()
+            if not opened:
+                return done.value
+            value, error = done.value, None
+        except BaseException as exc:
+            opened.pop()
+            if not opened:
+                error = None  # this frame is in the exception's traceback
+                raise
+            value, error = None, exc
+        else:
+            if len(opened) >= _MAX_ENCODERS:
+                raise _jsontext.NestingError()
+            opened.append(inner)
+            value, error = None, None
+
+
+def _encode_items(items: Any, exact: bool, depth: int, reads: _Reads) -> _Encoder:
+    """The array of ``items``: each its value, path and hint."""
+    if depth > _jsontext.MAX_NESTING:
+        raise _jsontext.NestingError()
+    out: list[Any] = []
+    for item, path, hint in items:
+        encoded = _encode(item, path, hint, exact, depth, reads)
+        out.append((yield encoded) if type(encoded) is types.GeneratorType else encoded)
+    return out
+
+
+def _encode_members(members: Any, exact: bool, depth: int, reads: _Reads) -> _Encoder:
+    """The object of ``members``: each its name, value, path and hint."""
+    if depth > _jsontext.MAX_NESTING:
+        raise _jsontext.NestingError()
+    out: dict[str, Any] = {}
+    for name, item, path, hint in members:
+        if name in out:
+            raise BadArgumentError(f"{path}: the name is given more than once")
+        encoded = _encode(item, path, hint, exact, depth, reads)
+        out[name] = (yield encoded) if type(encoded) is types.GeneratorType else encoded
+    return out
+
+
+def _encode_root(root: tuple[Any, str, Any], exact: bool, depth: int, reads: _Reads) -> _Encoder:
+    """What a ``RootModel`` holds: its value, path and hint."""
+    encoded = _encode(*root, exact, depth, reads)
+    return (yield encoded) if type(encoded) is types.GeneratorType else encoded
+
+
+_PLAIN_CONTAINERS = frozenset({dict, list, tuple, set, frozenset, collections.deque})
+
+
+class _Reads:
+    """A union can try the same value several ways. Reuse what the author gave,
+    including a failure. Keep the owner alive so its id cannot be reused.
+    """
+
+    def __init__(self) -> None:
+        self._cache: dict[tuple[int, str, str], tuple[Any, Any, Exception | None]] = {}
+
+    def _once(self, owner: Any, kind: str, name: str, read: Callable[[], Any]) -> Any:
+        key = (id(owner), kind, name)
+        if key in self._cache:
+            _, result, error = self._cache[key]
+            if error is not None:
+                raise error
+            return result
+        try:
+            result = read()
+        except Exception as exc:
+            self._cache[key] = (owner, None, exc)
+            raise
+        self._cache[key] = (owner, result, None)
+        return result
+
+    def field(self, owner: Any, name: str) -> Any:
+        return self._once(owner, "field", name, lambda: getattr(owner, name))
+
+    def present(self, value: dict[Any, Any], name: str) -> bool:
+        if type(value) is dict:
+            return name in value
+        return self._once(value, "present", name, lambda: name in value)
+
+    def entry(self, value: dict[Any, Any], name: str) -> Any:
+        if type(value) is dict:
+            return value[name]
+        return self._once(value, "entry", name, lambda: value[name])
+
+    def entries(self, value: dict[Any, Any]) -> Iterable[tuple[Any, Any]]:
+        entries = self.items(value, value.items)
+        if type(value) is dict or not _uses_stored_names(value):
+            return entries
+        # A TypedDict looks up a key. Plain dict.items() sees the stored value.
+        # Reuse the first observation when another branch changes the access path.
+        return (
+            (k, self._once(value, "entry", k, lambda v=v: v))
+            for k, v in entries
+        )
+
+    def items(self, value: Any, iterate: Callable[[], Iterable[Any]]) -> Iterable[Any]:
+        if type(value) in _PLAIN_CONTAINERS:
+            return iterate()
+        return self._once(value, "items", "", lambda: list(iterate()))
+
+
+def _uses_stored_names(value: dict[Any, Any]) -> bool:
+    cls = type(value)
+    return cls.items is dict.items and cls.__iter__ is dict.__iter__
+
+
+def _as_dict(value: dict[Any, Any], path: str, reads: _Reads) -> dict[Any, Any]:
+    """``value`` to look names up in: for a subclass that iterates in its own way,
+    what its ``items`` gives, as where no names are declared."""
+    if _uses_stored_names(value):
+        return value
+    out: dict[Any, Any] = {}
+    for name, item in reads.items(value, value.items):
+        if name in out:
+            raise BadArgumentError(f"{path}[{name!r}]: the name is given more than once")
+        out[name] = item
+    return out
+
+
+def _array_items(items: Any, path: str, hints: Any) -> Any:
+    for i, (item, hint) in enumerate(zip(items, hints, strict=False)):
+        yield item, f"{path}[{i}]", hint
+
+
+def _map_members(entries: Any, path: str, hint: Any) -> Any:
+    for k, v in entries:
+        if type(k) is not str:
+            raise BadArgumentError(f"{path}: map key must be string, got {type(k).__name__}")
+        yield k, v, f"{path}[{k!r}]", hint
+
+
+def _encode_union(
+    value: Any, path: str, args: tuple[Any, ...], exact: bool, depth: int, reads: _Reads
+) -> _Encoder:
+    concrete = [b for b in args if b is not type(None) and not _is_wildcard_branch(b)]
+    wildcards = [b for b in args if b is not type(None) and _is_wildcard_branch(b)]
+    last_err: Exception | None = None
+    # How specific a ``TypedDict`` is for a dict depends on the names it gives.
+    named = _as_dict(value, path, reads) if isinstance(value, dict) else value
+
+    # Pass 1 prefers complete exact matches across the entire subtree. Pass 2,
+    # only when the caller does not require an exact match, allows field projection.
+    for exactly in (True,) if exact else (True, False):
+        for branch in concrete if exactly else _order_branches_for_projection(concrete, named):
+            if not _value_matches_branch(value, branch, reads):
+                continue
+            try:
+                encoded = _encode(value, path, branch, exactly, depth, reads)
+                return (yield encoded) if type(encoded) is types.GeneratorType else encoded
+            except _jsontext.NestingError:
+                raise
+            except BadArgumentError as exc:
+                last_err = exc
+
+    # Pass 3: fall back to wildcard (Any / TypeVar) union members after concrete members.
+    if wildcards:
+        encoded = _encode(value, path, Any, False, depth, reads)
+        return (yield encoded) if type(encoded) is types.GeneratorType else encoded
+
+    if last_err is not None:
+        raise last_err
+    raise BadArgumentError(f"{path}: value of type {type(value).__name__} does not match union")
+
+
+def _encode(value: Any, path: str, hint: Any, exact: bool, depth: int, reads: _Reads) -> Any:
+    """``value`` encoded, or its encoder when it may have values inside."""
     base_hint = _strip_annotated(hint) if hint is not inspect.Parameter.empty else Any
     origin = get_origin(base_hint)
     args = get_args(base_hint)
@@ -3106,38 +3420,7 @@ def _to_wire_json(
             if type(None) in args:
                 return None
             raise BadArgumentError(f"{path}: value cannot be null")
-        concrete = [b for b in args if b is not type(None) and not _is_wildcard_branch(b)]
-        wildcards = [b for b in args if b is not type(None) and _is_wildcard_branch(b)]
-        last_err: Exception | None = None
-
-        # Pass 1: prefer complete exact matches across the entire subtree.
-        for branch in concrete:
-            if not _value_matches_branch(value, branch):
-                continue
-            try:
-                return _to_wire_json(value, path, hint=branch, exact=True)
-            except BadArgumentError as exc:
-                last_err = exc
-
-        # Pass 2: only allow field projection when the caller is not requiring an exact match.
-        if not exact:
-            for branch in _order_branches_for_projection(concrete, value):
-                if not _value_matches_branch(value, branch):
-                    continue
-                try:
-                    return _to_wire_json(value, path, hint=branch, exact=False)
-                except BadArgumentError as exc:
-                    last_err = exc
-
-        # Pass 3: fall back to wildcard (Any / TypeVar) union members after concrete members.
-        if wildcards:
-            return _to_wire_json(value, path, hint=Any, exact=False)
-
-        if last_err is not None:
-            raise last_err
-        raise BadArgumentError(
-            f"{path}: value of type {type(value).__name__} does not match union"
-        )
+        return _encode_union(value, path, args, exact, depth, reads)
 
     is_typed_hint = base_hint is not Any and not isinstance(base_hint, typing.TypeVar)
 
@@ -3168,9 +3451,7 @@ def _to_wire_json(
             if type(value) is not int:
                 raise BadArgumentError(f"{path}: expected integer, got {type(value).__name__}")
             if value < MIN_SAFE_INT or value > MAX_SAFE_INT:
-                raise BadArgumentError(
-                    f"{path}: integer {value} outside safe range [{MIN_SAFE_INT}, {MAX_SAFE_INT}]"
-                )
+                raise _unsafe_integer(value, path)
             return value
         if base_hint is float:
             if type(value) not in (int, float):
@@ -3191,22 +3472,32 @@ def _to_wire_json(
                 )
             return _enum_wire_value(value)
         if isinstance(base_hint, type) and issubclass(base_hint, RootModel):
-            return PydanticModelAdapter.encode_root_model(
-                value,
-                base_hint,
-                path,
-                encode_field=_to_wire_json,
-                resolve_hints=_resolve_class_hints,
-                exact=exact,
+            return _encode_root(
+                PydanticModelAdapter.root_member(
+                    value,
+                    base_hint,
+                    path,
+                    read_field=reads.field,
+                    resolve_hints=_resolve_class_hints,
+                    exact=exact,
+                ),
+                exact,
+                depth,
+                reads,
             )
         if isinstance(base_hint, type) and issubclass(base_hint, BaseModel):
-            return PydanticModelAdapter.encode_model(
-                value,
-                base_hint,
-                path,
-                encode_field=_to_wire_json,
-                resolve_hints=_resolve_class_hints,
-                exact=exact,
+            return _encode_members(
+                PydanticModelAdapter.wire_members(
+                    value,
+                    base_hint,
+                    path,
+                    read_field=reads.field,
+                    resolve_hints=_resolve_class_hints,
+                    exact=exact,
+                ),
+                exact,
+                depth + 1,
+                reads,
             )
         if (
             isinstance(base_hint, type)
@@ -3222,132 +3513,80 @@ def _to_wire_json(
                     f"{path}: {type(value).__name__} is not an exact match for {base_hint.__name__}"
                 )
             resolved = _resolve_class_hints(base_hint)
-            return [
-                _to_wire_json(
-                    getattr(value, fname),
-                    f"{path}.{fname}",
-                    hint=resolved.get(fname, Any),
-                    exact=exact,
-                )
-                for fname in base_hint._fields
-            ]
+            # Share the sequence with tuple[...] and Any branches. Reading by
+            # attribute can give a different answer from iterating the tuple.
+            names = base_hint._fields
+            fields = tuple(reads.items(value, lambda: (getattr(value, n) for n in names)))
+            if len(fields) != len(names):
+                raise BadArgumentError(f"{path}: expected tuple of length {len(names)}, got {len(fields)}")
+            return _encode_items(
+                [
+                    (field, f"{path}.{fname}", resolved.get(fname, Any))
+                    for fname, field in zip(names, fields, strict=True)
+                ],
+                exact,
+                depth + 1,
+                reads,
+            )
         dc_hint = DataclassAdapter.is_dataclass_hint(base_hint)
         if dc_hint is not None:
-            return DataclassAdapter.encode(
-                value,
-                dc_hint[0],
-                dc_hint[1],
-                path,
-                encode_field=_to_wire_json,
-                resolve_hints=_resolve_class_hints,
-                substitute_type_params=_substitute_type_params,
-                exact=exact,
+            return _encode_members(
+                DataclassAdapter.wire_members(
+                    value,
+                    dc_hint[0],
+                    dc_hint[1],
+                    path,
+                    resolve_hints=_resolve_class_hints,
+                    substitute_type_params=_substitute_type_params,
+                    read_field=reads.field,
+                    exact=exact,
+                ),
+                exact,
+                depth + 1,
+                reads,
             )
         if _is_typeddict(base_hint):
-            if not isinstance(value, dict):
-                raise BadArgumentError(
-                    f"{path}: expected dict for {base_hint.__name__}, got {type(value).__name__}"
-                )
-            resolved = _resolve_class_hints(base_hint)
-            for td_key in resolved:
-                validate_wire_field_name(base_hint.__name__, td_key, td_key)
-            required = _typeddict_required_keys(base_hint, resolved)
-            if exact:
-                for k in value:
-                    if k not in resolved:
-                        raise BadArgumentError(
-                            f"{path}: unknown field {k!r} for {base_hint.__name__}"
-                        )
-            for req_k in required:
-                if req_k not in value:
-                    raise BadArgumentError(
-                        f"{path}: missing required field {req_k!r} for {base_hint.__name__}"
-                    )
-            out_td: dict[str, Any] = {}
-            for k, fhint in resolved.items():
-                if k in value:
-                    out_td[k] = _to_wire_json(
-                        value[k],
-                        f"{path}.{k}",
-                        hint=_unwrap_field_qualifier(fhint),
-                        exact=exact,
-                    )
-            return out_td
+            return _encode_members(
+                _typeddict_members(value, base_hint, path, exact, reads), exact, depth + 1, reads
+            )
         if origin is dict or base_hint is dict:
             if not isinstance(value, dict):
                 raise BadArgumentError(f"{path}: expected dict, got {type(value).__name__}")
             val_hint = args[1] if origin is dict and len(args) == 2 else Any
-            out_dict: dict[str, Any] = {}
-            for k, v in value.items():
-                if type(k) is not str:
+            entries = reads.entries(value)
+            return _encode_members(_map_members(entries, path, val_hint), exact, depth + 1, reads)
+        for kind in (list, set, frozenset, collections.deque):
+            if origin is kind or base_hint is kind:
+                if not isinstance(value, kind):
                     raise BadArgumentError(
-                        f"{path}: map key must be string, got {type(k).__name__}"
+                        f"{path}: expected {kind.__name__}, got {type(value).__name__}"
                     )
-                out_dict[k] = _to_wire_json(
-                    v, f"{path}[{k!r}]", hint=val_hint, exact=exact
-                )
-            return out_dict
-        if origin is list or base_hint is list:
-            if not isinstance(value, list):
-                raise BadArgumentError(f"{path}: expected list, got {type(value).__name__}")
-            elem_hint = args[0] if origin is list and args else Any
-            return [
-                _to_wire_json(item, f"{path}[{i}]", hint=elem_hint, exact=exact)
-                for i, item in enumerate(value)
-            ]
-        if origin is set or base_hint is set:
-            if not isinstance(value, set):
-                raise BadArgumentError(f"{path}: expected set, got {type(value).__name__}")
-            elem_hint = args[0] if origin is set and args else Any
-            return [
-                _to_wire_json(item, f"{path}[{i}]", hint=elem_hint, exact=exact)
-                for i, item in enumerate(value)
-            ]
-        if origin is frozenset or base_hint is frozenset:
-            if not isinstance(value, frozenset):
-                raise BadArgumentError(f"{path}: expected frozenset, got {type(value).__name__}")
-            elem_hint = args[0] if origin is frozenset and args else Any
-            return [
-                _to_wire_json(item, f"{path}[{i}]", hint=elem_hint, exact=exact)
-                for i, item in enumerate(value)
-            ]
-        if origin is collections.deque or base_hint is collections.deque:
-            if not isinstance(value, collections.deque):
-                raise BadArgumentError(f"{path}: expected deque, got {type(value).__name__}")
-            elem_hint = args[0] if origin is collections.deque and args else Any
-            return [
-                _to_wire_json(item, f"{path}[{i}]", hint=elem_hint, exact=exact)
-                for i, item in enumerate(value)
-            ]
+                elem_hint = args[0] if origin is kind and args else Any
+                items = reads.items(value, value.__iter__)
+                hints = itertools.repeat(elem_hint)
+                return _encode_items(_array_items(items, path, hints), exact, depth + 1, reads)
         if origin is tuple or base_hint is tuple:
             if not isinstance(value, (tuple, list)):
                 raise BadArgumentError(f"{path}: expected tuple, got {type(value).__name__}")
+            # The length that counts is that of what is sent.
+            items = tuple(reads.items(value, value.__iter__))
+            item_hints: Any = itertools.repeat(Any)
             if origin is tuple and args:
                 if len(args) == 2 and args[1] is Ellipsis:
-                    return [
-                        _to_wire_json(item, f"{path}[{i}]", hint=args[0], exact=exact)
-                        for i, item in enumerate(value)
-                    ]
-                if len(value) != len(args):
+                    item_hints = itertools.repeat(args[0])
+                elif len(items) != len(args):
                     raise BadArgumentError(
-                        f"{path}: expected tuple of length {len(args)}, got {len(value)}"
+                        f"{path}: expected tuple of length {len(args)}, got {len(items)}"
                     )
-                return [
-                    _to_wire_json(item, f"{path}[{i}]", hint=elem_hint, exact=exact)
-                    for i, (item, elem_hint) in enumerate(zip(value, args, strict=True))
-                ]
-            return [
-                _to_wire_json(item, f"{path}[{i}]", hint=Any, exact=exact)
-                for i, item in enumerate(value)
-            ]
+                else:
+                    item_hints = args
+            return _encode_items(_array_items(items, path, item_hints), exact, depth + 1, reads)
 
     if type(value) is bool:
         return value
     if type(value) is int:
         if value < MIN_SAFE_INT or value > MAX_SAFE_INT:
-            raise BadArgumentError(
-                f"{path}: integer {value} outside safe range [{MIN_SAFE_INT}, {MAX_SAFE_INT}]"
-            )
+            raise _unsafe_integer(value, path)
         return value
     if type(value) is float:
         return _to_finite_float(value, path)
@@ -3358,55 +3597,54 @@ def _to_wire_json(
     if isinstance(value, enum.Enum):
         return _enum_wire_value(value)
 
-    if isinstance(value, RootModel):
-        return PydanticModelAdapter.encode_root_model(
-            value,
-            type(value),
-            path,
-            encode_field=_to_wire_json,
-            resolve_hints=_resolve_class_hints,
-            exact=exact,
-        )
-
-    if isinstance(value, BaseModel):
-        return PydanticModelAdapter.encode_model(
-            value,
-            type(value),
-            path,
-            encode_field=_to_wire_json,
-            resolve_hints=_resolve_class_hints,
-            exact=exact,
-        )
-
-    if DataclassAdapter.is_dataclass_instance(value):
-        return DataclassAdapter.encode(
-            value,
-            type(value),
-            (),
-            path,
-            encode_field=_to_wire_json,
-            resolve_hints=_resolve_class_hints,
-            substitute_type_params=_substitute_type_params,
-            exact=exact,
-        )
+    # A struct instance where no type is declared is encoded as its own type.
+    if isinstance(value, BaseModel) or DataclassAdapter.is_dataclass_instance(value):
+        return _encode(value, path, type(value), exact, depth, reads)
 
     if isinstance(value, dict):
-        out_d: dict[str, Any] = {}
-        for k, v in value.items():
-            if type(k) is not str:
-                raise BadArgumentError(f"{path}: map key must be string, got {type(k).__name__}")
-            out_d[k] = _to_wire_json(v, f"{path}[{k!r}]", hint=Any, exact=exact)
-        return out_d
+        entries = reads.entries(value)
+        return _encode_members(_map_members(entries, path, Any), exact, depth + 1, reads)
 
     if isinstance(value, (list, tuple, set, frozenset, collections.deque)):
-        return [
-            _to_wire_json(item, f"{path}[{i}]", hint=Any, exact=exact)
-            for i, item in enumerate(value)
-        ]
+        items = reads.items(value, value.__iter__)
+        hints = itertools.repeat(Any)
+        return _encode_items(_array_items(items, path, hints), exact, depth + 1, reads)
 
     # Fallback for custom Pydantic-compatible types (e.g. UUID, datetime, Path).
-    dumped = TypeAdapter(type(value)).dump_python(value, mode="json")
-    return _validate_any_finite(dumped, path)
+    try:
+        [message] = reads.items(value, lambda: [_custom.written(value)])
+    except Exception as exc:
+        raise _unencodable(value, path, exc) from exc
+    if not message.sound:
+        raise BadArgumentError(message.fault(path))
+    return _encode(message.value, path, Any, exact, depth, reads)
+
+
+def _typeddict_members(
+    value: Any, td_cls: Any, path: str, exact: bool, reads: _Reads
+) -> list[Any]:
+    if not isinstance(value, dict):
+        raise BadArgumentError(
+            f"{path}: expected dict for {td_cls.__name__}, got {type(value).__name__}"
+        )
+    value = _as_dict(value, path, reads)
+    resolved = _resolve_class_hints(td_cls)
+    for td_key in resolved:
+        validate_wire_field_name(td_cls.__name__, td_key, td_key)
+    if exact:
+        for k in value:
+            if k not in resolved:
+                raise BadArgumentError(f"{path}: unknown field {k!r} for {td_cls.__name__}")
+    for req_k in _typeddict_required_keys(td_cls, resolved):
+        if not reads.present(value, req_k):
+            raise BadArgumentError(
+                f"{path}: missing required field {req_k!r} for {td_cls.__name__}"
+            )
+    return [
+        (k, reads.entry(value, k), f"{path}.{k}", _unwrap_field_qualifier(fhint))
+        for k, fhint in resolved.items()
+        if reads.present(value, k)
+    ]
 
 
 def bind_type(hint: Any) -> None:
@@ -3443,8 +3681,12 @@ def bind_interface(interface_cls: type) -> None:
         bind_type(return_hint)
 
 
-def from_wire_json(raw: Any, hint: Any, path: str = "value") -> Any:
-    """Strictly decode a Wire 2 JSON value into the Python type ``hint`` in one pass."""
+def from_wire_json(raw: Any, hint: Any, path: str = "value", *, nesting: int | None = None) -> Any:
+    """Strictly decode a Wire 2 JSON value into the Python type ``hint`` in one pass.
+
+    ``nesting`` is how deep ``raw`` nests at most, where the message it came in
+    was read; without it the value is measured.
+    """
     hint = _unwrap_field_qualifier(hint)
     if hint is Any or hint is inspect.Parameter.empty or isinstance(hint, typing.TypeVar):
         return _validate_any_finite(raw, path)
@@ -3452,18 +3694,35 @@ def from_wire_json(raw: Any, hint: Any, path: str = "value") -> Any:
         if raw is not None:
             raise BadArgumentError(f"{path}: expected null, got {type(raw).__name__}")
         return None
-    try:
-        validator = _get_wire_validator(hint)
-    except ContractBindingError:
-        raise
-    except Exception as exc:
-        raise BadArgumentError(f"{path}: unsupported type {hint!r}: {exc}") from exc
-    try:
-        return validator.validate_python(raw)
-    except ContractBindingError:
-        raise
-    except Exception as exc:
-        raise BadArgumentError(f"{path}: {exc}") from exc
+
+    def decode(value: Any) -> Any:
+        try:
+            validator = _get_wire_validator(hint).current
+        except ContractBindingError:
+            raise
+        except Exception as exc:
+            raise BadArgumentError(f"{path}: unsupported type {hint!r}: {exc}") from exc
+        try:
+            return validator.validate_python(value)
+        except (ContractBindingError, _stack.NoThreadError):
+            raise
+        except ValidationError as exc:
+            if _stack.in_deep_value():
+                nested = _nested_error(exc)
+                raise BadArgumentError(f"{_jsontext.place(path, nested.steps)}: {nested}") from exc
+            raise BadArgumentError(f"{path}: {exc}") from exc
+        except Exception as exc:
+            raise BadArgumentError(f"{path}: {exc}") from exc
+
+    if nesting is None:
+        deep = _stack.nests_more_than(raw, _stack.ORDINARY_NESTING)
+    else:
+        deep = nesting > _stack.ORDINARY_NESTING
+    if deep:
+        return _stack.deep(decode, raw)
+    if _stack.nearly_full():
+        return _stack.on_fresh_stack(decode, raw)
+    return decode(raw)
 
 
 def _hints_for(interface_cls: type, method_name: str) -> tuple[dict[str, Any], Any]:
@@ -3530,12 +3789,14 @@ def decode_call(
     envelope: dict[str, Any],
     *,
     apply_defaults: bool = True,
+    nesting: int | None = None,
 ) -> dict[str, Any]:
     """Strictly decode a Wire 2 ``{"args": {...}}`` envelope into method kwargs.
 
     When ``apply_defaults`` is True (the default for server dispatch), omitted
     optional parameters are populated from the ``@wagon`` interface's declared
     defaults so providers cannot silently diverge from the interface contract.
+    ``nesting`` is how deep the message nests (see ``from_wire_json``).
     """
     param_hints, _ = _hints_for(interface_cls, method_name)
     sig: inspect.Signature = interface_cls.__caravan_methods__[method_name]
@@ -3552,7 +3813,7 @@ def decode_call(
     decoded: dict[str, Any] = {}
     for name, param in declared.items():
         if name in raw_args:
-            decoded[name] = from_wire_json(raw_args[name], param_hints[name], name)
+            decoded[name] = from_wire_json(raw_args[name], param_hints[name], name, nesting=nesting)
         elif param.default is inspect.Parameter.empty:
             raise BadArgumentError(f"missing required parameter {name!r}")
         elif apply_defaults:
@@ -3566,10 +3827,12 @@ def encode_return(interface_cls: type, method_name: str, value: Any) -> Any:
     return to_wire_json(value, "result", hint=return_hint)
 
 
-def decode_return(interface_cls: type, method_name: str, raw: Any) -> Any:
+def decode_return(
+    interface_cls: type, method_name: str, raw: Any, *, nesting: int | None = None
+) -> Any:
     """Decode a Wire 2 JSON result value using the method's return annotation."""
     _, return_hint = _hints_for(interface_cls, method_name)
-    return from_wire_json(raw, return_hint, "result")
+    return from_wire_json(raw, return_hint, "result", nesting=nesting)
 
 
 def _clear_cache() -> None:

@@ -19,13 +19,16 @@
 //!   unsent, because the provider must read it; after the body is sent, the
 //!   answer is `200` with a `null` result.
 //!
-//! It prints what it observed and exits `0` only if both hold. It uses only
-//! the standard library: no client of the SDK is involved.
+//! It prints what it observed and exits `0` only if both hold. The calls use only
+//! the standard library: no client of the SDK is involved. The refusal's body is
+//! read by the SDK's decoder, which holds it to every rule of the wire.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
+
+use caravan_rpc::codec;
 
 const TOKEN: &str = "unsent-body-token";
 const BODY: &str = r#"{"args":{}}"#;
@@ -80,7 +83,13 @@ fn free_port() -> Result<u16, String> {
 /// An HTTP/1.1 answer: its status and its body.
 struct Answer {
     status: u16,
-    body: String,
+    body: Vec<u8>,
+}
+
+impl std::fmt::Display for Answer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "HTTP {} {}", self.status, String::from_utf8_lossy(&self.body))
+    }
 }
 
 /// Read one answer from `stream`: the head, then as many body bytes as its
@@ -120,7 +129,10 @@ fn read_answer(stream: &mut TcpStream) -> std::io::Result<Answer> {
             while body.len() < len {
                 let n = stream.read(&mut chunk)?;
                 if n == 0 {
-                    break;
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        format!("the connection closed after {} of {len} bytes of an answer's body", body.len()),
+                    ));
                 }
                 body.extend_from_slice(&chunk[..n]);
             }
@@ -130,10 +142,7 @@ fn read_answer(stream: &mut TcpStream) -> std::io::Result<Answer> {
             stream.read_to_end(&mut body)?;
         }
     }
-    Ok(Answer {
-        status,
-        body: String::from_utf8_lossy(&body).into_owned(),
-    })
+    Ok(Answer { status, body })
 }
 
 fn wait_healthy(port: u16, deadline: Duration) -> Result<(), String> {
@@ -203,25 +212,27 @@ fn refused_without_body(port: u16, header: &str, identity: &str) -> Result<(), S
         format!("{header}: no answer while the body was unsent ({e}): the provider waited for the body")
     })?;
     println!(
-        "refused {header}: answered with 0 of {} body bytes sent: HTTP {} {}",
-        BODY.len(),
-        answer.status,
-        answer.body
+        "refused {header}: answered with 0 of {} body bytes sent: {answer}",
+        BODY.len()
     );
+    is_the_refusal(&answer, identity).map_err(|e| format!("{header}: {e}"))
+}
+
+/// Whether `answer` is the whole refusal of a caller of another version, naming
+/// `identity` once.
+fn is_the_refusal(answer: &Answer, identity: &str) -> Result<(), String> {
     if answer.status != 400 {
-        return Err(format!("{header}: expected HTTP 400, got {}", answer.status));
+        return Err(format!("expected HTTP 400, got {}", answer.status));
     }
-    let value: serde_json::Value =
-        serde_json::from_str(&answer.body).map_err(|e| format!("{header}: the answer is not JSON: {e}"))?;
-    let code = value["error"]["code"].as_str().unwrap_or_default();
+    let (code, message) = codec::parse_error_envelope(&answer.body)
+        .ok_or_else(|| format!("the body is not a whole error envelope: {answer}"))?;
     if code != "interface-mismatch" {
-        return Err(format!("{header}: expected code interface-mismatch, got {code:?}"));
+        return Err(format!("expected code interface-mismatch, got {code:?}"));
     }
-    let message = value["error"]["message"].as_str().unwrap_or_default();
-    let n = token_count(message, identity);
+    let n = token_count(&message, identity);
     if n != 1 {
         return Err(format!(
-            "{header}: the message {message:?} names {identity} {n} time(s) as a token, expected once"
+            "the message {message:?} names {identity} {n} time(s) as a token, expected once"
         ));
     }
     Ok(())
@@ -251,10 +262,9 @@ fn served_reads_body(port: u16, header: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let answer = read_answer(&mut stream).map_err(|e| format!("{header}: {e}"))?;
     println!(
-        "served {header}: no answer within 1s while the body was unsent; after it: HTTP {} {}",
-        answer.status, answer.body
+        "served {header}: no answer within 1s while the body was unsent; after it: {answer}"
     );
-    if answer.status != 200 || answer.body != r#"{"ok":true,"result":null}"# {
+    if answer.status != 200 || answer.body != br#"{"ok":true,"result":null}"# {
         return Err(format!("{header}: expected HTTP 200 with a null result"));
     }
     Ok(())
@@ -287,4 +297,49 @@ fn main() {
         std::process::exit(1);
     }
     println!("OK: {} was refused before a body byte was read", cli.refused);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const IDENTITY: &str = "Conformance@1.2.0";
+
+    fn read(status: u16, body: &[u8]) -> Result<(), String> {
+        is_the_refusal(&Answer { status, body: body.to_vec() }, IDENTITY)
+    }
+
+    #[test]
+    fn only_a_whole_error_envelope_is_the_refusal() {
+        let refusal = r#"{"ok":false,"error":{"code":"interface-mismatch","message":"serves Conformance@1.2.0"}}"#;
+        assert_eq!(read(400, refusal.as_bytes()), Ok(()));
+        assert!(read(404, refusal.as_bytes()).is_err());
+        for (part, broken) in [
+            (r#""message""#, r#""message":"m","message""#),
+            (r#""code""#, r#""code":"c","code""#),
+            (r#""ok":false"#, r#""ok":true,"ok":false"#),
+            (r#""ok":false,"#, ""),
+            (r#""ok":false"#, r#""ok":false,"more":1"#),
+            ("serves", r"\ud800"),
+            ("interface-mismatch", "bad-request"),
+            ("1.2.0", "1.2.1"),
+        ] {
+            let body = refusal.replace(part, broken);
+            assert_ne!(body, refusal);
+            assert!(read(400, body.as_bytes()).is_err(), "{body}");
+        }
+        let (head, tail) = refusal.as_bytes().split_at(refusal.find("serves").unwrap());
+        let not_utf8 = [head, b"\xff", tail].concat();
+        assert!(read(400, &not_utf8).is_err());
+    }
+
+    #[test]
+    fn an_answer_cut_short_is_no_answer() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut caller = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut provider, _) = listener.accept().unwrap();
+        provider.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 3\r\n\r\n{}").unwrap();
+        drop(provider);
+        assert!(read_answer(&mut caller).is_err());
+    }
 }

@@ -1,15 +1,15 @@
 package description
 
 import (
-	"math"
 	"strconv"
-	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/paulxiep/caravan/conformance/wire/internal/jsontext"
 )
 
-// This file is step 1: the bytes as a JSON text. A small parser keeps what
-// a general JSON decoder erases (each token's bytes and position, duplicate
+// This file is step 1: the bytes as a JSON text. The scanner keeps what a
+// general JSON decoder erases (each token's bytes and position, duplicate
 // keys, lone surrogates) so that later steps can compare the file with its
 // accepted form.
 
@@ -71,348 +71,84 @@ func (n *node) getMember(key string) *member {
 
 // maxDepth is how deep arrays and objects nest, the top-level object being
 // depth 1. A container that would open at depth maxDepth+1 is refused.
-const maxDepth = 256
-
-type parser struct {
-	data  []byte
-	pos   int
-	toks  []token
-	err   *Diagnostic
-	depth int // arrays and objects open around p.pos
-}
-
-// open enters an array or object at p.pos, refusing one that would nest
-// deeper than maxDepth.
-func (p *parser) open(read func() *node) *node {
-	if p.depth == maxDepth {
-		p.fail(p.pos, "arrays and objects nested deeper than 256")
-		return nil
-	}
-	p.depth++
-	n := read()
-	p.depth--
-	return n
-}
+const maxDepth = jsontext.MaxDepth
 
 // parse reads one JSON value from data[start:] followed only by whitespace.
 func parse(data []byte, start int) (*node, []token, *Diagnostic) {
-	p := &parser{data: data, pos: start}
-	p.skipSpace()
-	root := p.value()
-	if p.err != nil {
-		return nil, nil, p.err
-	}
-	p.skipSpace()
-	if p.pos != len(data) {
-		return nil, nil, p.fail(p.pos, "content after the JSON value")
-	}
-	return root, p.toks, nil
-}
-
-func (p *parser) fail(at int, what string) *Diagnostic {
-	if p.err == nil {
-		p.err = newDiag(p.data, at, RuleJSONSyntax, "JSON",
-			"the file is not one JSON value: "+what+"; correct the JSON syntax")
-	}
-	return p.err
-}
-
-func (p *parser) skipSpace() {
-	for p.pos < len(p.data) {
-		switch p.data[p.pos] {
-		case ' ', '\t', '\n', '\r':
-			p.pos++
-		default:
-			return
+	var (
+		sc   = jsontext.NewScanner(string(data), start)
+		toks []token
+		root *node
+		open []*node // the arrays and objects around the token, outermost first
+	)
+	for t, ok := sc.Next(); ok; t, ok = sc.Next() {
+		at := len(toks)
+		toks = append(toks, token{t.Start, t.End})
+		var in *node
+		if len(open) > 0 {
+			in = open[len(open)-1]
 		}
-	}
-}
-
-func (p *parser) emit(start, end int) int {
-	p.toks = append(p.toks, token{start, end})
-	return len(p.toks) - 1
-}
-
-func (p *parser) value() *node {
-	if p.pos >= len(p.data) {
-		p.fail(p.pos, "the file ends where a value belongs")
-		return nil
-	}
-	switch c := p.data[p.pos]; {
-	case c == '{':
-		return p.open(p.object)
-	case c == '[':
-		return p.open(p.array)
-	case c == '"':
-		return p.string()
-	case c == '-' || (c >= '0' && c <= '9'):
-		return p.number()
-	default:
-		for _, lit := range [...]struct {
-			text string
-			k    kind
-		}{{"true", kTrue}, {"false", kFalse}, {"null", kNull}} {
-			if strings.HasPrefix(string(p.data[p.pos:min(len(p.data), p.pos+len(lit.text))]), lit.text) {
-				t := p.emit(p.pos, p.pos+len(lit.text))
-				n := &node{kind: lit.k, start: p.pos, first: t, last: t}
-				p.pos += len(lit.text)
-				return n
+		n := &node{start: t.Start, first: at, last: at}
+		switch t.Kind {
+		case jsontext.Name:
+			in.members = append(in.members, &member{key: n.text(sc, t, data)})
+			continue
+		case jsontext.Colon:
+			in.members[len(in.members)-1].colon = at
+			continue
+		case jsontext.Comma:
+			in.commas = append(in.commas, at)
+			continue
+		case jsontext.ObjectClose, jsontext.ArrayClose:
+			in.last = at
+			open = open[:len(open)-1]
+			continue
+		case jsontext.ObjectOpen:
+			n.kind = kObject
+			open = append(open, n)
+		case jsontext.ArrayOpen:
+			n.kind = kArray
+			open = append(open, n)
+		case jsontext.String:
+			n.text(sc, t, data)
+		case jsontext.Number:
+			n.kind, n.raw = kNumber, string(data[t.Start:t.End])
+			f, err := strconv.ParseFloat(n.raw, 64)
+			if err != nil {
+				return nil, nil, syntaxDiag(data, t.Start, "a number outside the range of an IEEE-754 double")
 			}
+			n.num = f
+		case jsontext.True:
+			n.kind = kTrue
+		case jsontext.False:
+			n.kind = kFalse
+		case jsontext.Null:
+			n.kind = kNull
 		}
-		p.fail(p.pos, "an unexpected character where a value belongs")
-		return nil
-	}
-}
-
-func (p *parser) object() *node {
-	n := &node{kind: kObject, start: p.pos}
-	n.first = p.emit(p.pos, p.pos+1)
-	p.pos++
-	p.skipSpace()
-	if p.pos < len(p.data) && p.data[p.pos] == '}' {
-		n.last = p.emit(p.pos, p.pos+1)
-		p.pos++
-		return n
-	}
-	for {
-		if p.pos >= len(p.data) || p.data[p.pos] != '"' {
-			p.fail(p.pos, "a key (a string) expected")
-			return nil
-		}
-		key := p.string()
-		if p.err != nil {
-			return nil
-		}
-		p.skipSpace()
-		if p.pos >= len(p.data) || p.data[p.pos] != ':' {
-			p.fail(p.pos, "a colon expected after the key")
-			return nil
-		}
-		colon := p.emit(p.pos, p.pos+1)
-		p.pos++
-		p.skipSpace()
-		v := p.value()
-		if p.err != nil {
-			return nil
-		}
-		n.members = append(n.members, &member{key: key, colon: colon, value: v})
-		p.skipSpace()
-		if p.pos >= len(p.data) {
-			p.fail(p.pos, "the file ends inside an object")
-			return nil
-		}
-		switch p.data[p.pos] {
-		case ',':
-			n.commas = append(n.commas, p.emit(p.pos, p.pos+1))
-			p.pos++
-			p.skipSpace()
-		case '}':
-			n.last = p.emit(p.pos, p.pos+1)
-			p.pos++
-			return n
-		default:
-			p.fail(p.pos, "a comma or '}' expected")
-			return nil
-		}
-	}
-}
-
-func (p *parser) array() *node {
-	n := &node{kind: kArray, start: p.pos}
-	n.first = p.emit(p.pos, p.pos+1)
-	p.pos++
-	p.skipSpace()
-	if p.pos < len(p.data) && p.data[p.pos] == ']' {
-		n.last = p.emit(p.pos, p.pos+1)
-		p.pos++
-		return n
-	}
-	for {
-		v := p.value()
-		if p.err != nil {
-			return nil
-		}
-		n.elems = append(n.elems, v)
-		p.skipSpace()
-		if p.pos >= len(p.data) {
-			p.fail(p.pos, "the file ends inside a list")
-			return nil
-		}
-		switch p.data[p.pos] {
-		case ',':
-			n.commas = append(n.commas, p.emit(p.pos, p.pos+1))
-			p.pos++
-			p.skipSpace()
-		case ']':
-			n.last = p.emit(p.pos, p.pos+1)
-			p.pos++
-			return n
-		default:
-			p.fail(p.pos, "a comma or ']' expected")
-			return nil
-		}
-	}
-}
-
-func hexVal(b byte) (rune, bool) {
-	switch {
-	case b >= '0' && b <= '9':
-		return rune(b - '0'), true
-	case b >= 'a' && b <= 'f':
-		return rune(b-'a') + 10, true
-	case b >= 'A' && b <= 'F':
-		return rune(b-'A') + 10, true
-	}
-	return 0, false
-}
-
-// hex4 reads four hexadecimal digits at data[at:].
-func (p *parser) hex4(at int) (rune, bool) {
-	if at+4 > len(p.data) {
-		return 0, false
-	}
-	var r rune
-	for i := 0; i < 4; i++ {
-		v, ok := hexVal(p.data[at+i])
-		if !ok {
-			return 0, false
-		}
-		r = r<<4 | v
-	}
-	return r, true
-}
-
-func (p *parser) string() *node {
-	start := p.pos
-	p.pos++
-	var b strings.Builder
-	lone := false
-	for {
-		if p.pos >= len(p.data) {
-			p.fail(p.pos, "the file ends inside a string")
-			return nil
-		}
-		c := p.data[p.pos]
 		switch {
-		case c == '"':
-			p.pos++
-			t := p.emit(start, p.pos)
-			return &node{kind: kString, start: start, first: t, last: t,
-				str: b.String(), lone: lone, raw: string(p.data[start:p.pos])}
-		case c < 0x20:
-			p.fail(p.pos, "a control character written raw in a string")
-			return nil
-		case c == '\\':
-			if p.pos+1 >= len(p.data) {
-				p.fail(p.pos, "the file ends inside an escape")
-				return nil
-			}
-			e := p.data[p.pos+1]
-			switch e {
-			case '"', '\\', '/':
-				b.WriteByte(e)
-				p.pos += 2
-			case 'b':
-				b.WriteByte('\b')
-				p.pos += 2
-			case 'f':
-				b.WriteByte('\f')
-				p.pos += 2
-			case 'n':
-				b.WriteByte('\n')
-				p.pos += 2
-			case 'r':
-				b.WriteByte('\r')
-				p.pos += 2
-			case 't':
-				b.WriteByte('\t')
-				p.pos += 2
-			case 'u':
-				r, ok := p.hex4(p.pos + 2)
-				if !ok {
-					p.fail(p.pos, "a \\u escape without four hexadecimal digits")
-					return nil
-				}
-				p.pos += 6
-				switch {
-				case utf16.IsSurrogate(r) && r < 0xDC00:
-					// A high surrogate: a low one must follow as an escape.
-					if p.pos+1 < len(p.data) && p.data[p.pos] == '\\' && p.data[p.pos+1] == 'u' {
-						if r2, ok := p.hex4(p.pos + 2); ok && r2 >= 0xDC00 && r2 <= 0xDFFF {
-							b.WriteRune(utf16.DecodeRune(r, r2))
-							p.pos += 6
-							continue
-						}
-					}
-					lone = true
-					b.WriteRune(utf8.RuneError)
-				case utf16.IsSurrogate(r):
-					lone = true
-					b.WriteRune(utf8.RuneError)
-				default:
-					b.WriteRune(r)
-				}
-			default:
-				p.fail(p.pos, "an unknown escape")
-				return nil
-			}
+		case in == nil:
+			root = n
+		case in.kind == kObject:
+			in.members[len(in.members)-1].value = n
 		default:
-			b.WriteByte(c)
-			p.pos++
+			in.elems = append(in.elems, n)
 		}
 	}
+	if f := sc.Fault(); f != nil {
+		return nil, nil, syntaxDiag(data, f.At, f.In("the file"))
+	}
+	return root, toks, nil
 }
 
-func (p *parser) number() *node {
-	start := p.pos
-	d := p.data
-	i := p.pos
-	if i < len(d) && d[i] == '-' {
-		i++
-	}
-	switch {
-	case i < len(d) && d[i] == '0':
-		i++
-	case i < len(d) && d[i] >= '1' && d[i] <= '9':
-		for i < len(d) && d[i] >= '0' && d[i] <= '9' {
-			i++
-		}
-	default:
-		p.fail(i, "a digit expected in a number")
-		return nil
-	}
-	if i < len(d) && d[i] == '.' {
-		i++
-		if i >= len(d) || d[i] < '0' || d[i] > '9' {
-			p.fail(i, "a digit expected after the decimal point")
-			return nil
-		}
-		for i < len(d) && d[i] >= '0' && d[i] <= '9' {
-			i++
-		}
-	}
-	if i < len(d) && (d[i] == 'e' || d[i] == 'E') {
-		i++
-		if i < len(d) && (d[i] == '+' || d[i] == '-') {
-			i++
-		}
-		if i >= len(d) || d[i] < '0' || d[i] > '9' {
-			p.fail(i, "a digit expected in the exponent")
-			return nil
-		}
-		for i < len(d) && d[i] >= '0' && d[i] <= '9' {
-			i++
-		}
-	}
-	raw := string(d[start:i])
-	f, err := strconv.ParseFloat(raw, 64)
-	if err != nil || math.IsInf(f, 0) {
-		p.fail(start, "a number outside the range of an IEEE-754 double")
-		return nil
-	}
-	p.pos = i
-	t := p.emit(start, i)
-	return &node{kind: kNumber, start: start, first: t, last: t, raw: raw, num: f}
+// text makes n the string node of token t.
+func (n *node) text(sc *jsontext.Scanner, t jsontext.Token, data []byte) *node {
+	n.kind, n.str, n.lone, n.raw = kString, sc.Text(t), t.Lone, string(data[t.Start:t.End])
+	return n
+}
+
+func syntaxDiag(data []byte, at int, what string) *Diagnostic {
+	return newDiag(data, at, RuleJSONSyntax, "JSON",
+		"the file is not one JSON value: "+what+"; correct the JSON syntax")
 }
 
 // readText runs step 1 on data: UTF-8, byte-order mark, one JSON value, no

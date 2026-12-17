@@ -16,6 +16,9 @@
 //! - Enums are JSON strings matching a declared unit variant.
 //! - Maps require string keys (`map<string, T>`).
 //!
+//! Every message also follows the rules of a JSON text (`json_text`): unique
+//! names, no unpaired surrogate, at most 256 levels.
+//!
 //! A described wagon's arguments and results are also decoded against their
 //! description, in the same pass: a struct must carry every field the
 //! description lists as required (see `interface::presence`).
@@ -32,12 +35,13 @@ use serde::de::{
     SeqAccess, Visitor,
 };
 use serde::ser::{self, Serialize, Serializer};
-use serde_json::value::RawValue;
+use serde_json::map::Entry;
 use serde_json::{Map, Number, Value};
 use thiserror::Error;
 
 use crate::errors::RpcRemoteError;
 use crate::interface::presence::{self, Node};
+use crate::json_text;
 
 /// Wire 2 protocol version header value.
 pub const WIRE_VERSION: &str = "2";
@@ -421,6 +425,10 @@ pub enum CodecError {
     InvalidValue(String),
     #[error("invalid Wire 2 contract: {0}")]
     InvalidContract(String),
+    /// The value needs more stack than the caller has, and the system refused
+    /// the memory for it.
+    #[error("{0}")]
+    NoMemory(String),
 }
 
 impl ser::Error for CodecError {
@@ -443,10 +451,34 @@ impl de::Error for CodecError {
 /// finite floats, padded base64 bytes, canonical struct field names, string
 /// unit enums, and string-keyed maps.
 pub fn to_wire_value<T: Serialize + ?Sized>(value: &T) -> Result<Value, CodecError> {
-    value.serialize(WireSerializer)
+    json_text::start_writing(|| value.serialize(WireSerializer::default()))
 }
 
-struct WireSerializer;
+/// Encodes a value that has `open` arrays and objects around it.
+#[derive(Clone, Copy, Default)]
+struct WireSerializer {
+    open: usize,
+}
+
+impl WireSerializer {
+    /// The serializer of what an array or object opened here holds. Encoding
+    /// calls itself once per level, so the limit is kept on the way down; the
+    /// whole message, envelope included, is checked where it is written.
+    fn enter(self) -> Result<Self, CodecError> {
+        if self.open == json_text::MAX_DEPTH {
+            return Err(CodecError::InvalidValue(json_text::too_deep()));
+        }
+        Ok(WireSerializer {
+            open: self.open + 1,
+        })
+    }
+
+    /// Encode what the innermost array or object holds.
+    fn encode<T: Serialize + ?Sized>(self, value: &T) -> Result<Value, CodecError> {
+        json_text::writing(self.open, || value.serialize(self))
+            .map_err(CodecError::NoMemory)?
+    }
+}
 
 fn check_safe_i64(v: i64) -> Result<Number, CodecError> {
     if !(MIN_SAFE_INT..=MAX_SAFE_INT).contains(&v) {
@@ -613,12 +645,14 @@ impl Serializer for WireSerializer {
 
     fn serialize_seq(self, len: Option<usize>) -> Result<Self::SerializeSeq, CodecError> {
         Ok(WireSeqSerializer {
+            inner: self.enter()?,
             vec: Vec::with_capacity(len.unwrap_or(0)),
         })
     }
 
     fn serialize_tuple(self, len: usize) -> Result<Self::SerializeTuple, CodecError> {
         Ok(WireSeqSerializer {
+            inner: self.enter()?,
             vec: Vec::with_capacity(len),
         })
     }
@@ -629,6 +663,7 @@ impl Serializer for WireSerializer {
         len: usize,
     ) -> Result<Self::SerializeTupleStruct, CodecError> {
         Ok(WireSeqSerializer {
+            inner: self.enter()?,
             vec: Vec::with_capacity(len),
         })
     }
@@ -647,6 +682,7 @@ impl Serializer for WireSerializer {
 
     fn serialize_map(self, len: Option<usize>) -> Result<Self::SerializeMap, CodecError> {
         Ok(WireMapSerializer {
+            inner: self.enter()?,
             map: Map::with_capacity(len.unwrap_or(0)),
             next_key: None,
         })
@@ -658,6 +694,7 @@ impl Serializer for WireSerializer {
         len: usize,
     ) -> Result<Self::SerializeStruct, CodecError> {
         Ok(WireStructSerializer {
+            inner: self.enter()?,
             name,
             map: Map::with_capacity(len),
         })
@@ -705,6 +742,7 @@ impl ser::SerializeStructVariant for WireImpossibleVariant {
 }
 
 struct WireSeqSerializer {
+    inner: WireSerializer,
     vec: Vec<Value>,
 }
 
@@ -713,7 +751,7 @@ impl ser::SerializeSeq for WireSeqSerializer {
     type Error = CodecError;
 
     fn serialize_element<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), CodecError> {
-        self.vec.push(value.serialize(WireSerializer)?);
+        self.vec.push(self.inner.encode(value)?);
         Ok(())
     }
 
@@ -727,7 +765,7 @@ impl ser::SerializeTuple for WireSeqSerializer {
     type Error = CodecError;
 
     fn serialize_element<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), CodecError> {
-        self.vec.push(value.serialize(WireSerializer)?);
+        self.vec.push(self.inner.encode(value)?);
         Ok(())
     }
 
@@ -741,7 +779,7 @@ impl ser::SerializeTupleStruct for WireSeqSerializer {
     type Error = CodecError;
 
     fn serialize_field<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), CodecError> {
-        self.vec.push(value.serialize(WireSerializer)?);
+        self.vec.push(self.inner.encode(value)?);
         Ok(())
     }
 
@@ -750,9 +788,39 @@ impl ser::SerializeTupleStruct for WireSeqSerializer {
     }
 }
 
+/// Add a member, refusing a name the object has: two keys of a map may be
+/// written as one name, and so may two fields of a struct.
+fn insert_once(map: &mut Map<String, Value>, name: String, value: Value) -> Result<(), CodecError> {
+    match map.entry(name) {
+        Entry::Vacant(free) => {
+            free.insert(value);
+            Ok(())
+        }
+        Entry::Occupied(taken) => Err(CodecError::InvalidValue(format!(
+            "repeated name {}",
+            json_text::shown(taken.key())
+        ))),
+    }
+}
+
 struct WireMapSerializer {
+    inner: WireSerializer,
     map: Map<String, Value>,
     next_key: Option<String>,
+}
+
+impl WireMapSerializer {
+    /// A key that no value follows would be missing from the object, with
+    /// nobody told.
+    fn every_key_has_a_value(&self) -> Result<(), CodecError> {
+        match &self.next_key {
+            None => Ok(()),
+            Some(key) => Err(CodecError::InvalidValue(format!(
+                "name {} has no value",
+                json_text::shown(key)
+            ))),
+        }
+    }
 }
 
 impl ser::SerializeMap for WireMapSerializer {
@@ -760,7 +828,8 @@ impl ser::SerializeMap for WireMapSerializer {
     type Error = CodecError;
 
     fn serialize_key<T: ?Sized + Serialize>(&mut self, key: &T) -> Result<(), CodecError> {
-        match key.serialize(WireSerializer)? {
+        self.every_key_has_a_value()?;
+        match key.serialize(self.inner)? {
             Value::String(s) => {
                 self.next_key = Some(s);
                 Ok(())
@@ -777,17 +846,18 @@ impl ser::SerializeMap for WireMapSerializer {
                 "serialize_value called before serialize_key".to_string(),
             ));
         };
-        let val = value.serialize(WireSerializer)?;
-        self.map.insert(key, val);
-        Ok(())
+        let val = self.inner.encode(value)?;
+        insert_once(&mut self.map, key, val)
     }
 
     fn end(self) -> Result<Value, CodecError> {
+        self.every_key_has_a_value()?;
         Ok(Value::Object(self.map))
     }
 }
 
 struct WireStructSerializer {
+    inner: WireSerializer,
     name: &'static str,
     map: Map<String, Value>,
 }
@@ -807,9 +877,8 @@ impl ser::SerializeStruct for WireStructSerializer {
                 self.name, key
             )));
         }
-        let val = value.serialize(WireSerializer)?;
-        self.map.insert(key.to_owned(), val);
-        Ok(())
+        let val = self.inner.encode(value)?;
+        insert_once(&mut self.map, key.to_owned(), val)
     }
 
     fn end(self) -> Result<Value, CodecError> {
@@ -823,8 +892,9 @@ impl ser::SerializeStruct for WireStructSerializer {
 
 /// Decode a single Wire 2 JSON value from `raw` into `T`, enforcing safe
 /// integer bounds, finite floats, strict padded base64, closed structs with
-/// canonical field names, string unit enums, string-only map keys, and no
-/// trailing tokens.
+/// canonical field names, string unit enums, string-only map keys, no trailing
+/// tokens, and the rules of a message's JSON text: unique names, no unpaired
+/// surrogate, at most 256 levels.
 pub fn from_wire_str<T: DeserializeOwned>(raw: &str) -> Result<T, CodecError> {
     decode_str(raw, None)
 }
@@ -839,15 +909,22 @@ pub(crate) fn from_wire_str_described<T: DeserializeOwned>(
 }
 
 fn decode_str<T: DeserializeOwned>(raw: &str, root: Option<&'static Node>) -> Result<T, CodecError> {
-    let _minus_zero = MinusZero::enter(has_minus_zero_integer(raw));
+    let checked = json_text::check(raw).map_err(CodecError::InvalidValue)?;
+    let depth = checked.depth;
+    let _minus_zero = MinusZero::enter(checked.minus_zero);
+    if let Some(fault) = checked.fault() {
+        return Err(CodecError::InvalidValue(fault));
+    }
     let refusal = Refusal::default();
     let at = root.and_then(Node::live).map(|node| At {
         node,
         path: None,
         refusal: &refusal,
     });
-    let mut de = serde_json::Deserializer::from_str(raw);
-    let value = match T::deserialize(WireDeserializer { de: &mut de, at }) {
+    let mut de = json_text::deserializer(raw);
+    let read = json_text::reading(depth, || T::deserialize(WireDeserializer { de: &mut de, at }))
+        .map_err(CodecError::NoMemory)?;
+    let value = match read {
         Ok(value) => value,
         // The refusal is reported as it was made: on its way out, the error
         // passed through every enclosing level, which added positions.
@@ -866,8 +943,8 @@ fn decode_str<T: DeserializeOwned>(raw: &str, root: Option<&'static Node>) -> Re
 // an integer token, the integer 0, while `-0.0` and `-0e0` are not. serde_json
 // reads all three as the float negative zero, so their values cannot tell them
 // apart; their text can. A decoding whose text holds the token `-0` (which
-// [`has_minus_zero_integer`] finds) reads each integer position through its
-// token's text ([`integer_token`]); every other decoding, nearly all of them,
+// [`json_text::check`] finds) reads each integer position through its
+// token ([`IntegerToken`]); every other decoding, nearly all of them,
 // reads integers exactly as before.
 
 thread_local! {
@@ -893,55 +970,27 @@ impl Drop for MinusZero {
     }
 }
 
-/// Whether the JSON text `raw` holds the number token `-0` (not `-0.0`, not
-/// `-0e0`) outside a string. Text that is not JSON may give either answer:
-/// the decoder refuses it either way.
-fn has_minus_zero_integer(raw: &str) -> bool {
-    let bytes = raw.as_bytes();
-    let mut i = 0;
-    let mut in_string = false;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if in_string {
-            match b {
-                b'\\' => i += 1,
-                b'"' => in_string = false,
-                _ => {}
-            }
-        } else if b == b'"' {
-            in_string = true;
-        } else if b == b'-'
-            && bytes.get(i + 1) == Some(&b'0')
-            && !matches!(bytes.get(i + 2), Some(b'.' | b'e' | b'E' | b'0'..=b'9'))
-        {
-            return true;
-        }
-        i += 1;
-    }
-    false
-}
+/// What an integer position of a decoding whose text holds the token `-0`
+/// gets: the integer its token spells, read as an `i128` because serde_json
+/// takes only there `-0` for an integer.
+struct IntegerToken<V>(V);
 
-/// Read an integer position of a decoding whose text holds the token `-0`:
-/// the token `-0` is the integer 0; any other token is read by `read`, the
-/// same serde_json call as always, from the token's own text.
-fn integer_token<'de, D, V>(
-    de: D,
-    visitor: V,
-    read: impl FnOnce(
-        &mut serde_json::Deserializer<serde_json::de::StrRead<'de>>,
-        SafeIntVisitor<V>,
-    ) -> Result<V::Value, serde_json::Error>,
-) -> Result<V::Value, CodecError>
-where
-    D: Deserializer<'de>,
-    V: Visitor<'de>,
-{
-    let token = <&'de RawValue>::deserialize(de).map_err(map_de_err)?;
-    if token.get() == "-0" {
-        return SafeIntVisitor(visitor).visit_u64(0);
+impl<'de, V: Visitor<'de>> Visitor<'de> for IntegerToken<V> {
+    type Value = V::Value;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.expecting(f)
     }
-    let mut own = serde_json::Deserializer::from_str(token.get());
-    read(&mut own, SafeIntVisitor(visitor)).map_err(map_de_err)
+
+    fn visit_i128<E: de::Error>(self, v: i128) -> Result<Self::Value, E> {
+        // As serde_json hands over the same integer elsewhere.
+        let visitor = SafeIntVisitor(self.0);
+        match (u64::try_from(v), i64::try_from(v)) {
+            (Ok(v), _) => visitor.visit_u64(v),
+            (_, Ok(v)) => visitor.visit_i64(v),
+            _ => visitor.visit_i128(v),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1781,13 +1830,16 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for SafeAnyVisitor<'_, V> {
 }
 
 /// The integer positions of [`WireDeserializer`]: within the wire's safe
-/// range, and the token `-0` read as the integer 0 (see [`integer_token`]).
+/// range, and the token `-0` read as the integer 0 (see [`IntegerToken`]).
 macro_rules! integer_positions {
     ($($method:ident),*) => {
         $(
             fn $method<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, CodecError> {
                 if MINUS_ZERO.with(std::cell::Cell::get) {
-                    return integer_token(self.de, visitor, |de, v| de.$method(v));
+                    return self
+                        .de
+                        .deserialize_i128(IntegerToken(visitor))
+                        .map_err(map_de_err);
                 }
                 self.de
                     .$method(SafeIntVisitor(visitor))
@@ -1985,39 +2037,21 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for WireDeserializer<'_, D> {
 }
 
 // ---------------------------------------------------------------------------
-// Strict JSON object / Wire 2 envelope parsers
+// Wire 2 envelopes
 // ---------------------------------------------------------------------------
 
-/// Parse a strict UTF-8 JSON object with no duplicate keys and no trailing
-/// tokens into a map of raw JSON values.
-fn decode_strict_raw_object(raw: &[u8]) -> Result<BTreeMap<String, Box<RawValue>>, String> {
+/// A complete message as text, with what [`json_text::check`] found in it.
+fn checked_message(raw: &[u8]) -> Result<(&str, json_text::Checked), String> {
     let text = std::str::from_utf8(raw).map_err(|_| "body must be valid UTF-8".to_string())?;
-    let mut de = serde_json::Deserializer::from_str(text);
-    struct RawObjectVisitor;
-    impl<'de> Visitor<'de> for RawObjectVisitor {
-        type Value = BTreeMap<String, Box<RawValue>>;
+    let checked = json_text::check(text).map_err(|e| format!("invalid JSON: {e}"))?;
+    Ok((text, checked))
+}
 
-        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            f.write_str("a JSON object")
-        }
-
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-            let mut out = BTreeMap::new();
-            while let Some((k, v)) = map.next_entry::<String, Box<RawValue>>()? {
-                if out.contains_key(&k) {
-                    return Err(de::Error::custom(format!("duplicate JSON key {k:?}")));
-                }
-                out.insert(k, v);
-            }
-            Ok(out)
-        }
-    }
-    let obj = de
-        .deserialize_map(RawObjectVisitor)
-        .map_err(|e| format!("invalid JSON object: {e}"))?;
-    de.end()
-        .map_err(|e| format!("unexpected trailing tokens after JSON object: {e}"))?;
-    Ok(obj)
+/// The members of the JSON object `text` is, from a text [`json_text::check`]
+/// accepted with no fault in their names.
+fn members(text: &str) -> Result<BTreeMap<String, &str>, String> {
+    let members = json_text::members(text)?.ok_or_else(|| "expected a JSON object".to_string())?;
+    Ok(members.into_iter().collect())
 }
 
 /// Error returned while validating a Wire 2 request envelope.
@@ -2029,39 +2063,42 @@ pub enum EnvelopeError {
 
 /// Validate a Wire 2 request body `{"args": {...}}` and return raw JSON values
 /// keyed by parameter name.
-pub fn decode_request_envelope(raw: &[u8]) -> Result<BTreeMap<String, Box<RawValue>>, EnvelopeError> {
-    let mut top = decode_strict_raw_object(raw).map_err(EnvelopeError::BadRequest)?;
+///
+/// A fault inside an otherwise valid `"args"` object is a
+/// [`EnvelopeError::BadArgument`]; every other fault, wherever it sits, comes
+/// before it.
+pub fn decode_request_envelope(raw: &[u8]) -> Result<BTreeMap<String, Box<str>>, EnvelopeError> {
+    let (text, checked) = checked_message(raw).map_err(EnvelopeError::BadRequest)?;
+    if let Some(fault) = checked.envelope {
+        return Err(EnvelopeError::BadRequest(fault));
+    }
+    let mut top = members(text).map_err(EnvelopeError::BadRequest)?;
     if top.len() != 1 {
         return Err(EnvelopeError::BadRequest(
             r#"request envelope must contain only the "args" key"#.to_string(),
         ));
     }
-    let Some(args_raw) = top.remove("args") else {
+    let Some(args) = top.remove("args") else {
         return Err(EnvelopeError::BadRequest(
             r#"request envelope missing required "args" key"#.to_string(),
         ));
     };
-    let args = decode_strict_raw_object(args_raw.get().as_bytes())
-        .map_err(|e| EnvelopeError::BadRequest(format!(r#""args" must be a JSON object: {e}"#)))?;
-    for (k, v) in &args {
-        if let Err(e) = validate_raw_json_value(v.get()) {
-            return Err(EnvelopeError::BadArgument(format!("argument {k:?}: {e}")));
-        }
+    if !args.starts_with('{') {
+        return Err(EnvelopeError::BadRequest(
+            r#""args" must be a JSON object"#.to_string(),
+        ));
     }
-    Ok(args)
-}
-
-fn validate_raw_json_value(raw: &str) -> Result<(), String> {
-    let mut de = serde_json::Deserializer::from_str(raw);
-    let _: Value = serde::Deserialize::deserialize(&mut de).map_err(|e| e.to_string())?;
-    de.end().map_err(|e| e.to_string())?;
-    Ok(())
+    if let Some(fault) = checked.inside {
+        return Err(EnvelopeError::BadArgument(fault));
+    }
+    let args = members(args).map_err(EnvelopeError::BadRequest)?;
+    Ok(args.into_iter().map(|(name, value)| (name, value.into())).collect())
 }
 
 /// Parsed HTTP `200` Wire 2 response envelope.
 #[derive(Debug)]
 pub enum ParsedOkEnvelope {
-    ResultRaw(Box<RawValue>),
+    ResultRaw(Box<str>),
     LogicalError(RpcRemoteError),
 }
 
@@ -2077,25 +2114,28 @@ pub fn parse_ok_response_envelope(raw: &[u8]) -> Result<ParsedOkEnvelope, String
 /// A strict HTTP `200` Wire 2 response envelope, as a wire client reads it.
 pub(crate) enum ResponseEnvelope {
     /// The result's JSON text.
-    Result(Box<RawValue>),
+    Result(Box<str>),
     /// A logical error, and its details' JSON text as it arrived: the
     /// error's `serde_json::Value` cannot keep every number's token (`-0` is
     /// read as the float negative zero), and a declared error's typed details
     /// are decoded from the text. Only a wire client reads the text.
     Error(
         RpcRemoteError,
-        #[cfg_attr(not(feature = "client"), allow(dead_code))] Option<Box<RawValue>>,
+        #[cfg_attr(not(feature = "client"), allow(dead_code))] Option<Box<str>>,
     ),
 }
 
 /// [`parse_ok_response_envelope`], keeping a logical error's details' text.
 pub(crate) fn parse_response_envelope(raw: &[u8]) -> Result<ResponseEnvelope, String> {
-    let mut top = decode_strict_raw_object(raw)?;
+    let (text, checked) = checked_message(raw)?;
+    if let Some(fault) = checked.fault() {
+        return Err(fault);
+    }
+    let mut top = members(text)?;
     let Some(ok_raw) = top.remove("ok") else {
         return Err(r#"200 response missing "ok" field"#.to_string());
     };
-    let ok_trim = ok_raw.get().trim();
-    match ok_trim {
+    match ok_raw {
         "true" => {
             if top.len() != 1 {
                 return Err(r#"200 ok:true response must contain only "ok" and "result""#.to_string());
@@ -2103,8 +2143,7 @@ pub(crate) fn parse_response_envelope(raw: &[u8]) -> Result<ResponseEnvelope, St
             let Some(res_raw) = top.remove("result") else {
                 return Err(r#"200 ok:true response missing "result" field"#.to_string());
             };
-            validate_raw_json_value(res_raw.get())?;
-            Ok(ResponseEnvelope::Result(res_raw))
+            Ok(ResponseEnvelope::Result(res_raw.into()))
         }
         "false" => {
             if top.len() != 1 {
@@ -2113,7 +2152,7 @@ pub(crate) fn parse_response_envelope(raw: &[u8]) -> Result<ResponseEnvelope, St
             let Some(err_raw) = top.remove("error") else {
                 return Err(r#"200 ok:false response missing "error" field"#.to_string());
             };
-            let (rem, details) = parse_strict_error_body(err_raw.get().as_bytes())?;
+            let (rem, details) = parse_strict_error_body(err_raw)?;
             Ok(ResponseEnvelope::Error(rem, details))
         }
         _ => Err(r#"200 response "ok" field must be boolean true or false"#.to_string()),
@@ -2121,10 +2160,8 @@ pub(crate) fn parse_response_envelope(raw: &[u8]) -> Result<ResponseEnvelope, St
 }
 
 /// The error object of a response: the error, and its details' JSON text.
-fn parse_strict_error_body(
-    raw: &[u8],
-) -> Result<(RpcRemoteError, Option<Box<RawValue>>), String> {
-    let mut fields = decode_strict_raw_object(raw).map_err(|e| format!("error field: {e}"))?;
+fn parse_strict_error_body(text: &str) -> Result<(RpcRemoteError, Option<Box<str>>), String> {
+    let mut fields = members(text).map_err(|e| format!("error field: {e}"))?;
     for k in fields.keys() {
         if k != "code" && k != "message" && k != "details" {
             return Err(format!("error object contains unknown field {k:?}"));
@@ -2133,8 +2170,7 @@ fn parse_strict_error_body(
     let Some(code_raw) = fields.remove("code") else {
         return Err(r#"error object missing "code""#.to_string());
     };
-    let code: String = serde_json::from_str(code_raw.get())
-        .map_err(|_| r#"error.code must be a string"#.to_string())?;
+    let code: String = json_text::string(code_raw)?.ok_or_else(|| r#"error.code must be a string"#.to_string())?;
     if code.is_empty() {
         return Err(r#"error.code must be a non-empty string"#.to_string());
     }
@@ -2142,14 +2178,13 @@ fn parse_strict_error_body(
     let Some(msg_raw) = fields.remove("message") else {
         return Err(r#"error object missing "message""#.to_string());
     };
-    let message: String = serde_json::from_str(msg_raw.get())
-        .map_err(|_| r#"error.message must be a string"#.to_string())?;
+    let message: String = json_text::string(msg_raw)?.ok_or_else(|| r#"error.message must be a string"#.to_string())?;
 
     let (details, text) = match fields.remove("details") {
         Some(d_raw) => {
-            let val: Value = serde_json::from_str(d_raw.get())
+            let val = json_text::untyped(d_raw)
                 .map_err(|e| format!("invalid error.details: {e}"))?;
-            (Some(val), Some(d_raw))
+            (Some(val), Some(d_raw.into()))
         }
         None => (None, None),
     };
@@ -2176,9 +2211,11 @@ pub fn parse_error_envelope(raw: &[u8]) -> Option<(String, String)> {
 
 /// Serialize a Wire 2 request envelope `{"args": {...}}` to JSON bytes.
 pub fn encode_request_envelope(args: &Map<String, Value>) -> Result<Vec<u8>, CodecError> {
-    let mut top = Map::with_capacity(1);
-    top.insert("args".to_string(), Value::Object(args.clone()));
-    serde_json::to_vec(&Value::Object(top)).map_err(|e| CodecError::InvalidValue(e.to_string()))
+    #[derive(serde::Serialize)]
+    struct Request<'a> {
+        args: &'a Map<String, Value>,
+    }
+    json_text::write(&Request { args }).map_err(CodecError::InvalidValue)
 }
 
 #[cfg(test)]
@@ -2320,7 +2357,7 @@ mod tests {
         ));
         assert!(matches!(
             decode_request_envelope(br#"{"args":{"a":1,"a":2}}"#),
-            Err(EnvelopeError::BadRequest(_))
+            Err(EnvelopeError::BadArgument(_))
         ));
     }
 
@@ -2347,6 +2384,35 @@ mod tests {
         assert!(!is_json_content_type(Some(r#"application/json; profile="a;b"junk"#)));
         assert!(!is_json_content_type(Some("text/plain")));
         assert!(!is_json_content_type(None));
+    }
+
+    /// Writes these keys, each with its value where it has one.
+    struct Halves<'a>(&'a [(&'a str, Option<i64>)]);
+
+    impl Serialize for Halves<'_> {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            let mut map = serializer.serialize_map(None)?;
+            for (key, value) in self.0 {
+                ser::SerializeMap::serialize_key(&mut map, key)?;
+                if let Some(value) = value {
+                    ser::SerializeMap::serialize_value(&mut map, value)?;
+                }
+            }
+            ser::SerializeMap::end(map)
+        }
+    }
+
+    #[test]
+    fn a_key_without_a_value_is_not_dropped() {
+        assert_eq!(to_wire_value(&Halves(&[("a", Some(1)), ("b", Some(2))])), Ok(json!({"a": 1, "b": 2})));
+        let refused = Err(CodecError::InvalidValue(r#"name "b" has no value"#.to_string()));
+        for keys in [
+            [("a", Some(1)), ("b", None)],
+            [("b", None), ("a", Some(1))],
+            [("b", None), ("b", Some(1))],
+        ] {
+            assert_eq!(to_wire_value(&Halves(&keys)), refused, "{keys:?}");
+        }
     }
 
     #[derive(Debug, PartialEq, Serialize, Deserialize)]

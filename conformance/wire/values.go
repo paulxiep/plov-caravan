@@ -6,11 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 // Bytes is a byte slice that marshals and unmarshals strictly as RFC 4648 §4
@@ -73,38 +71,33 @@ func ValidateFiniteNumber(n json.Number) error {
 	return nil
 }
 
-// ValidateValueJSON verifies that raw is a single valid UTF-8 JSON value whose
-// numbers are all finite IEEE-754 floats.
+// ValidateValueJSON verifies that raw is one JSON text as wire/wire-v2.md §3
+// defines it: valid UTF-8, every name given once in its object, no half of a
+// surrogate pair, at most 256 arrays and objects open at once, and every
+// number a finite IEEE-754 float. It is for text that this package has not
+// read itself: a whole message, or a value that a caller keeps as raw JSON.
+// Depth counts from raw, so a value that fits alone may be too deep inside an
+// envelope.
 func ValidateValueJSON(raw []byte) error {
-	if !utf8.Valid(raw) {
-		return errors.New("invalid UTF-8")
-	}
-	// Unmarshal into any checks each number against float64 as it is read.
-	// Callers retain raw tokens for subsequent decoding against the declared type.
-	var value any
-	return json.Unmarshal(raw, &value)
+	return checkMessage(raw).first()
 }
 
 // DecodeEnvelopeArgs validates the Wire 2 request envelope `{"args": {...}}`
-// and returns the raw JSON value per named argument. Returns errBadRequest for
-// envelope syntax violations (Step 6) and *BadArgumentError for out-of-range
-// integers inside args (Step 7).
+// under the rules of wire/wire-v2.md §3 and returns the raw JSON value per
+// named argument. A request that is not JSON, nests too deep or is no request
+// envelope yields an error for Step 6 (bad-request); a fault inside the
+// arguments of a valid envelope yields a *BadArgumentError (Step 7).
 func DecodeEnvelopeArgs(raw []byte) (map[string]json.RawMessage, error) {
-	if !utf8.Valid(raw) {
-		return nil, errEnvelope("request body must be valid UTF-8")
+	faults := checkMessage(raw)
+	if faults.syntax != nil {
+		return nil, errEnvelope("request body must be a JSON object: " + faults.syntax.Error())
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
+	if faults.envelope != nil {
+		return nil, errEnvelope("request envelope: " + faults.envelope.Error())
+	}
 	var top map[string]json.RawMessage
-	if err := dec.Decode(&top); err != nil {
+	if err := json.Unmarshal(raw, &top); err != nil || top == nil {
 		return nil, errEnvelope("request body must be a JSON object")
-	}
-	if top == nil {
-		return nil, errEnvelope("request body must be a JSON object, not null")
-	}
-	var extra any
-	if err := dec.Decode(&extra); err != io.EOF {
-		return nil, errEnvelope("unexpected trailing tokens after request JSON object")
 	}
 	if len(top) != 1 {
 		return nil, errEnvelope(`request envelope must contain only the "args" key`)
@@ -113,18 +106,12 @@ func DecodeEnvelopeArgs(raw []byte) (map[string]json.RawMessage, error) {
 	if !ok {
 		return nil, errEnvelope(`request envelope missing required "args" key`)
 	}
-	argsTrim := bytes.TrimSpace(argsRaw)
-	if len(argsTrim) == 0 || argsTrim[0] != '{' {
+	var args map[string]json.RawMessage
+	if err := json.Unmarshal(argsRaw, &args); err != nil || args == nil {
 		return nil, errEnvelope(`"args" must be a JSON object`)
 	}
-	var args map[string]json.RawMessage
-	if err := json.Unmarshal(argsTrim, &args); err != nil {
-		return nil, errEnvelope(`"args" must be a valid JSON object`)
-	}
-	for k, v := range args {
-		if err := ValidateValueJSON(v); err != nil {
-			return nil, &BadArgumentError{Message: fmt.Sprintf("argument %q: %v", k, err)}
-		}
+	if faults.inner != nil {
+		return nil, &BadArgumentError{Message: faults.inner.Error()}
 	}
 	return args, nil
 }

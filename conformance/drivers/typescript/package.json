@@ -1,0 +1,17 @@
+{
+  "name": "caravan-conformance-typescript",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test dispatch.test.ts plain.test.ts trace.test.ts"
+  },
+  "dependencies": {
+    "caravan-rpc": "link:../../../rpc/typescript"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

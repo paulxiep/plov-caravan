@@ -145,9 +145,13 @@ func portHelper(role string, args map[string]string) int {
 //	other-loopback  binds 127.0.0.2 at the port it was given, announces that
 //	             truthfully, and answers every RPC 500
 //	unhealthy    announces, then never answers
+//	break:<spec> replaces answers (breakAnswers)
 //	count-early  serves at once and announces after a pause, then writes to
 //	             CARAVAN_TEST_EARLY_FILE how many connections came before
 func serveForRunner(mode, addr string, srv http.Handler) int {
+	if spec, ok := strings.CutPrefix(mode, "break:"); ok {
+		srv = breakAnswers(srv, spec)
+	}
 	if mode == "other-loopback" {
 		if _, port, err := net.SplitHostPort(addr); err == nil {
 			addr = net.JoinHostPort("127.0.0.2", port)

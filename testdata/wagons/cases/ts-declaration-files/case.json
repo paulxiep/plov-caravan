@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A declaration file (*.d.ts) is not a module: it is never opened, so the marker text in it gives no row, while the module beside it does."
+}

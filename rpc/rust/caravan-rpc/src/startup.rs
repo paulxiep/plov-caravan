@@ -574,7 +574,7 @@ impl Remote {
         &self,
         method: &str,
         args: &serde_json::Map<String, serde_json::Value>,
-    ) -> Result<Box<serde_json::value::RawValue>, crate::errors::CallFailure> {
+    ) -> Result<Box<str>, crate::errors::CallFailure> {
         self.with_endpoint(|e| e.dispatch_sync(self.interface, method, args))?
     }
 
@@ -583,7 +583,7 @@ impl Remote {
         &self,
         method: &str,
         args: &serde_json::Map<String, serde_json::Value>,
-    ) -> Result<Box<serde_json::value::RawValue>, crate::errors::CallFailure> {
+    ) -> Result<Box<str>, crate::errors::CallFailure> {
         let endpoint = match &self.target {
             RemoteTarget::Fixed(endpoint) => {
                 return endpoint.dispatch_async(self.interface, method, args).await;

@@ -471,10 +471,7 @@ fn derive(input: DeriveInput) -> syn::Result<TokenStream2> {
                         ::caravan_rpc::__macro_support::CallFailure::into_parts(__failure);
                     __caravan_from_remote(
                         __error,
-                        ::std::option::Option::map(
-                            ::std::option::Option::as_deref(&__text),
-                            ::caravan_rpc::__macro_support::serde_json::value::RawValue::get,
-                        ),
+                        ::std::option::Option::as_deref(&__text),
                     )
                 }
             }
@@ -498,6 +495,13 @@ fn derive(input: DeriveInput) -> syn::Result<TokenStream2> {
                     match self {
                         #(#details_arms)*
                         #ident::#catch_all(#inner) => ::caravan_rpc::WireError::wire_details(#inner),
+                    }
+                }
+
+                fn __caravan_take_details(&mut self) -> ::std::option::Option<::caravan_rpc::__macro_support::serde_json::Value> {
+                    match self {
+                        #ident::#catch_all(#inner) => ::caravan_rpc::WireError::__caravan_take_details(#inner),
+                        _ => ::caravan_rpc::WireError::wire_details(self),
                     }
                 }
             }

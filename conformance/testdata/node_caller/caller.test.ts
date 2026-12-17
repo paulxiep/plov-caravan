@@ -10,6 +10,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { jsonFault } from "./strict.ts";
 
 type Reply = { status: number; headers: Record<string, string>; body: Buffer };
 type Run = { code: number | null; stdout: string; requests: string[] };
@@ -118,5 +119,230 @@ describe("a malformed 200 is transport", () => {
     const result = await run((p) => `http://127.0.0.1:${p}`, { status: 200, headers: WIRE_HEADERS, body });
     assert.equal(result.code, 0);
     assert.partialDeepStrictEqual(line(result), transport200);
+  });
+});
+
+// The three rules of JSON text (wire/wire-v2.md section 3). JSON.parse, which the
+// caller reads a body with afterwards, keeps the last of two equal names and
+// passes half of a surrogate pair, so strict.ts checks the text first.
+describe("the check of the three rules", () => {
+  const nested = (levels: number, inner = "1"): string => `${"[".repeat(levels)}${inner}${"]".repeat(levels)}`;
+  // Objects and arrays one inside the other, `levels` of them, the innermost holding a number.
+  const mixed = (levels: number): string => {
+    const opening = Array.from({ length: levels }, (_, i) => (i % 2 === 0 ? '{"a":' : "["));
+    const closing = Array.from({ length: levels }, (_, i) => (i % 2 === 0 ? "}" : "]")).reverse();
+    return `${opening.join("")}1${closing.join("")}`;
+  };
+
+  const faults: Record<string, string> = {
+    "a name given twice": '{"a":1,"a":2}',
+    "a name given twice with one value": '{"a":1,"a":1}',
+    "a name given twice, one spelled with an escape": '{"a":1,"\\u0061":2}',
+    "a name given twice, one escaped as a solidus": '{"a/b":1,"a\\/b":2}',
+    "a name given twice, the second a pair spelled out": '{"\\ud83d\\ude00":1,"\u{1f600}":2}',
+    "a name given twice in an array's object": '[{"k":1},{"k":1,"k":1}]',
+    "a name given twice deep inside": '{"a":{"b":[{"c":{"d":1,"d":2}}]}}',
+    "a name given twice after a name that is not": '{"a":1,"b":2,"c":3,"a":4}',
+    "a name given twice, then a syntax fault": '{"a":1,"a":2,',
+    "an empty name given twice": '{"":1,"":2}',
+    "a high half with no low half": '"\\ud800"',
+    "a high half, upper case, with no low half": '"\\uD800"',
+    "a name given twice among 40": `{${Array.from({ length: 40 }, (_, i) => `"k${i}":${i}`).join(",")},"k17":0}`,
+    "a low half alone": '"\\udc00"',
+    "a high half before a letter": '"\\ud800a"',
+    "a high half before an escape that is no low half": '"\\ud800\\u0041"',
+    "the halves in the wrong order": '"\\ude00\\ud83d"',
+    "a high half at the end of the string": '"abc\\ud83d"',
+    "a high half before another high half": '"\\ud83d\\ud83d\\ude00"',
+    "half a pair in a name": '{"k\\ud800":1}',
+    "half a pair in a value deep inside": '{"a":[{"b":["\\udfff"]}]}',
+    "half a pair written as itself": `"${String.fromCharCode(0xd800)}"`,
+    "a low half written as itself, after a letter": `"a${String.fromCharCode(0xdc00)}"`,
+    "257 arrays": nested(257),
+    "257 arrays and objects": mixed(257),
+    "257 arrays, the 257th empty": nested(257, ""),
+    "257 arrays, then a name given twice": `{"a":1,"a":2,"b":${nested(256)}}`,
+    "deeper than any stack": "[".repeat(1_000_000),
+    "no text": "",
+    "only space": " \n",
+    "a trailing comma in an array": "[1,]",
+    "a trailing comma in an object": '{"a":1,}',
+    "a name without a colon": '{"a" 1}',
+    "an unquoted name": "{a:1}",
+    "a single quote": "{'a':1}",
+    "a leading zero": "01",
+    "a plus sign": "+1",
+    "a bare decimal point": "1.",
+    "an exponent with no digits": "1e",
+    "an unknown escape": '"\\x"',
+    "an escape with three digits": '"\\u123"',
+    "a control character in a string": '"a\u0001b"',
+    "a raw line feed in a string": '"a\nb"',
+    "an unterminated string": '"abc',
+    "an unterminated escape": '"abc\\',
+    "content after the value": "1 2",
+    "a literal that goes on": "nullx",
+    "a literal in the wrong case": "True",
+    "a closing bracket of the other kind": "[1}",
+    "a closing brace of the other kind": '{"a":1]',
+    "an object where a name is due": "{1:1}",
+    "two values with no comma": "[1 2]",
+    "NaN": "NaN",
+  };
+  for (const [what, text] of Object.entries(faults)) {
+    test(`${what} is a fault`, () => {
+      const fault = jsonFault(text);
+      assert.equal(typeof fault, "string");
+      // A fault names a place and a rule, never the text.
+      assert.ok(!(fault as string).includes("abc"));
+    });
+  }
+
+  const whole: Record<string, string> = {
+    "256 arrays": nested(256),
+    "256 arrays and objects": mixed(256),
+    "255 arrays and objects": mixed(255),
+    "256 arrays, the 256th empty": nested(256, ""),
+    "an empty array and an empty object": '[[],{}, {"a":[]}]',
+    "256 deep beside a wide array of 5000 more": `[${nested(255)}${",1".repeat(5000)}]`,
+    "siblings that do not add to the depth": `{"a":${nested(255)},"b":${nested(255)}}`,
+    "a name and a value with the same text": '{"a":"a","b":"b"}',
+    "names that differ in case": '{"a":1,"A":2}',
+    "names that differ in normalization": '{"\\u00e9":1,"e\\u0301":2}',
+    "a name and the same text with a backslash": '{"\\\\u0041":1,"A":2}',
+    "a name that ends in a backslash and one with two": '{"a\\\\":1,"a\\\\\\\\":2}',
+    "the same name in two objects": '[{"k":1},{"k":2},{"k":{"k":3}}]',
+    "the same name in an object and in the one inside it": '{"k":{"k":{"k":1}}}',
+    "a true U+FFFD": '"\\ufffd"',
+    "a U+FFFD written as itself": '"\ufffd"',
+    "a valid pair": '"\\ud83d\\ude00"',
+    "a valid pair written as itself": '"\u{1f600}"',
+    "a pair as a name": '{"\\ud83d\\ude00":1}',
+    "an escaped backslash before u and four digits that are not a pair": '"\\\\ud800"',
+    "brackets and braces inside strings": '{"a":"]}[{","]}":"[[[[","\\"":"\\""}',
+    "a string of 300 open brackets": `"${"[".repeat(300)}"`,
+    "every escape": '"\\" \\\\ \\/ \\b \\f \\n \\r \\t \\u0041 \\u00e9 \\u0000"',
+    "numbers of every form": "[0,-0,1,-1,1.5,-1.5e10,1E+2,1e-2,0.0,123456789012345678901234567890]",
+    "the three words": "[true,false,null]",
+    "space around everything": ' \t\r\n{ "a" : [ 1 , 2 ] , "b" : { } } \n',
+    "a scalar": '"x"',
+  };
+  for (const [what, text] of Object.entries(whole)) {
+    test(`${what} has no fault`, () => {
+      assert.equal(jsonFault(text), undefined);
+    });
+  }
+
+  test("a text with no fault is a text JSON.parse reads", () => {
+    for (const text of Object.values(whole)) {
+      JSON.parse(text);
+    }
+  });
+
+  test("a text of 4 MiB is checked in a moment, whatever it holds", () => {
+    const texts = [`"${"a".repeat(4 * 1024 * 1024)}"`, `[${'"x",'.repeat(800_000)}"x"]`, nested(256).padEnd(4 * 1024 * 1024, " ")];
+    const started = Date.now();
+    for (const text of texts) assert.equal(jsonFault(text), undefined);
+    assert.ok(Date.now() - started < 5000, "too slow");
+  });
+});
+
+// What the caller does with a 200 that breaks a rule, and with one that keeps
+// them: the shared cases of the suite (every id fault-client-json-*), then the
+// same rules written here.
+describe("a 200 that breaks a rule is transport, one that keeps them is read as it is", () => {
+  const transport200 = { outcome: "error", category: "transport", status: 200, code: "" };
+  const at = (p: number): string => `http://127.0.0.1:${p}`;
+
+  type Scripted = { id: string; status: number; body: string; expect: { category?: string; status?: number; code?: string; message?: string } };
+  function scripted(): Scripted[] {
+    const suite: unknown = JSON.parse(readFileSync(new URL("../../vectors/wire-v2.json", import.meta.url), "utf-8"));
+    const vectors = (suite as { vectors: { id: string; method?: string; peer_fault?: { status: number; raw_body: string }; expect: Scripted["expect"] }[] }).vectors;
+    return vectors
+      .filter((v) => v.id.startsWith("fault-client-json-"))
+      .map((v) => ({ id: v.id, status: v.peer_fault?.status ?? 0, body: v.peer_fault?.raw_body ?? "", expect: v.expect }));
+  }
+
+  const cases = scripted();
+  test("the suite has its cases", () => {
+    assert.ok(cases.length > 0);
+    assert.ok(cases.every((c) => c.status !== 0 && c.body !== ""));
+  });
+  for (const shared of cases) {
+    test(`the shared case ${shared.id}`, async () => {
+      const result = await run(at, { status: shared.status, headers: WIRE_HEADERS, body: Buffer.from(shared.body) });
+      assert.equal(result.code, 0);
+      const outcome = line(result) as Record<string, unknown>;
+      assert.equal(outcome["outcome"], "error");
+      for (const key of ["category", "status", "code", "message"] as const) {
+        const wanted = shared.expect[key];
+        if (wanted !== undefined) assert.equal(outcome[key], wanted, `${shared.id}: ${key}`);
+      }
+      assert.deepEqual(result.requests.length, 1);
+    });
+  }
+
+  const broken: Record<string, string> = {
+    "ok given twice": '{"ok":true,"ok":true,"result":"x"}',
+    "result given twice": '{"ok":true,"result":"x","result":"y"}',
+    "error given twice": '{"ok":false,"error":{"code":"A","message":"m"},"error":{"code":"B","message":"m"}}',
+    "code given twice, once escaped": '{"ok":false,"error":{"code":"A","message":"m","\\u0063ode":"B"}}',
+    "a name of the result given twice": '{"ok":true,"result":{"k":1,"k":1}}',
+    "a name of the details given twice": '{"ok":false,"error":{"code":"A","message":"m","details":{"k":1,"k":2}}}',
+    "a repeated name, then a syntax fault": '{"ok":true,"ok":true,"result":',
+    "half a pair in the result": '{"ok":true,"result":"\\ud800"}',
+    "half a pair, upper case, in the result": '{"ok":true,"result":"\\uD800"}',
+    "a name given twice among 40 in the result": `{"ok":true,"result":{${Array.from({ length: 40 }, (_, i) => `"k${i}":${i}`).join(",")},"k17":0}}`,
+    "half a pair in a name of the result": '{"ok":true,"result":{"k\\udc00":1}}',
+    "half a pair in the code": '{"ok":false,"error":{"code":"A\\ud800","message":"m"}}',
+    "half a pair in the message": '{"ok":false,"error":{"code":"A","message":"\\ud800"}}',
+    "half a pair in the details": '{"ok":false,"error":{"code":"A","message":"m","details":["\\ud800"]}}',
+    "half a pair in a name of the envelope": '{"ok":true,"result":"x","k\\ud800":1}',
+    "a result 257 deep": `{"ok":true,"result":${"[".repeat(256)}${"]".repeat(256)}}`,
+    "details 257 deep": `{"ok":false,"error":{"code":"A","message":"m","details":${"[".repeat(255)}${"]".repeat(255)}}}`,
+    "an envelope with its depth fault first and a repeated name last": `{"ok":true,"result":${"[".repeat(300)}${"]".repeat(300)},"ok":true}`,
+  };
+  for (const [what, body] of Object.entries(broken)) {
+    test(`${what}: transport, status 200, one request`, async () => {
+      const result = await run(at, { status: 200, headers: WIRE_HEADERS, body: Buffer.from(body) });
+      assert.equal(result.code, 0);
+      assert.partialDeepStrictEqual(line(result), transport200);
+      assert.deepEqual(result.requests, ["POST /_caravan/rpc/Conformance/async_echo"]);
+    });
+  }
+
+  test("names that differ in case and normalization, a true U+FFFD, a pair and an escaped backslash are kept apart, and kept", async () => {
+    const body = '{"ok":true,"result":{"n":1,"N":2,"\\u00e9":3,"e\\u0301":4,"\\ufffd":5,"\\ud83d\\ude00":6,"\\\\ud800":7,"]}":8,"a\\\\":9,"a\\\\\\\\":10}}';
+    const result = await run(at, { status: 200, headers: WIRE_HEADERS, body: Buffer.from(body) });
+    assert.deepEqual(line(result), {
+      outcome: "ok",
+      result: { n: 1, N: 2, "\u00e9": 3, "e\u0301": 4, "\ufffd": 5, "\u{1f600}": 6, "\\ud800": 7, "]}": 8, "a\\": 9, "a\\\\": 10 },
+    });
+  });
+
+  test("a result 256 deep is read, and so are details 256 deep", async () => {
+    const deep = (levels: number): string => `${"[".repeat(levels)}${"]".repeat(levels)}`;
+    const ok = await run(at, { status: 200, headers: WIRE_HEADERS, body: Buffer.from(`{"ok":true,"result":${deep(255)}}`) });
+    assert.equal(JSON.stringify((line(ok) as { result: unknown }).result), deep(255));
+    const error = await run(at, { status: 200, headers: WIRE_HEADERS, body: Buffer.from(`{"ok":false,"error":{"code":"Odd","message":"m","details":${deep(254)}}}`) });
+    assert.partialDeepStrictEqual(line(error), { outcome: "error", category: "remote", status: 200, code: "Odd", message: "m" });
+  });
+
+  test("a bare surrogate written as UTF-8, and bytes that are no UTF-8 in a name, are transport", async () => {
+    for (const bad of [Buffer.from([0xed, 0xa0, 0x80]), Buffer.from([0xc0, 0x80]), Buffer.from([0xff])]) {
+      const body = Buffer.concat([Buffer.from('{"ok":true,"result":{"'), bad, Buffer.from('":1}}')]);
+      const result = await run(at, { status: 200, headers: WIRE_HEADERS, body });
+      assert.partialDeepStrictEqual(line(result), transport200);
+    }
+  });
+
+  test("any other status is judged by its status: a body that breaks a rule is dropped, not repaired", async () => {
+    const dropped = { code: "", message: "HTTP 400" };
+    for (const body of ['{"ok":false,"error":{"code":"A","code":"B","message":"m"}}', '{"ok":false,"error":{"code":"A","message":"\\ud800"}}', `{"ok":false,"error":{"code":"A","message":"m","details":${"[".repeat(300)}`]) {
+      const result = await run(at, { status: 400, headers: WIRE_HEADERS, body: Buffer.from(body) });
+      assert.partialDeepStrictEqual(line(result), { outcome: "error", category: "contract", status: 400, ...dropped });
+    }
+    const kept = await run(at, { status: 400, headers: WIRE_HEADERS, body: Buffer.from('{"ok":false,"error":{"code":"bad-argument","message":"m"}}') });
+    assert.partialDeepStrictEqual(line(kept), { outcome: "error", category: "contract", status: 400, code: "bad-argument", message: "m" });
   });
 });

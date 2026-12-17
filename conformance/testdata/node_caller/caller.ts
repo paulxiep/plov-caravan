@@ -1,6 +1,7 @@
-// A Caravan RPC caller with no SDK and no imports, written from wire/wire-v2.md
-// and wire/startup-v2.md alone. It makes one call, Conformance.async_echo with
-// text "pong", and prints one JSON outcome line:
+// A Caravan RPC caller with no SDK, written from wire/wire-v2.md and
+// wire/startup-v2.md alone. Its one import is strict.ts, its own check of the
+// three rules of JSON text, which JSON.parse alone does not keep. It makes one
+// call, Conformance.async_echo with text "pong", and prints one JSON outcome line:
 //
 //   {"outcome":"ok","result":<json>}
 //   {"outcome":"error","category":"auth|contract|remote|transport","status":<n>,"code":"<code>","message":"<text>"}
@@ -9,6 +10,8 @@
 // settings. An unexpected failure is not caught: the process crashes.
 //
 // Run with `node caller.ts` (Node strips the types); check with `tsc --noEmit`.
+
+import { jsonFault } from "./strict.ts";
 
 type Outcome =
   | { outcome: "ok"; result: unknown }
@@ -113,18 +116,14 @@ function mediaType(header: string | null): string {
   return (header ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
 }
 
-// On a 4xx the status decides the category; the body only supplies code and
-// message when it is a wire error envelope.
+// On any other status the status decides the category; the body only supplies
+// code and message when it is a wire error envelope that keeps the rules of JSON
+// text, and is dropped otherwise.
 function errorFields(body: string | undefined, status: number): { code: string; message: string } {
-  if (body === undefined) {
+  if (body === undefined || jsonFault(body) !== undefined) {
     return { code: "", message: `HTTP ${status}` };
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return { code: "", message: `HTTP ${status}` };
-  }
+  const parsed: unknown = JSON.parse(body);
   const error = isRecord(parsed) ? parsed["error"] : undefined;
   if (!isRecord(error)) {
     return { code: "", message: `HTTP ${status}` };
@@ -150,12 +149,13 @@ function mapOk(response: Response, body: string | undefined): Outcome {
   if (body === undefined) {
     return bad("200 with a body that is not valid UTF-8");
   }
-  let envelope: unknown;
-  try {
-    envelope = JSON.parse(body);
-  } catch {
-    return bad("200 with a body that is not JSON");
+  // JSON.parse keeps the last of two equal names and lets half of a surrogate pair
+  // through, so the text is checked first: syntax, names, characters and depth.
+  const fault = jsonFault(body);
+  if (fault !== undefined) {
+    return bad(`200 with a body that is not JSON under the wire's rules: ${fault}`);
   }
+  const envelope: unknown = JSON.parse(body);
   if (!allFinite(envelope)) {
     return bad("200 with a number outside the finite range");
   }

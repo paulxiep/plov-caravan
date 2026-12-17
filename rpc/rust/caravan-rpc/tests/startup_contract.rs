@@ -415,6 +415,7 @@ async fn rpc(router: axum::Router, interface: &str) -> (u16, String) {
     let resp = router.oneshot(req).await.unwrap();
     let status = resp.status().as_u16();
     let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    support::answer(status, &body);
     (status, String::from_utf8(body.to_vec()).unwrap())
 }
 
@@ -1214,6 +1215,7 @@ fn a_shadowed_shared_secret_is_never_read() {
                 let resp = req.send().await.unwrap();
                 let status = resp.status().as_u16();
                 let body = resp.text().await.unwrap();
+                support::answer(status, body.as_bytes());
                 println!("
 probe: {interface} {} {status} {body}", token.unwrap_or("-"));
             }

@@ -19,19 +19,30 @@ import re
 import threading
 import typing
 from collections.abc import Callable
-from typing import Annotated, Any, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, Protocol, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel, RootModel
 from pydantic.dataclasses import is_pydantic_dataclass
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined, SchemaValidator, core_schema
 
+from . import _stack
 from ._errors import BadArgumentError, ContractBindingError
 
-EncodeFieldFn = Callable[..., Any]
+# One wire field of a value: its wire name, value, path and declared type.
+WireMember = tuple[str, Any, str, Any]
 ResolveHintsFn = Callable[[type[Any]], dict[str, Any]]
 SubstituteParamsFn = Callable[[Any, dict[Any, Any]], Any]
-CompileValidatorFn = Callable[..., SchemaValidator]
+
+
+class CompiledValidator(Protocol):
+    """A compiled schema, whose form may depend on the value being decoded."""
+
+    @property
+    def current(self) -> SchemaValidator: ...
+
+
+CompileValidatorFn = Callable[..., CompiledValidator]
 
 WIRE_FIELD_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 LOCAL_FIELD_ALIAS_PREFIX = "__caravan_local__"
@@ -504,19 +515,19 @@ class DataclassAdapter:
         return binding
 
     @classmethod
-    def encode(
+    def wire_members(
         cls,
         value: Any,
         target_cls: type[Any],
         type_args: tuple[Any, ...],
         path: str,
         *,
-        encode_field: EncodeFieldFn,
         resolve_hints: ResolveHintsFn,
         substitute_type_params: SubstituteParamsFn,
+        read_field: Callable[[Any, str], Any],
         exact: bool,
-    ) -> dict[str, Any]:
-        """Encode a dataclass instance using only declared wire-visible fields of ``target_cls``."""
+    ) -> list[WireMember]:
+        """The declared wire-visible fields of ``target_cls`` in a dataclass instance."""
         binding = cls.bind(target_cls)
         if not (cls.is_dataclass_instance(value) and isinstance(value, target_cls)):
             raise BadArgumentError(
@@ -534,18 +545,13 @@ class DataclassAdapter:
             )
             mapping = dict(zip(params, type_args, strict=False))
 
-        out_dc: dict[str, Any] = {}
+        members: list[WireMember] = []
         for wf in binding.wire_fields:
             fhint = resolved.get(wf.py_name, Any)
             if mapping:
                 fhint = substitute_type_params(fhint, mapping)
-            out_dc[wf.wire_name] = encode_field(
-                getattr(value, wf.py_name),
-                f"{path}.{wf.wire_name}",
-                hint=fhint,
-                exact=exact,
-            )
-        return out_dc
+            members.append((wf.wire_name, read_field(value, wf.py_name), f"{path}.{wf.wire_name}", fhint))
+        return members
 
     @classmethod
     def build_constructor(
@@ -758,19 +764,23 @@ class PydanticModelAdapter:
         return binding
 
     @staticmethod
-    def is_compatible_model(value: Any, model_cls: type[BaseModel]) -> bool:
+    def is_compatible_model(
+        value: Any, model_cls: type[BaseModel], read_field: Callable[[Any, str], Any]
+    ) -> bool:
         """Return True if ``value`` can be serialized against ``model_cls`` (including generics)."""
         if isinstance(value, model_cls):
             return True
         meta = getattr(model_cls, "__pydantic_generic_metadata__", None)
         generic_origin = meta.get("origin") if isinstance(meta, dict) else None
-        if (
-            isinstance(generic_origin, type)
-            and isinstance(value, generic_origin)
-            and all(hasattr(value, fname) for fname in model_cls.model_fields)
-        ):
-            return True
-        return False
+        if not isinstance(generic_origin, type) or not isinstance(value, generic_origin):
+            return False
+        # hasattr would run the getter once here and again for the value.
+        try:
+            for fname in model_cls.model_fields:
+                read_field(value, fname)
+        except AttributeError:
+            return False
+        return True
 
     @staticmethod
     def model_field_hint(
@@ -790,69 +800,67 @@ class PydanticModelAdapter:
         return fallback
 
     @classmethod
-    def model_is_exact_match(cls, value: BaseModel, model_cls: type[BaseModel]) -> bool:
+    def model_is_exact_match(
+        cls, value: BaseModel, model_cls: type[BaseModel], read_field: Callable[[Any, str], Any]
+    ) -> bool:
         """Return True if ``value`` matches ``model_cls`` without dropping declared fields."""
-        if not cls.is_compatible_model(value, model_cls):
+        if not cls.is_compatible_model(value, model_cls, read_field):
             return False
         return set(type(value).model_fields.keys()).issubset(model_cls.model_fields.keys())
 
     @classmethod
-    def encode_root_model(
+    def root_member(
         cls,
         value: Any,
         target_cls: type[RootModel[Any]],
         path: str,
         *,
-        encode_field: EncodeFieldFn,
         resolve_hints: ResolveHintsFn,
+        read_field: Callable[[Any, str], Any],
         exact: bool,
-    ) -> Any:
-        if not isinstance(value, RootModel) or not cls.is_compatible_model(value, target_cls):
+    ) -> tuple[Any, str, Any]:
+        """What a ``RootModel`` holds: its value, path and declared type."""
+        if not isinstance(value, RootModel) or not cls.is_compatible_model(value, target_cls, read_field):
             raise BadArgumentError(
                 f"{path}: expected {target_cls.__name__}, got {type(value).__name__}"
             )
-        if exact and not cls.model_is_exact_match(value, target_cls):
+        if exact and not cls.model_is_exact_match(value, target_cls, read_field):
             raise BadArgumentError(
                 f"{path}: {type(value).__name__} is not an exact match for {target_cls.__name__}"
             )
         resolved = resolve_hints(target_cls)
         root_finfo = target_cls.model_fields["root"]
         root_hint = cls.model_field_hint(target_cls, "root", root_finfo, resolved)
-        return encode_field(value.root, f"{path}.root", hint=root_hint, exact=exact)
+        return read_field(value, "root"), f"{path}.root", root_hint
 
     @classmethod
-    def encode_model(
+    def wire_members(
         cls,
         value: Any,
         target_cls: type[BaseModel],
         path: str,
         *,
-        encode_field: EncodeFieldFn,
         resolve_hints: ResolveHintsFn,
+        read_field: Callable[[Any, str], Any],
         exact: bool,
-    ) -> dict[str, Any]:
-        """Encode a ``BaseModel`` using only declared wire-visible fields of ``target_cls``."""
+    ) -> list[WireMember]:
+        """The declared wire-visible fields of ``target_cls`` in a ``BaseModel`` instance."""
         binding = cls.bind(target_cls)
-        if not isinstance(value, BaseModel) or not cls.is_compatible_model(value, target_cls):
+        if not isinstance(value, BaseModel) or not cls.is_compatible_model(value, target_cls, read_field):
             raise BadArgumentError(
                 f"{path}: expected {target_cls.__name__}, got {type(value).__name__}"
             )
-        if exact and not cls.model_is_exact_match(value, target_cls):
+        if exact and not cls.model_is_exact_match(value, target_cls, read_field):
             raise BadArgumentError(
                 f"{path}: {type(value).__name__} is not an exact match for {target_cls.__name__}"
             )
         resolved = resolve_hints(target_cls)
-        out: dict[str, Any] = {}
+        members: list[WireMember] = []
         for wf in binding.wire_fields:
             finfo = target_cls.model_fields[wf.py_name]
             fhint = cls.model_field_hint(target_cls, wf.py_name, finfo, resolved)
-            out[wf.wire_name] = encode_field(
-                getattr(value, wf.py_name),
-                f"{path}.{wf.wire_name}",
-                hint=fhint,
-                exact=exact,
-            )
-        return out
+            members.append((wf.wire_name, read_field(value, wf.py_name), f"{path}.{wf.wire_name}", fhint))
+        return members
 
     @classmethod
     def build_constructor(
@@ -927,10 +935,15 @@ class PydanticModelAdapter:
         Compiles ``py_inner`` lazily on first invocation so recursive models with
         custom initializers never recurse infinitely during schema construction.
         """
-        validator_box: list[SchemaValidator] = []
+        validator_box: list[CompiledValidator] = []
         wire_to_py = {wf.wire_name: wf.py_name for wf in binding.wire_fields}
 
         def _construct_custom(data: Any) -> Any:
+            if _stack.in_deep_value():
+                return _stack.step(_construct, data, _construct)
+            return _construct(data)
+
+        def _construct(data: Any) -> Any:
             if type(data) is not dict:
                 raise ValueError(
                     f"expected object for {model_cls.__name__}, got {type(data).__name__}"
@@ -970,7 +983,7 @@ class PydanticModelAdapter:
             )
             obj = model_cls.__new__(model_cls)
             one_shot = _OneShotWireModelValidator(
-                validator_box[0], model_cls, post_init, binding
+                validator_box[0].current, model_cls, post_init, binding
             )
             object.__setattr__(obj, "__pydantic_validator__", one_shot)
             try:

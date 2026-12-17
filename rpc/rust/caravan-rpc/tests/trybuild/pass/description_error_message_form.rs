@@ -73,10 +73,10 @@ fn arrives(code: &str, message: &str, details: Option<serde_json::Value>) -> Cha
 
 fn main() {
     // The provider's side: the encoder the server uses.
-    let sent = ChargeError::LimitExceeded {
+    let mut sent = ChargeError::LimitExceeded {
         message: "over by 5".to_string(),
     };
-    let wire = (&&caravan_rpc::errors::WireErrorEncoder(&sent)).__caravan_encode_wire_error();
+    let wire = (&mut &mut caravan_rpc::errors::WireErrorEncoder(&mut sent)).__caravan_encode_wire_error();
     assert_eq!(wire.code, "LimitExceeded");
     assert_eq!(wire.message, "over by 5");
     assert_eq!(wire.details, None);

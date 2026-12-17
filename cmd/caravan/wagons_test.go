@@ -394,6 +394,11 @@ func TestWagonsHelp(t *testing.T) {
 	if !strings.Contains(wagonsUsage, "caravan wagons --exclude .venv .") {
 		t.Error("the help does not show how to exclude a virtual environment")
 	}
+	for _, want := range []string{"caravan wagons --exclude node_modules --exclude dist .", "over 4194304 bytes", "makes the list incomplete"} {
+		if !strings.Contains(wagonsUsage, want) {
+			t.Errorf("the help does not say %q", want)
+		}
+	}
 	if got := runIn(t, t.TempDir(), "--help"); got.code != 0 || !strings.Contains(got.stdout, "\n  wagons ") {
 		t.Errorf("caravan --help: got %+v", got)
 	}

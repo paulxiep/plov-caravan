@@ -92,8 +92,8 @@ func appendInt(b []byte, n int) []byte {
 
 func TestCatalog(t *testing.T) {
 	codes := Codes()
-	if len(codes) != 15 {
-		t.Fatalf("catalog has %d codes, want 15", len(codes))
+	if len(codes) != 16 {
+		t.Fatalf("catalog has %d codes, want 16", len(codes))
 	}
 	shape := regexp.MustCompile(`^([a-z]+)\.[a-z]+(-[a-z]+)*$`)
 	areas := map[string]bool{}
@@ -150,7 +150,7 @@ func TestWagonsSeverities(t *testing.T) {
 		"wagons.marker-conflict", "wagons.name-invalid", "wagons.description-name",
 		"wagons.description-outside-scan", "wagons.description-missing",
 		"wagons.description-unreadable", "wagons.description-invalid",
-		"wagons.name-mismatch", "wagons.marker-not-listed",
+		"wagons.name-mismatch", "wagons.generated-stale", "wagons.marker-not-listed",
 	}
 	for i, c := range Codes() {
 		if c.String() != wantOrder[i] {

@@ -1,0 +1,111 @@
+{
+  "$defs": {
+    "Decline": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "type": "object"
+    },
+    "Receipt": {
+      "additionalProperties": false,
+      "properties": {
+        "amount_cents": {
+          "type": "integer"
+        },
+        "document": {
+          "contentEncoding": "base64",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "amount_cents",
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "CardDeclined": {
+      "details": {
+        "$ref": "#/$defs/Decline"
+      }
+    },
+    "NotFound": {}
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "CardDeclined"
+      ],
+      "name": "charge",
+      "params": [
+        {
+          "name": "customer_id",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "amount_cents",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": "EUR",
+          "name": "currency",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": "",
+          "name": "signature",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Receipt"
+      }
+    },
+    {
+      "errors": [
+        "NotFound"
+      ],
+      "name": "refund",
+      "params": [
+        {
+          "name": "receipt_id",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Billing",
+  "schemaVersion": "0.1.0",
+  "version": "2.0.0"
+}

@@ -9,6 +9,8 @@
 
 #![cfg(all(feature = "client", feature = "server"))]
 
+mod support;
+
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -193,7 +195,7 @@ fn call(wagon: (&str, &str), method: &str, args: &str) -> (u16, Value) {
         .send()
         .expect("a call");
     let status = response.status().as_u16();
-    (status, response.json().expect("a JSON body"))
+    (status, support::answer(status, &response.bytes().expect("a body")))
 }
 
 /// Check one call: `want` is the list the provider returns, or `None` for

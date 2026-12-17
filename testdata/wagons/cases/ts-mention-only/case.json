@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A file that names the package between equal quotation marks but does not begin as a generated module (a comment, a string, a second import, a require, a bundle, a named import) gives one warning at the name and no row; a file that does not name it, or names it in no quotation marks or in unequal ones, gives nothing."
+}

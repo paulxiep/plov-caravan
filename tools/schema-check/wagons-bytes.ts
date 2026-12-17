@@ -12,8 +12,8 @@
 //   - `excluded` is in ascending order of its UTF-8 bytes, with no repeat;
 //   - `wagons` is sorted by file (bytes of the UTF-8 path), then line;
 //     `diagnostics` by file, line and column (absent first), then code, message;
-//   - every code is one of the fifteen of the area `wagons`, with its severity.
-// Across the cases, each of the fifteen codes is used by a case or named in the
+//   - every code is one of the sixteen of the area `wagons`, with its severity.
+// Across the cases, each of the sixteen codes is used by a case or named in the
 // README's section "## Cases the test constructs". It prints each finding and
 // exits 1; it exits 2 when it cannot run. It does not read the sources.
 
@@ -35,6 +35,7 @@ export const CODES: readonly string[] = [
   "wagons.description-unreadable",
   "wagons.description-invalid",
   "wagons.name-mismatch",
+  "wagons.generated-stale",
   "wagons.marker-not-listed",
 ];
 
@@ -167,7 +168,7 @@ function checkRecord(line: string, root: string, used: Set<string>, findings: st
   diagnostics.forEach((diagnostic, i) => {
     const code = diagnostic["code"];
     if (typeof code !== "string" || !CODES.includes(code)) {
-      findings.push(`diagnostics[${i}] has a code that is not one of the fifteen: ${JSON.stringify(code)}`);
+      findings.push(`diagnostics[${i}] has a code that is not one of the sixteen: ${JSON.stringify(code)}`);
       return;
     }
     used.add(code);

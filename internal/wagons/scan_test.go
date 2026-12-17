@@ -467,3 +467,70 @@ func TestDescriptionNameLength(t *testing.T) {
 		}
 	}
 }
+
+// TestExceptedSuffix: a file that ends in a suffix its language excepts is
+// not that language's: it is not opened and gives nothing.
+func TestExceptedSuffix(t *testing.T) {
+	fsys := fstest.MapFS{
+		"a.py":       {Data: []byte("declare A\n")},
+		"b.skip.py":  {Data: []byte("declare B\n")},
+		"skip.py":    {Data: []byte("declare C\n")},
+		"d/.skip.py": {Data: []byte("declare D\n")},
+	}
+	rec := newRecorder(t, fsys, wagons.Options{})
+	res := scanWith(t, rec, wagons.Options{})
+	checkFindings(t, res.List.Diagnostics)
+	if got := interfaces(res.List); !slices.Equal(got, []string{"a.py:1:A", "skip.py:1:C"}) {
+		t.Errorf("rows %q", got)
+	}
+	if rec.opened["b.skip.py"] != 0 || rec.opened["d/.skip.py"] != 0 {
+		t.Errorf("opened %v", rec.opened)
+	}
+}
+
+// TestGenerated: a declaration that states the version and digest its code
+// was generated from is refused when the description is not that one, after
+// the name is checked, and gives neither a row nor a reference.
+func TestGenerated(t *testing.T) {
+	other := strings.Replace(string(sample(t)), `"version": "1.0.0"`, `"version": "1.0.1"`, 1)
+	changed := strings.Replace(string(sample(t)), `"ping"`, `"pong"`, 1)
+	stale := func(file string, line int) finding {
+		return finding{"wagons.generated-stale", file, line,
+			`the module was generated from another version or other bytes of the description "sample.interface.json"`}
+	}
+	for _, tc := range []struct {
+		name, text, desc string
+		want             []finding
+		rows, refs       int
+	}{
+		{"the version and digest it states", "declare Sample sample.interface.json 1.0.0 " + sampleDigest, string(sample(t)), nil, 1, 0},
+		{"a caller that states them", "call Sample sample.interface.json 1.0.0 " + sampleDigest, string(sample(t)), nil, 0, 1},
+		{"no version and digest stated", "declare Sample sample.interface.json", string(sample(t)), nil, 1, 0},
+		{"another version", "declare Sample sample.interface.json 1.0.0 " + sampleDigest, other, []finding{stale("s.py", 1)}, 0, 0},
+		{"the same version and other bytes", "declare Sample sample.interface.json 1.0.0 " + sampleDigest, changed, []finding{stale("s.py", 1)}, 0, 0},
+		{"another version, a caller", "call Sample sample.interface.json 1.0.0 " + sampleDigest, other, []finding{stale("s.py", 1)}, 0, 0},
+		{"the same version and other bytes, a caller", "call Sample sample.interface.json 1.0.0 " + sampleDigest, changed, []finding{stale("s.py", 1)}, 0, 0},
+		{"a version that is the digest's", "declare Sample sample.interface.json " + sampleDigest + " 1.0.0", string(sample(t)), []finding{stale("s.py", 1)}, 0, 0},
+		{"another name first", "declare Billing sample.interface.json 9.9.9 sha256:x", string(sample(t)),
+			[]finding{{"wagons.name-mismatch", "s.py", 1, `the marker declares "Billing" and its description names "Sample"`}}, 0, 0},
+		{"a description that is not valid first", "declare Sample sample.interface.json 9.9.9 sha256:x", `{"name": "A", "name": "B"}`,
+			[]finding{{"wagons.description-invalid", "sample.interface.json", 0, ""}}, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fsys := fstest.MapFS{"s.py": {Data: []byte(tc.text + "\n")}, "sample.interface.json": {Data: []byte(tc.desc)}}
+			res := scanWith(t, fsys, wagons.Options{})
+			got := findings(res.List.Diagnostics)
+			for i := range got {
+				if got[i].code == "wagons.description-invalid" { // its message and line are the reader's
+					got[i].message, got[i].line = "", 0
+				}
+			}
+			if !slices.Equal(got, append([]finding{}, tc.want...)) {
+				t.Errorf("findings\n got %+v\nwant %+v", got, tc.want)
+			}
+			if len(res.List.Wagons) != tc.rows || len(res.References) != tc.refs {
+				t.Errorf("%d rows and %d references, want %d and %d", len(res.List.Wagons), len(res.References), tc.rows, tc.refs)
+			}
+		})
+	}
+}
