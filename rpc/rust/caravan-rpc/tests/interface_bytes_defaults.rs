@@ -9,6 +9,7 @@
 
 #[path = "trybuild/support/loopback.rs"]
 mod loopback;
+mod support;
 
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -113,7 +114,7 @@ fn only_the_tag(method: &str) -> (u16, Value) {
         .send()
         .expect("a raw call");
     let status = response.status().as_u16();
-    (status, response.json().expect("a JSON body"))
+    (status, support::answer(status, &response.bytes().expect("a body")))
 }
 
 #[test]

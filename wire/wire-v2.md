@@ -71,10 +71,10 @@ Every response from `/_caravan/rpc/{Interface}/{method}` (across all 8 check ste
 | `boolean` | `true` / `false` | Strict JSON boolean (not integer `0`/`1`). |
 | `integer` | JSON integer number | Must lie within `[-9007199254740991, 9007199254740991]` (`±(2^53 − 1)`). An integer token has no fraction or exponent. For example, `7` is valid and `7.0` and `7e0` yield `400 bad-argument` for an integer argument. |
 | `number` | JSON number | Finite IEEE-754 floating-point number (`NaN` and `±Infinity` are invalid). |
-| `string` | JSON string | Valid UTF-8 string. |
+| `string` | JSON string | Any sequence of Unicode scalar values: no unpaired surrogate (see "JSON text"). |
 | `bytes` | JSON string | RFC 4648 §4 standard base64 (`+`, `/`) **with `=` padding**, no whitespace or newlines, no URL-safe `-_`, and zeroed trailing pad bits. Applies both top-level and inside nested structs, lists, and maps. |
 | `list<T>` | JSON array | Each element validated as `T`. |
-| `map<string, T>` | JSON object | String keys; each value validated as `T`. |
+| `map<string, T>` | JSON object | String keys, each once; each value validated as `T`. |
 | `struct` | JSON object | Field names match `^[a-z][a-z0-9_]*$`. |
 | `enum` | JSON string | Must match a declared enum member. |
 
@@ -83,6 +83,33 @@ Every response from `/_caravan/rpc/{Interface}/{method}` (across all 8 check ste
 - An **optional** parameter has a default value and may be omitted from `"args"`; when omitted, the server substitutes its default. Passing `null` for a non-nullable optional parameter is `400 bad-argument`.
 - A **nullable** parameter without a default **must** be present in `"args"` (its value may be `null`). Omitting a required nullable parameter is `400 bad-argument`.
 - A parameter may be both optional and nullable (`default: null`).
+
+### JSON text
+
+Every message, in both directions, is one JSON text under three rules. They hold at every depth: the envelope, arguments, results, maps and every error's `details`. A caller or provider in one language can then rely on what one in any other does with the same bytes.
+
+1. **Unique names.** Within each object, every member name must be distinct after its escapes are decoded. Names are compared exactly, as sequences of Unicode scalar values: case sensitively, and with no Unicode normalization. A repeated name is invalid even when its values are equal.
+2. **Whole characters.** The text must be valid UTF-8. After escapes are decoded, every member name and string value must consist of Unicode scalar values. A high surrogate escape immediately followed by a low one (`"\ud83d\ude00"`) is one character; any other surrogate is invalid. An implementation must reject such data before a conversion could replace, omit or merge it. U+FFFD itself is an ordinary character.
+3. **Depth.** At most 256 arrays and objects may be open at once. The envelope counts as 1, an empty array or object counts as any other, and scalars, names and siblings count for nothing. An implementation must accept every otherwise valid message that nests 256 deep, within its other limits, and must refuse one that nests 257 deep, whatever its JSON library's default.
+
+Many JSON libraries follow none of the three by default: they keep the last of two equal names, replace half of a surrogate pair, and stop at a depth of their own (64, 127 or the size of a call stack).
+
+| Where the fault is | What happens |
+|---|---|
+| A request that is not valid UTF-8 or JSON, nests deeper than 256, or has a fault in the envelope's own names | `400 bad-request` (Step 6) |
+| A repeated name or an unpaired surrogate inside an otherwise valid `"args"` object, an argument's name included | `400 bad-argument` (Step 7). The provider does not run |
+| Arguments a caller cannot encode under the rules | The caller refuses the call with its contract error (status `0`, `bad-argument`) before anything is sent |
+| A result, or an error's code, message or details, that a provider cannot encode | `500 internal`, a complete envelope, and a report on the serving side |
+| A `200` answer, in its `details` too | `transport` (§5): never a remote error, and never part of a result |
+| The body of any other status | The status decides the category (§5). The whole body is then no error envelope: it gives no `code`, and nothing in it is repaired to make one |
+
+When a request has several faults, the earliest step wins: a repeated argument in a text that also nests too deep is `400 bad-request`.
+
+Numbers have no limit of their own here: an integer of any length is valid JSON. One that its declared type cannot hold is `400 bad-argument` in a request and `transport` in a `200` answer.
+
+The shared cases (§7) show the rules on what an implementation reads. What it must show by its own tests: that it writes nothing that breaks a rule, that a body of another status that breaks one gives no `code`, and that a typed value (a type that contains itself) is read and written 256 levels deep.
+
+**Changed within Wire 2.** Builds made before these rules may keep the last of two equal names, replace or pass on half of a surrogate pair, and differ in the depth they accept (some stop at 127). A message that keeps the rules means what it always did, but one nested deeper than 127 needs the newer build on both sides. A message that breaks them, which an older build may have served, is now refused.
 
 ### Response envelopes
 
@@ -105,8 +132,8 @@ Every response from `/_caravan/rpc/{Interface}/{method}` (across all 8 check ste
 |---:|---|---|
 | `400` | `unsupported-version` | Missing or unsupported `X-Caravan-Rpc-Version` header. |
 | `400` | `interface-mismatch` | Missing, mismatched, or incompatible `X-Caravan-Rpc-Interface` header. |
-| `400` | `bad-request` | Invalid `Content-Type`, malformed UTF-8/JSON, non-object root, unknown top-level key, or non-object `"args"`. |
-| `400` | `bad-argument` | Unknown parameter, missing required parameter, wrong type, `null` for non-nullable parameter, integer outside `±(2^53 − 1)`, invalid base64, or invalid enum/struct field. |
+| `400` | `bad-request` | Invalid `Content-Type`, malformed UTF-8/JSON, more than 256 levels of nesting, non-object root, repeated or unknown top-level key, or non-object `"args"`. |
+| `400` | `bad-argument` | Unknown parameter, missing required parameter, wrong type, `null` for non-nullable parameter, integer outside `±(2^53 − 1)`, invalid base64, a repeated name or an unpaired surrogate, or invalid enum/struct field. |
 | `401` | `unauthenticated` | Missing, malformed, or invalid bearer token. |
 | `404` | `unknown-interface` | `{Interface}` is not registered on this server. |
 | `404` | `unknown-method` | `{method}` is not registered on `{Interface}`. |
@@ -127,8 +154,8 @@ Every Wire 2 server **must** execute the following 8 checks in exact order. No r
 | 3 | **Readiness / drain** | No | `503` `unavailable` | Server starting or draining; response body names no interfaces or methods. |
 | 4 | **Interface and method** (`/{Interface}/{method}`) | No | `404` `unknown-interface` / `unknown-method` | Unknown `{Interface}` yields `unknown-interface`; unknown `{method}` on a registered `{Interface}` yields `unknown-method`. |
 | 5 | **Interface version** (`X-Caravan-Rpc-Interface`) | No | `400` `interface-mismatch` | Undescribed provider: must equal `<Interface>` bare (rejects missing header, wrong `<Interface>`, or any `@<version>` suffix). Described provider at `M.n.p`: must equal `<Interface>@<M.k.q>` with same `<Interface>`, same major `M`, and `k <= n`; the patch is ignored. The version is three components of ASCII digits, no leading zero on a component of more than one digit, each at most `9007199254740991` ([`interface.md`](interface.md) §8); any other suffix is a mismatch. Every refusal by a described provider, a missing header included, names the provider's identity `<Interface>@<M.n.p>` in `error.message` exactly once, as a token (not preceded or followed by a letter, a digit, `@`, `.`, `_`, `-` or `+`), and does not repeat the caller's full header value as a token of its own (the caller's version alone may appear). |
-| 6 | **Body size and envelope** | Yes (bounded) | `413` `payload-too-large` / `400` `bad-request` | Check the body size first. A body larger than `max_body_bytes` (default `4 MiB`) yields `413` `payload-too-large` even with an invalid `Content-Type`. For a body within the limit, an invalid `Content-Type`, invalid UTF-8/JSON, non-object root, unknown top-level key, or non-object `"args"` yields `400` `bad-request`. |
-| 7 | **Arguments** (`args` map) | Already read | `400` `bad-argument` | Unknown parameter, missing required parameter, wrong type, `null` for non-nullable parameter, integer outside `±(2^53 − 1)`, non-finite number, invalid padded base64 for `bytes`, or invalid struct/enum field. Absent optional parameter takes its default. |
+| 6 | **Body size and envelope** | Yes (bounded) | `413` `payload-too-large` / `400` `bad-request` | Check the body size first. A body larger than `max_body_bytes` (default `4 MiB`) yields `413` `payload-too-large` even with an invalid `Content-Type`. For a body within the limit, an invalid `Content-Type`, invalid UTF-8/JSON, more than 256 levels of nesting anywhere, non-object root, repeated or unknown top-level key, or non-object `"args"` yields `400` `bad-request`. |
+| 7 | **Arguments** (`args` map) | Already read | `400` `bad-argument` | Unknown parameter, missing required parameter, wrong type, `null` for non-nullable parameter, integer outside `±(2^53 − 1)`, non-finite number, invalid padded base64 for `bytes`, a name given twice or an unpaired surrogate anywhere inside `"args"` (§3), or invalid struct/enum field. Absent optional parameter takes its default. |
 | 8 | **The call** | — | `200` (`ok: true` / `ok: false`) or `500` `internal` | Invokes implementation with W3C `traceparent` and `tracestate` bound in context. |
 
 ---
@@ -141,6 +168,7 @@ On HTTP `200`, clients must verify `Content-Type` media type `application/json`,
 - `"ok"` must be present and must be a JSON boolean (`true` or `false`, never `null`, a number, or a string).
 - When `"ok"` is `true`, `"result"` must be present and no extra top-level keys are allowed.
 - When `"ok"` is `false`, `"error"` must be a JSON object containing a non-empty string `"code"`, a string `"message"`, an optional `"details"` value, and no unknown keys.
+- The body must follow the rules of §3, "JSON text", inside `"result"` and `"details"` too.
 - Any violation on HTTP `200` maps to `transport`, never `remote`.
 
 | Client observes | Error category | Retried automatically? |
@@ -234,7 +262,7 @@ Suites that are empty, omit required fields, carry an unsupported `format` or `w
    - Configure the client under test with `--target-url`, bearer token (`vector.token` if set, else suite `"sharedToken"`), and timeout (`vector.timeout_ms` if > 0, else default `30000` ms).
    - If `vector.trace` is present, bind `traceparent` and `tracestate` in the client's ambient trace context for the call.
    - Invoke the typed `Conformance` method named in `vector.method` using `vector.args`, omitting any optional parameter listed in `vector.omit_args`.
-3. Write **one single-line JSON object** (JSONL, terminated by `\n`) to `stdout` per executed vector:
+3. Write **one single-line JSON object** (JSONL, terminated by `\n`) to `stdout` per executed vector, under the rules of §3, "JSON text", with the member names spelled exactly as below:
    - On success:
      ```json
      {"id":"<vector-id>","outcome":"ok","result":<json-value>}

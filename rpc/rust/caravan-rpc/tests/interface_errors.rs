@@ -6,6 +6,7 @@
 
 #[path = "trybuild/support/loopback.rs"]
 mod loopback;
+mod support;
 
 use std::error::Error as _;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -248,7 +249,9 @@ fn raw(method: &str, args: Value) -> (u16, String) {
         .send()
         .expect("a raw call");
     let status = response.status().as_u16();
-    (status, response.text().expect("a body"))
+    let body = response.text().expect("a body");
+    support::answer(status, body.as_bytes());
+    (status, body)
 }
 
 fn charge_on_wire(amount: i64) -> String {

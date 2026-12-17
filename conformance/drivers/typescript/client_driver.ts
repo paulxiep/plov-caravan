@@ -16,6 +16,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { client, type ClientOptions, RpcAuthError, RpcContractError, RpcDeclaredError, RpcRemoteError, RpcTransportError, withTraceContext } from "caravan-rpc";
+import { plain } from "./plain.ts";
 import type { BinaryRecord, Conformance, Mode } from "./callers/1.3.0/conformance-1.3.0.caravan.ts";
 
 async function connect(version: string, options: ClientOptions): Promise<Conformance> {
@@ -73,8 +74,6 @@ const CALLS: Readonly<Record<string, (c: Conformance, a: Args) => Promise<unknow
   echo_trace: (c, a) => c.echoTrace(given({ forward: a["forward"] as boolean | undefined, text: a["text"] as string | undefined })),
 };
 
-// Typed values back to the vector's JSON: bytes as padded base64; struct fields of Conformance are one word, the same in code and on the wire.
-const json = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) => (v instanceof Uint8Array ? Buffer.from(v).toString("base64") : v));
 
 function failure(id: string, error: unknown): Record<string, unknown> {
   const line = (category: string, status: number, code: string, message: string): Record<string, unknown> => ({
@@ -87,7 +86,7 @@ function failure(id: string, error: unknown): Record<string, unknown> {
     details: null,
   });
   if (error instanceof RpcRemoteError) {
-    return { ...line("remote", 200, error.code, error.message), details: error.details ?? null, declared: error instanceof RpcDeclaredError };
+    return { ...line("remote", 200, error.code, error.message), details: plain(error.details ?? null, "details"), declared: error instanceof RpcDeclaredError };
   }
   if (error instanceof RpcAuthError) return line("auth", error.status, error.code, error.message);
   if (error instanceof RpcContractError) return line("contract", error.status, error.code, error.message);
@@ -104,12 +103,13 @@ async function run(version: string, targetUrl: string, sharedToken: string, vect
   const token = vector.token ?? sharedToken;
   const conformance = await connect(version, { url: targetUrl, token, timeoutMs });
   const trace = { traceparent: vector.trace?.traceparent ?? "", tracestate: vector.trace?.tracestate ?? "" };
+  let result: unknown;
   try {
-    const result = await withTraceContext(trace, () => call(conformance, args));
-    return { id: vector.id, outcome: "ok", result: JSON.parse(json(result ?? null)) as unknown };
+    result = await withTraceContext(trace, () => call(conformance, args));
   } catch (error) {
     return failure(vector.id, error);
   }
+  return { id: vector.id, outcome: "ok", result: plain(result ?? null) };
 }
 
 const { values } = parseArgs({

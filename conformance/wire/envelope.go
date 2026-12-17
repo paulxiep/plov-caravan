@@ -10,19 +10,19 @@ import (
 )
 
 const (
-	ProtocolIdentity      = "build.caravanserai.rpc"
-	Version               = "2"
-	PathPrefix            = "/_caravan/rpc/"
-	HealthPath            = "/_caravan/health"
-	HeaderWireVersion     = "X-Caravan-Rpc-Version"
-	HeaderInterface       = "X-Caravan-Rpc-Interface"
-	HeaderAuthorization   = "Authorization"
-	HeaderTraceparent     = "traceparent"
-	HeaderTracestate      = "tracestate"
-	DefaultMaxRequestBody = 4 << 20 // 4 MiB
-	DefaultClientTimeout  = 30 * time.Second
-	MaxSafeInteger int64  = 9007199254740991
-	MinSafeInteger int64  = -9007199254740991
+	ProtocolIdentity            = "build.caravanserai.rpc"
+	Version                     = "2"
+	PathPrefix                  = "/_caravan/rpc/"
+	HealthPath                  = "/_caravan/health"
+	HeaderWireVersion           = "X-Caravan-Rpc-Version"
+	HeaderInterface             = "X-Caravan-Rpc-Interface"
+	HeaderAuthorization         = "Authorization"
+	HeaderTraceparent           = "traceparent"
+	HeaderTracestate            = "tracestate"
+	DefaultMaxRequestBody       = 4 << 20 // 4 MiB
+	DefaultClientTimeout        = 30 * time.Second
+	MaxSafeInteger        int64 = 9007199254740991
+	MinSafeInteger        int64 = -9007199254740991
 )
 
 // Wire error codes defined by build.caravanserai.rpc version 2.

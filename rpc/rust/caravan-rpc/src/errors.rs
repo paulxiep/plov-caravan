@@ -144,6 +144,14 @@ pub trait WireError {
     fn wire_details(&self) -> Option<Value> {
         None
     }
+
+    /// [`wire_details`](Self::wire_details) of an error that is about to be
+    /// dropped, which can give them away. Generated code calls it: details
+    /// may nest deeper than a clone of them has stack for.
+    #[doc(hidden)]
+    fn __caravan_take_details(&mut self) -> Option<Value> {
+        self.wire_details()
+    }
 }
 
 impl WireError for RpcRemoteError {
@@ -157,6 +165,10 @@ impl WireError for RpcRemoteError {
 
     fn wire_details(&self) -> Option<Value> {
         self.details.clone()
+    }
+
+    fn __caravan_take_details(&mut self) -> Option<Value> {
+        self.details.take()
     }
 }
 
@@ -203,6 +215,13 @@ impl WireError for RpcError {
             _ => None,
         }
     }
+
+    fn __caravan_take_details(&mut self) -> Option<Value> {
+        match self {
+            RpcError::Remote(r) => r.details.take(),
+            _ => None,
+        }
+    }
 }
 
 /// A call's failure as a wire client receives it: the [`RpcError`], and for a
@@ -217,7 +236,7 @@ impl WireError for RpcError {
 #[derive(Debug)]
 pub struct CallFailure {
     error: RpcError,
-    details: Option<Box<serde_json::value::RawValue>>,
+    details: Option<Box<str>>,
 }
 
 impl CallFailure {
@@ -225,7 +244,7 @@ impl CallFailure {
     #[cfg(feature = "client")]
     pub(crate) fn remote(
         error: RpcRemoteError,
-        details: Option<Box<serde_json::value::RawValue>>,
+        details: Option<Box<str>>,
     ) -> Self {
         Self {
             error: RpcError::Remote(error),
@@ -240,7 +259,7 @@ impl CallFailure {
 
     /// The error, and the text of a remote error's details when the call
     /// received some.
-    pub fn into_parts(self) -> (RpcError, Option<Box<serde_json::value::RawValue>>) {
+    pub fn into_parts(self) -> (RpcError, Option<Box<str>>) {
         (self.error, self.details)
     }
 }
@@ -339,32 +358,33 @@ pub fn short_type_name<T: ?Sized>() -> String {
 }
 
 /// Autoref helper used by `#[wagon]`-generated server handlers to prefer
-/// [`WireError`] when implemented and fall back to [`std::fmt::Display`].
+/// [`WireError`] when implemented and fall back to [`std::fmt::Display`]. The
+/// error is spent: its details may be taken out of it.
 #[doc(hidden)]
-pub struct WireErrorEncoder<'a, E>(pub &'a E);
+pub struct WireErrorEncoder<'a, E>(pub &'a mut E);
 
 #[doc(hidden)]
 pub trait EncodeStructuredWireError {
-    fn __caravan_encode_wire_error(&self) -> RpcRemoteError;
+    fn __caravan_encode_wire_error(&mut self) -> RpcRemoteError;
 }
 
-impl<E: WireError> EncodeStructuredWireError for &WireErrorEncoder<'_, E> {
-    fn __caravan_encode_wire_error(&self) -> RpcRemoteError {
+impl<E: WireError> EncodeStructuredWireError for &mut WireErrorEncoder<'_, E> {
+    fn __caravan_encode_wire_error(&mut self) -> RpcRemoteError {
         RpcRemoteError {
             code: self.0.wire_code(),
             message: self.0.wire_message(),
-            details: self.0.wire_details(),
+            details: self.0.__caravan_take_details(),
         }
     }
 }
 
 #[doc(hidden)]
 pub trait EncodeDisplayWireError {
-    fn __caravan_encode_wire_error(&self) -> RpcRemoteError;
+    fn __caravan_encode_wire_error(&mut self) -> RpcRemoteError;
 }
 
 impl<E: std::fmt::Display> EncodeDisplayWireError for WireErrorEncoder<'_, E> {
-    fn __caravan_encode_wire_error(&self) -> RpcRemoteError {
+    fn __caravan_encode_wire_error(&mut self) -> RpcRemoteError {
         RpcRemoteError {
             code: short_type_name::<E>(),
             message: self.0.to_string(),
@@ -402,8 +422,8 @@ mod tests {
 
     #[test]
     fn autoref_encodes_plain_display_error() {
-        let e = PlainErr("bad input".into());
-        let encoded = (&&WireErrorEncoder(&e)).__caravan_encode_wire_error();
+        let mut e = PlainErr("bad input".into());
+        let encoded = (&mut &mut WireErrorEncoder(&mut e)).__caravan_encode_wire_error();
         assert_eq!(encoded.code, "PlainErr");
         assert_eq!(encoded.message, "plain failure: bad input");
         assert_eq!(encoded.details, None);
@@ -411,8 +431,8 @@ mod tests {
 
     #[test]
     fn autoref_encodes_structured_wire_error() {
-        let e = StructuredErr;
-        let encoded = (&&WireErrorEncoder(&e)).__caravan_encode_wire_error();
+        let mut e = StructuredErr;
+        let encoded = (&mut &mut WireErrorEncoder(&mut e)).__caravan_encode_wire_error();
         assert_eq!(encoded.code, "CardDeclined");
         assert_eq!(encoded.message, "insufficient funds");
         assert_eq!(encoded.details, Some(json!({"retryable": false})));
@@ -420,12 +440,12 @@ mod tests {
 
     #[test]
     fn autoref_encodes_rpc_remote_error() {
-        let e = RpcError::Remote(RpcRemoteError::with_details(
+        let mut e = RpcError::Remote(RpcRemoteError::with_details(
             "ValidationFailed",
             "invalid amount",
             json!({"field": "amount"}),
         ));
-        let encoded = (&&WireErrorEncoder(&e)).__caravan_encode_wire_error();
+        let encoded = (&mut &mut WireErrorEncoder(&mut e)).__caravan_encode_wire_error();
         assert_eq!(encoded.code, "ValidationFailed");
         assert_eq!(encoded.message, "invalid amount");
         assert_eq!(encoded.details, Some(json!({"field": "amount"})));
@@ -433,7 +453,7 @@ mod tests {
 
     #[test]
     fn structured_empty_code_reaches_server_validation() {
-        let e = RpcError::Remote(RpcRemoteError::new("", "invalid code"));
-        assert!((&&WireErrorEncoder(&e)).__caravan_encode_wire_error().code.is_empty());
+        let mut e = RpcError::Remote(RpcRemoteError::new("", "invalid code"));
+        assert!((&mut &mut WireErrorEncoder(&mut e)).__caravan_encode_wire_error().code.is_empty());
     }
 }

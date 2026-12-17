@@ -9,7 +9,7 @@ import { format, read } from "../src/description/reader.ts";
 import { type JsonNode, lineColumn, parseJson } from "../src/json.ts";
 import { sha256Hex } from "../src/sha256.ts";
 import { decodeUtf8, encodeUtf8, firstInvalidUtf8 } from "../src/utf8.ts";
-import { CANONICAL, seeded } from "./support.ts";
+import { CANONICAL, readAnswer, seeded } from "./support.ts";
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -137,4 +137,18 @@ test("arbitrary bytes never crash the tokenizer or the reader", () => {
   const deep = bytes("[".repeat(100000));
   assert.ok(!parseJson(deep, { maxDepth: 256 }).ok);
   assert.throws(() => read(deep), Diagnostic);
+});
+
+test("the helper that reads answers in tests refuses what breaks a rule, a 503 included", () => {
+  for (const text of [
+    '{"ok":false,"error":{"code":"unavailable","code":"x","message":"m"}}',
+    '{"ok":false,"error":{"code":"unavailable","message":"m","details":{"k":1,"\\u006b":2}}}',
+    '{"ok":false,"error":{"code":"unavailable","message":"\\uD800"}}',
+    '{"ok":true,"result":{"k\\udc00":1}}',
+    `{"ok":true,"result":${"[".repeat(256)}${"]".repeat(256)}}`,
+    '{"ok":true,',
+  ]) {
+    assert.throws(() => readAnswer(text), /answer/, text.slice(0, 40));
+  }
+  assert.deepStrictEqual(readAnswer('{"ok":true,"result":{"a":1,"A":2,"\\ud83d\\ude00":3}}'), { ok: true, result: { a: 1, A: 2, "\u{1f600}": 3 } });
 });

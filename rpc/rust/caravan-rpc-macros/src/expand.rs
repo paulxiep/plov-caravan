@@ -71,9 +71,9 @@ pub(crate) enum CarrierShape {
     },
 }
 
-/// The text of the `Box<RawValue>` named `__raw`.
+/// The text of the `Box<str>` named `__raw`.
 fn raw_text() -> TokenStream2 {
-    quote! { ::caravan_rpc::__macro_support::serde_json::value::RawValue::get(&__raw) }
+    quote! { &*__raw }
 }
 
 /// `collection` collected from `source` (anything `IntoIterator`) mapped by
@@ -790,7 +790,6 @@ fn emit_wire_client_mod(
         .map(|m| Ident::new_raw(&m.rust_name, Span::call_site()))
         .collect();
     let wire_names: Vec<&str> = methods.iter().map(|m| m.wire_name.as_str()).collect();
-    let raw_value = quote! { ::caravan_rpc::__macro_support::serde_json::value::RawValue };
     let args_map = quote! {
         ::caravan_rpc::__macro_support::serde_json::Map<
             ::std::string::String,
@@ -806,7 +805,7 @@ fn emit_wire_client_mod(
                 &self,
                 __caravan_method: __CaravanMethod,
                 __caravan_args: &#args_map,
-            ) -> ::std::result::Result<::std::boxed::Box<#raw_value>, #failure> {
+            ) -> ::std::result::Result<::std::boxed::Box<::core::primitive::str>, #failure> {
                 ::caravan_rpc::__macro_support::Remote::dispatch_sync(
                     &self.__caravan_remote,
                     __CaravanMethod::__caravan_wire_name(__caravan_method),
@@ -820,7 +819,7 @@ fn emit_wire_client_mod(
                 &self,
                 __caravan_method: __CaravanMethod,
                 __caravan_args: &#args_map,
-            ) -> ::std::result::Result<::std::boxed::Box<#raw_value>, #failure> {
+            ) -> ::std::result::Result<::std::boxed::Box<::core::primitive::str>, #failure> {
                 ::caravan_rpc::__macro_support::Remote::dispatch_async(
                     &self.__caravan_remote,
                     __CaravanMethod::__caravan_wire_name(__caravan_method),
@@ -1756,7 +1755,7 @@ fn emit_call_builder(
                             ::caravan_rpc::RpcContractError::new(
                                 0,
                                 ::caravan_rpc::codec::CODE_BAD_ARGUMENT,
-                                ::std::string::ToString::to_string(&__e),
+                                ::std::format!("argument {:?}: {}", #p_wire, __e),
                             ),
                         ));
                     }
@@ -2031,7 +2030,10 @@ fn emit_server_handler(
                 let #p_ident: ::std::option::Option<#owned_ty> = match ::std::collections::BTreeMap::remove(&mut __args, #p_wire) {
                     ::std::option::Option::Some(__raw) => match #decode_expr {
                         ::std::result::Result::Ok(__t) => ::std::option::Option::Some(__t),
-                        ::std::result::Result::Err(::caravan_rpc::codec::CodecError::InvalidContract(__e)) => {
+                        ::std::result::Result::Err(
+                            ::caravan_rpc::codec::CodecError::InvalidContract(__e)
+                            | ::caravan_rpc::codec::CodecError::NoMemory(__e),
+                        ) => {
                             return ::caravan_rpc::server::HandlerOutcome::Internal(__e);
                         }
                         ::std::result::Result::Err(::caravan_rpc::codec::CodecError::InvalidValue(__e)) => {
@@ -2152,7 +2154,10 @@ fn emit_server_handler(
             let #p_ident: #owned_ty = match ::std::collections::BTreeMap::remove(&mut __args, #p_wire) {
                 ::std::option::Option::Some(__raw) => match #decode_expr {
                     ::std::result::Result::Ok(__t) => __t,
-                    ::std::result::Result::Err(::caravan_rpc::codec::CodecError::InvalidContract(__e)) => {
+                    ::std::result::Result::Err(
+                        ::caravan_rpc::codec::CodecError::InvalidContract(__e)
+                        | ::caravan_rpc::codec::CodecError::NoMemory(__e),
+                    ) => {
                         return ::caravan_rpc::server::HandlerOutcome::Internal(__e);
                     }
                     ::std::result::Result::Err(::caravan_rpc::codec::CodecError::InvalidValue(__e)) => {
@@ -2185,11 +2190,11 @@ fn emit_server_handler(
                     ::caravan_rpc::server::HandlerOutcome::Internal(format!("encode result: {}", __e))
                 }
             },
-            ::std::result::Result::Err(__err) => {
+            ::std::result::Result::Err(mut __err) => {
                 use ::caravan_rpc::errors::{
                     EncodeDisplayWireError as _, EncodeStructuredWireError as _,
                 };
-                let __rem = (&&::caravan_rpc::errors::WireErrorEncoder(&__err)).__caravan_encode_wire_error();
+                let __rem = (&mut &mut ::caravan_rpc::errors::WireErrorEncoder(&mut __err)).__caravan_encode_wire_error();
                 ::caravan_rpc::server::HandlerOutcome::LogicalErr(__rem)
             }
         }

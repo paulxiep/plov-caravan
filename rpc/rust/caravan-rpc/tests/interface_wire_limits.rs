@@ -1,7 +1,7 @@
 //! The limit on values the README states, through a real described wagon: a
-//! value nested 128 arrays or objects deep is refused when it is decoded, as
-//! an argument, as a result and as error details; 127 is accepted. Encoding
-//! has no such limit, so the provider and the client send the deep values.
+//! message nests at most 256 arrays and objects, its envelope included. So an
+//! argument and an error's details nest at most 254, and a result 255. One
+//! level more is refused by the side that would send it.
 //!
 //! The recursive `Node` lets one type hold a value of any depth while its
 //! described path stays well inside the depth limit on types.
@@ -77,6 +77,8 @@ fn depth_of(text: &str) -> usize {
     most
 }
 
+const TOO_DEEP: &str = "more than 256 arrays and objects are open at once";
+
 struct Provider;
 
 impl Nesting for Provider {
@@ -108,57 +110,53 @@ fn client() -> Arc<dyn Nesting> {
 
 #[test]
 fn the_values_are_as_deep_as_they_say() {
-    for depth in [1, 2, 3, 127, 128] {
+    for depth in [1, 2, 3, 254, 255, 256] {
         let text = serde_json::to_string(&nested(depth)).unwrap();
         assert_eq!(depth_of(&text), depth);
     }
 }
 
 #[test]
-fn an_argument_nested_128_deep_is_refused_and_127_is_accepted() {
+fn an_argument_nests_254_deep_and_not_255() {
     let client = client();
-    assert!(matches!(client.echo(nested(127)), Ok(())));
-    match client.echo(nested(128)) {
+    assert!(matches!(client.echo(nested(254)), Ok(())));
+    match client.echo(nested(255)) {
         Err(NestError::Other(RpcError::Contract(e))) => {
-            assert_eq!((e.status, e.code.as_str()), (400, "bad-argument"), "{e:?}");
-            assert!(e.message.contains("recursion limit exceeded"), "{e:?}");
+            assert_eq!((e.status, e.code.as_str()), (0, "bad-argument"), "{e:?}");
+            assert_eq!(e.message, TOO_DEEP, "{e:?}");
         }
-        other => panic!("an argument 128 deep: {other:?}"),
+        other => panic!("an argument 255 deep: {other:?}"),
     }
 }
 
 #[test]
-fn a_result_nested_128_deep_is_refused_and_127_is_accepted() {
+fn a_result_nests_255_deep_and_not_256() {
     let client = client();
-    assert_eq!(client.make(127, false).expect("127 deep"), nested(127));
-    match client.make(128, false) {
+    assert_eq!(client.make(255, false).expect("255 deep"), nested(255));
+    match client.make(256, false) {
         Err(NestError::Other(RpcError::Transport(e))) => {
-            assert!(e.message.starts_with("recursion limit exceeded"), "{e:?}");
+            assert_eq!((e.status, e.code.as_str()), (500, "internal"), "{e:?}");
+            assert_eq!(e.message, format!("the result cannot be sent: {TOO_DEEP}"));
         }
-        other => panic!("a result 128 deep: {:?}", other.map(|_| ())),
+        other => panic!("a result 256 deep: {:?}", other.map(|_| ())),
     }
 }
 
 #[test]
-fn error_details_nested_128_deep_are_refused_and_127_are_accepted() {
+fn error_details_nest_254_deep_and_not_255() {
     let client = client();
-    match client.make(127, true) {
+    match client.make(254, true) {
         Err(NestError::Deep { message, details }) => {
             assert_eq!(message, "deep");
-            assert_eq!(details, nested(127));
+            assert_eq!(details, nested(254));
         }
-        other => panic!("details 127 deep: {:?}", other.map(|_| ())),
+        other => panic!("details 254 deep: {:?}", other.map(|_| ())),
     }
-    // Details too deep to decode at all fail the call's response, before any
-    // declared error is matched.
-    match client.make(128, true) {
+    match client.make(255, true) {
         Err(NestError::Other(RpcError::Transport(e))) => {
-            assert!(
-                e.message
-                    .starts_with("invalid error.details: recursion limit exceeded"),
-                "{e:?}"
-            );
+            assert_eq!((e.status, e.code.as_str()), (500, "internal"), "{e:?}");
+            assert_eq!(e.message, format!("the error cannot be sent: {TOO_DEEP}"));
         }
-        other => panic!("details 128 deep: {:?}", other.map(|_| ())),
+        other => panic!("details 255 deep: {:?}", other.map(|_| ())),
     }
 }

@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { callWith, head, HEALTH, Raw, sleep } from "./raw.ts";
-import { loadDist, PACKAGE, strictConfig, tsc } from "./support.ts";
+import { loadDist, PACKAGE, readAnswer, strictConfig, tsc } from "./support.ts";
 import { errorsModule, load, runtimeModule, testHost, testServer, wagonProject, wire } from "./wagons.ts";
 
 type Sdk = typeof import("../src/index.ts");
@@ -139,7 +139,7 @@ describe("a mount", () => {
         assert.equal(local - before, status === 200 ? 1 : 0);
         assert.equal(request.bodyUsed, status === 200);
         if (status !== 200) {
-          const result = JSON.parse(new TextDecoder().decode(await response.arrayBuffer()));
+          const result = readAnswer(new Uint8Array(await response.arrayBuffer()));
           assert.equal(result.error.code, status === 400 ? "bad-request" : "payload-too-large");
         }
       }

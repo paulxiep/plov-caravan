@@ -17,6 +17,8 @@
 
 #![cfg(all(feature = "client", feature = "server"))]
 
+mod support;
+
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, OnceLock};
@@ -133,7 +135,7 @@ fn call(iface: &str, method: &str, args: Value) -> (u16, Value) {
         .send()
         .expect("a call");
     let status = response.status().as_u16();
-    (status, response.json().expect("a JSON body"))
+    (status, support::answer(status, &response.bytes().expect("a body")))
 }
 
 /// The status and the error code of a call that fails.

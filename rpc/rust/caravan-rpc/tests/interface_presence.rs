@@ -207,7 +207,7 @@ async fn call(base: &str, header: &str, method: &str, args: Value) -> (u16, Valu
         .await
         .expect("send");
     let status = resp.status().as_u16();
-    (status, resp.json().await.expect("a JSON body"))
+    (status, support::answer(status, &resp.bytes().await.expect("a body")))
 }
 
 /// The answer to an argument refused with `message`.

@@ -13,6 +13,8 @@
 
 #![cfg(feature = "server")]
 
+mod support;
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -193,7 +195,7 @@ fn an_attribute_macro_of_the_authors_on_a_bare_wagons_method_runs() {
     for (method, value) in [("named", 1), ("bare_wire", 2), ("valued", 7), ("plain_default", 4), ("serded", 5), ("noted", 6)] {
         let got = answer(method);
         let body = got.strip_prefix("200 ").unwrap_or_else(|| panic!("{method}: {got}"));
-        let body: serde_json::Value = serde_json::from_str(body).unwrap();
+        let body = support::answer(200, body.as_bytes());
         assert_eq!(body, serde_json::json!({"ok": true, "result": value}), "{method}");
     }
     // No method is served at the name the author's `#[wire]` was given.

@@ -46,7 +46,7 @@ services:
           echo "FAIL: node_caller declares a runtime dependency" >&2; exit 1
         fi
         rm -rf /tmp/node-caller && mkdir /tmp/node-caller
-        cp conformance/testdata/node_caller/caller.ts conformance/testdata/node_caller/package.json /tmp/node-caller/
+        cp conformance/testdata/node_caller/caller.ts conformance/testdata/node_caller/strict.ts conformance/testdata/node_caller/package.json /tmp/node-caller/
 
         # 2c. Validate schema/interface.json's structural fixtures with the independent JSON Schema validator: pinned ajv, frozen install, scripts off, no runtime dependency.
         test "pnpm@$$(pnpm --version)" = "$$(sed -n 's/.*"packageManager": *"\([^"]*\)".*/\1/p' tools/schema-check/package.json)"
@@ -208,13 +208,14 @@ services:
         sh $$DP/wheel_test.sh /workspace $$D/conformance-1.2.0.interface.json
 
         # 5f. The oldest Pydantic the SDK accepts: the SDK builds schemas for deeply nested types with parts of Pydantic
-        #     that are not public, so the depth tests also run against the minimum of the SDK's Pydantic range (read from
-        #     pyproject.toml), installed into a directory of its own put first on PYTHONPATH; the image's environment is
-        #     unchanged for later steps. The step first checks that this directory's Pydantic is the one imported.
+        #     that are not public, so the depth tests, of types and of messages, also run against the minimum of the SDK's
+        #     Pydantic range (read from pyproject.toml), installed into a directory of its own put first on PYTHONPATH; the
+        #     image's environment is unchanged for later steps. The step first checks that this directory's Pydantic is the
+        #     one imported.
         PMIN=$$(sed -n 's/^ *"pydantic>=\([0-9.]*\),.*/\1/p' rpc/python/pyproject.toml)
         pip install --quiet --target /tmp/pydantic-minimum "pydantic==$$PMIN"
         PYTHONPATH=/tmp/pydantic-minimum python -c "import sys, pydantic; got = [int(p) for p in pydantic.VERSION.split('.')]; want = [int(p) for p in sys.argv[1].split('.')]; want += [0] * (len(got) - len(want)); print('pydantic', pydantic.VERSION, 'from', pydantic.__file__); sys.exit(0 if got == want else 'imported pydantic ' + pydantic.VERSION + ', not ' + sys.argv[1])" "$$PMIN"
-        PYTHONPATH=/tmp/pydantic-minimum pytest -q -p no:cacheprovider rpc/python/tests/test_interface_depth.py rpc/python/tests/test_interface_depth_parity.py
+        PYTHONPATH=/tmp/pydantic-minimum pytest -q -p no:cacheprovider rpc/python/tests/test_interface_depth.py rpc/python/tests/test_interface_depth_parity.py rpc/python/tests/test_json_text.py
 
         # 6. Verify Rust SDK across feature combinations and run workspace tests (including trybuild).
         #    Every Rust build from here on is made without debug information or incremental compilation: the verifier
@@ -235,6 +236,7 @@ services:
 
         # 7. Build Rust conformance driver and run Wire 2 conformance runner against Rust server and client.
         cargo build --manifest-path conformance/drivers/rust/Cargo.toml --bins
+        cargo test --manifest-path conformance/drivers/rust/Cargo.toml --bins
         /tmp/conformance-runner --vectors /workspace/conformance/vectors/wire-v2.json \
           --server-cmd "/workspace/conformance/drivers/rust/target/debug/conformance-rust-server" \
           --client-cmd "/workspace/conformance/drivers/rust/target/debug/conformance-rust-client"
@@ -419,9 +421,7 @@ services:
         (cd "$$GC" && go mod edit -require github.com/paulxiep/caravan@v0.0.0 -replace github.com/paulxiep/caravan=/workspace -replace github.com/paulxiep/caravan/conformance/wire=/workspace/conformance/wire && GOWORK=off go mod tidy && GOWORK=off go build -o /tmp/consumer .)
         sh conformance/consumers/typescript/scenario.sh /workspace /tmp/caravan /tmp/consumer
 
-        # 9b. The same module as a user gets it, committed to a disposable repository and resolved with no workspace file
-        #     and no replace directive: its requirements match go.sum, the description reader at its pinned revision
-        #     included; an unrelated module adds it with `go get` and lists wagons through the public packages alone; and
-        #     `go install` of the command, by revision and by @latest, gives a command whose wagon lists are the expected
-        #     ones.
-        sh conformance/consumers/go/scenario.sh /workspace
+        # 9b. Install the candidate with its declared dependencies. Go reads sibling
+        #     modules from local Git history. Steps 9 and 9a exercise the current
+        #     sources together, including any changes to conformance/wire.
+        sh conformance/consumers/go/scenario.sh /workspace /src

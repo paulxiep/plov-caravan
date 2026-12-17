@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"strings"
@@ -40,6 +41,14 @@ func ValidateAuthMode(mode AuthMode) error {
 // Returning (*BadArgumentError) maps to HTTP 400 bad-argument.
 // Returning a non-nil *ErrorBody maps to HTTP 200 {"ok": false, "error": ...}.
 // Returning any other non-nil error maps to HTTP 500 internal.
+// So does a result or an error that the rules of wire/wire-v2.md §3 do not
+// allow (text that is not valid UTF-8, a name given twice, more than 256
+// levels), a struct type with two fields for one name, of which encoding/json
+// loses one or both in silence, and a MarshalJSON or MarshalText that panics;
+// ServerConfig.ErrorLog then gets a report. Nothing is repaired, but what such a
+// method did to its own text before it returned it cannot be seen. Whether an
+// integer is in the safe range of its declared type is for the method to check:
+// that type is not known here.
 type MethodFunc func(ctx context.Context, args map[string]json.RawMessage) (any, *ErrorBody, error)
 
 // InterfaceSpec describes one registered interface on a multi-interface Server.
@@ -55,6 +64,10 @@ type ServerConfig struct {
 	AuthMode     AuthMode
 	SharedToken  string
 	MaxBodyBytes int64
+	// ErrorLog receives a report of each answer that could not be encoded
+	// and went out as 500 internal. Nil means the standard logger of package
+	// log.
+	ErrorLog *log.Logger
 }
 
 // Server serves Wire 2 RPC calls and /_caravan/health across one or more interfaces.
@@ -62,6 +75,7 @@ type Server struct {
 	authMode     AuthMode
 	sharedToken  string
 	maxBodyBytes int64
+	errorLog     *log.Logger
 
 	mu         sync.RWMutex
 	interfaces map[string]*InterfaceSpec
@@ -85,6 +99,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		authMode:     cfg.AuthMode,
 		sharedToken:  cfg.SharedToken,
 		maxBodyBytes: maxBody,
+		errorLog:     cfg.ErrorLog,
 		interfaces:   make(map[string]*InterfaceSpec),
 	}
 	s.ready.Store(true)
@@ -133,19 +148,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveRPC(w, r)
 		return
 	}
-	writeWireError(w, http.StatusNotFound, CodeUnknownInterface, "unknown rpc endpoint")
+	s.answerError(w, r, http.StatusNotFound, CodeUnknownInterface, "unknown rpc endpoint")
 }
 
 func (s *Server) serveHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeWireError(w, http.StatusMethodNotAllowed, CodeBadRequest, "health endpoint requires GET")
+		s.answerError(w, r, http.StatusMethodNotAllowed, CodeBadRequest, "health endpoint requires GET")
 		return
 	}
 	if !s.IsReady() {
-		writeWireError(w, http.StatusServiceUnavailable, CodeUnavailable, "server is unavailable")
+		s.answerError(w, r, http.StatusServiceUnavailable, CodeUnavailable, "server is unavailable")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	s.answer(w, r, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) serveRPC(w http.ResponseWriter, r *http.Request) {
@@ -161,7 +176,7 @@ func (s *Server) serveRPC(w http.ResponseWriter, r *http.Request) {
 
 	// Step 1: Wire version (body unread).
 	if r.Header.Get(HeaderWireVersion) != Version {
-		writeWireError(w, http.StatusBadRequest, CodeUnsupportedVersion,
+		s.answerError(w, r, http.StatusBadRequest, CodeUnsupportedVersion,
 			fmt.Sprintf("expected %s: %s", HeaderWireVersion, Version))
 		return
 	}
@@ -190,54 +205,54 @@ func (s *Server) serveRPC(w http.ResponseWriter, r *http.Request) {
 			hasExpected = true
 		}
 		if !checkBearerToken(r.Header.Get(HeaderAuthorization), expectedToken, hasExpected) {
-			writeWireError(w, http.StatusUnauthorized, CodeUnauthenticated, "missing or invalid bearer token")
+			s.answerError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "missing or invalid bearer token")
 			return
 		}
 	default:
-		writeWireError(w, http.StatusUnauthorized, CodeUnauthenticated, "invalid authentication mode")
+		s.answerError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "invalid authentication mode")
 		return
 	}
 
 	// Step 3: Readiness / drain (body unread; no interface or method names in body).
 	if !s.IsReady() {
-		writeWireError(w, http.StatusServiceUnavailable, CodeUnavailable, "server is unavailable")
+		s.answerError(w, r, http.StatusServiceUnavailable, CodeUnavailable, "server is unavailable")
 		return
 	}
 
 	// Step 4: Interface and method lookup (body unread).
 	if !validRoute || ifaceSpec == nil {
-		writeWireError(w, http.StatusNotFound, CodeUnknownInterface, "unknown interface")
+		s.answerError(w, r, http.StatusNotFound, CodeUnknownInterface, "unknown interface")
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeWireError(w, http.StatusMethodNotAllowed, CodeBadRequest, "rpc endpoint requires POST")
+		s.answerError(w, r, http.StatusMethodNotAllowed, CodeBadRequest, "rpc endpoint requires POST")
 		return
 	}
 	handler, ok := ifaceSpec.Methods[methodName]
 	if !ok {
-		writeWireError(w, http.StatusNotFound, CodeUnknownMethod, "unknown method")
+		s.answerError(w, r, http.StatusNotFound, CodeUnknownMethod, "unknown method")
 		return
 	}
 
 	// Step 5: Interface version header (body unread).
 	if err := checkInterfaceHeader(r.Header.Get(HeaderInterface), ifaceSpec.Name, ifaceSpec.Version); err != nil {
-		writeWireError(w, http.StatusBadRequest, CodeInterfaceMismatch, err.Error())
+		s.answerError(w, r, http.StatusBadRequest, CodeInterfaceMismatch, err.Error())
 		return
 	}
 
 	// Step 6: Bounded body read (413) and envelope syntax (400 bad-request).
 	if r.ContentLength > s.maxBodyBytes {
-		writeWireError(w, http.StatusRequestEntityTooLarge, CodePayloadTooLarge,
+		s.answerError(w, r, http.StatusRequestEntityTooLarge, CodePayloadTooLarge,
 			fmt.Sprintf("request body exceeds limit of %d bytes", s.maxBodyBytes))
 		return
 	}
 	rawBody, err := io.ReadAll(io.LimitReader(r.Body, s.maxBodyBytes+1))
 	if err != nil {
-		writeWireError(w, http.StatusBadRequest, CodeBadRequest, "failed to read request body")
+		s.answerError(w, r, http.StatusBadRequest, CodeBadRequest, "failed to read request body")
 		return
 	}
 	if int64(len(rawBody)) > s.maxBodyBytes {
-		writeWireError(w, http.StatusRequestEntityTooLarge, CodePayloadTooLarge,
+		s.answerError(w, r, http.StatusRequestEntityTooLarge, CodePayloadTooLarge,
 			fmt.Sprintf("request body exceeds limit of %d bytes", s.maxBodyBytes))
 		return
 	}
@@ -245,19 +260,20 @@ func (s *Server) serveRPC(w http.ResponseWriter, r *http.Request) {
 	ct := r.Header.Get("Content-Type")
 	mediaType, _, err := mime.ParseMediaType(ct)
 	if err != nil || mediaType != "application/json" {
-		writeWireError(w, http.StatusBadRequest, CodeBadRequest, "Content-Type must be application/json")
+		s.answerError(w, r, http.StatusBadRequest, CodeBadRequest, "Content-Type must be application/json")
 		return
 	}
 
-	// Step 6 (envelope) + Step 7 (safe integer validation inside args).
+	// Step 6 (envelope), and of Step 7 what holds for any argument: whole
+	// characters, each name once, finite numbers.
 	args, err := DecodeEnvelopeArgs(rawBody)
 	if err != nil {
 		var badArg *BadArgumentError
 		if errors.As(err, &badArg) {
-			writeWireError(w, http.StatusBadRequest, CodeBadArgument, badArg.Message)
+			s.answerError(w, r, http.StatusBadRequest, CodeBadArgument, badArg.Message)
 			return
 		}
-		writeWireError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+		s.answerError(w, r, http.StatusBadRequest, CodeBadRequest, err.Error())
 		return
 	}
 
@@ -273,32 +289,27 @@ func (s *Server) serveRPC(w http.ResponseWriter, r *http.Request) {
 	if callErr != nil {
 		var badArg *BadArgumentError
 		if errors.As(callErr, &badArg) {
-			writeWireError(w, http.StatusBadRequest, CodeBadArgument, badArg.Message)
+			s.answerError(w, r, http.StatusBadRequest, CodeBadArgument, badArg.Message)
 			return
 		}
-		writeWireError(w, http.StatusInternalServerError, CodeInternal, "internal server error")
+		s.answerError(w, r, http.StatusInternalServerError, CodeInternal, "internal server error")
 		return
 	}
 	if logicalErr != nil {
 		if logicalErr.Code == "" {
-			writeWireError(w, http.StatusInternalServerError, CodeInternal, "logical error code must not be empty")
+			s.answerError(w, r, http.StatusInternalServerError, CodeInternal, "logical error code must not be empty")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		s.answer(w, r, http.StatusOK, map[string]any{
 			"ok":    false,
 			"error": logicalErr,
 		})
 		return
 	}
-	payload, err := json.Marshal(map[string]any{
+	s.answer(w, r, http.StatusOK, map[string]any{
 		"ok":     true,
 		"result": result,
 	})
-	if err != nil {
-		writeWireError(w, http.StatusInternalServerError, CodeInternal, "failed to encode result")
-		return
-	}
-	writeRawJSON(w, http.StatusOK, payload)
 }
 
 func invokeSafely(ctx context.Context, fn MethodFunc, args map[string]json.RawMessage) (res any, logical *ErrorBody, err error) {
@@ -428,8 +439,8 @@ func withoutEcho(message, header, named string) string {
 	return message
 }
 
-func writeWireError(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, map[string]any{
+func (s *Server) answerError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
+	s.answer(w, r, status, map[string]any{
 		"ok": false,
 		"error": ErrorBody{
 			Code:    code,
@@ -438,18 +449,32 @@ func writeWireError(w http.ResponseWriter, status int, code, message string) {
 	})
 }
 
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	raw, err := json.Marshal(body)
+// answer sends one whole message. A message that cannot be encoded is reported
+// and goes out as a complete 500 internal instead.
+func (s *Server) answer(w http.ResponseWriter, r *http.Request, status int, message map[string]any) {
+	raw, err := encodeSafely(message)
 	if err != nil {
-		raw = []byte(`{"ok":false,"error":{"code":"internal","message":"failed to marshal response"}}`)
+		logf := log.Printf
+		if s.errorLog != nil {
+			logf = s.errorLog.Printf
+		}
+		logf("caravan rpc: %q: the answer cannot be encoded, sending 500 internal: %v", r.URL.Path, err)
 		status = http.StatusInternalServerError
+		raw = []byte(`{"ok":false,"error":{"code":"internal","message":"failed to encode the answer"}}`)
 	}
-	writeRawJSON(w, status, raw)
-}
-
-func writeRawJSON(w http.ResponseWriter, status int, raw []byte) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set(HeaderWireVersion, Version)
 	w.WriteHeader(status)
 	_, _ = w.Write(raw)
+}
+
+// encodeSafely is encodeMessage for an answer, whose result may have a
+// method that panics.
+func encodeSafely(message map[string]any) (raw []byte, err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			err = fmt.Errorf("encoding panic: %v", rec)
+		}
+	}()
+	return encodeMessage(message, 1)
 }

@@ -29,6 +29,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/paulxiep/caravan/conformance/wire"
 	"github.com/paulxiep/caravan/conformance/wire/description"
 )
 
@@ -1096,7 +1097,8 @@ func (b *lockedBuffer) String() string {
 type fixtureEvent map[string]json.RawMessage
 
 // decodeFixtureEvent decodes one line a fixture wrote: one JSON object and
-// nothing after it, each member once, with a non-empty string "event". A
+// nothing after it, each name once in its object and no broken text (the rules
+// of a message), with a non-empty string "event". A
 // member written twice would let one reading of the line see another event
 // than the other does, so the line is refused before anything reads it.
 func decodeFixtureEvent(line string) (fixtureEvent, error) {
@@ -1125,6 +1127,9 @@ func decodeFixtureEvent(line string) (fixtureEvent, error) {
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, errors.New("something follows the JSON object")
+	}
+	if err := wire.ValidateValueJSON([]byte(line)); err != nil {
+		return nil, err
 	}
 	var name string
 	if err := json.Unmarshal(e["event"], &name); err != nil || name == "" {
@@ -1324,8 +1329,7 @@ func (c *startupChild) stop() {
 }
 
 type heldResult struct {
-	status int
-	body   string
+	answer httpAnswer
 	err    error
 }
 
@@ -1619,9 +1623,9 @@ func (r *processRun) step(st Step) error {
 		before := r.events.count("call-entered")
 		token := st.Token
 		go func() {
-			client := &http.Client{Timeout: 3 * r.wait}
-			status, body, err := r.rpc(client, "Conformance", "async_echo", `{"args":{"text":"held"}}`, token)
-			r.held <- heldResult{status: status, body: body, err: err}
+			client := &http.Client{Timeout: 3 * r.wait, CheckRedirect: r.httpc.CheckRedirect}
+			answer, err := r.rpc(client, "Conformance", "async_echo", `{"args":{"text":"held"}}`, token)
+			r.held <- heldResult{answer: answer, err: err}
 		}()
 		_, err := r.waitEvent("call-entered", nil, before)
 		return err
@@ -1632,22 +1636,29 @@ func (r *processRun) step(st Step) error {
 		// observation polls until it sees the expected status or the deadline.
 		deadline := time.Now().Add(r.wait)
 		for {
-			status, body, err := r.observeOnce(st)
-			if err == nil && status == st.Status {
-				return r.checkObserved(st, status, body)
+			answer, err := r.observeOnce(st)
+			// An answer of another status than the expected one is still an
+			// answer of the server under test: a broken one ends the case.
+			if err == nil {
+				if cerr := r.checkAnswer(st, answer); cerr != nil {
+					return fmt.Errorf("%s: %w", st.Observe, cerr)
+				}
+				if answer.status == st.Status {
+					return nil
+				}
 			}
 			if time.Now().After(deadline) {
 				if err != nil {
 					return err
 				}
-				return fmt.Errorf("%s: expected %d, last got %d (%s)", st.Observe, st.Status, status, body)
+				return fmt.Errorf("%s: expected %d, last got %d (%s)", st.Observe, st.Status, answer.status, answer.body)
 			}
 			select {
 			case <-r.exited:
 				if err != nil {
 					return err
 				}
-				return fmt.Errorf("%s: child exited; last got %d (%s)", st.Observe, status, body)
+				return fmt.Errorf("%s: child exited; last got %d (%s)", st.Observe, answer.status, answer.body)
 			case <-time.After(20 * time.Millisecond):
 			}
 		}
@@ -1657,17 +1668,11 @@ func (r *processRun) step(st Step) error {
 			if res.err != nil {
 				return fmt.Errorf("held call: %w", res.err)
 			}
-			if res.status != st.Status {
-				return fmt.Errorf("held call: expected %d, got %d (%s)", st.Status, res.status, res.body)
+			if err := r.checkAnswer(st, res.answer); err != nil {
+				return fmt.Errorf("held call: %w", err)
 			}
-			if st.Status == http.StatusOK {
-				var env struct {
-					OK     bool   `json:"ok"`
-					Result string `json:"result"`
-				}
-				if json.Unmarshal([]byte(res.body), &env) != nil || !env.OK || env.Result != "held" {
-					return fmt.Errorf("held call: unexpected body %s", res.body)
-				}
+			if res.answer.status != st.Status {
+				return fmt.Errorf("held call: expected %d, got %d (%s)", st.Status, res.answer.status, res.answer.body)
 			}
 			return nil
 		case <-time.After(r.wait):
@@ -1677,10 +1682,10 @@ func (r *processRun) step(st Step) error {
 	return fmt.Errorf("unhandled step %+v", st)
 }
 
-func (r *processRun) rpc(client *http.Client, iface, method, body string, token *string) (int, string, error) {
+func (r *processRun) rpc(client *http.Client, iface, method, body string, token *string) (httpAnswer, error) {
 	req, err := http.NewRequest(http.MethodPost, r.baseURL+"/_caravan/rpc/"+iface+"/"+method, strings.NewReader(body))
 	if err != nil {
-		return 0, "", err
+		return httpAnswer{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Caravan-Rpc-Version", "2")
@@ -1690,25 +1695,23 @@ func (r *processRun) rpc(client *http.Client, iface, method, body string, token 
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, "", fmt.Errorf("rpc %s/%s: %w", iface, method, err)
+		return httpAnswer{}, fmt.Errorf("rpc %s/%s: %w", iface, method, err)
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(raw), nil
+	return readAnswer(resp), nil
 }
 
-func (r *processRun) observeOnce(st Step) (int, string, error) {
+func (r *processRun) observeOnce(st Step) (httpAnswer, error) {
 	if st.Observe == "health" {
 		ctx, cancel := context.WithTimeout(context.Background(), r.httpc.Timeout)
 		defer cancel()
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, r.baseURL+"/_caravan/health", nil)
 		resp, err := r.httpc.Do(req)
 		if err != nil {
-			return 0, "", fmt.Errorf("health: %w", err)
+			return httpAnswer{}, fmt.Errorf("health: %w", err)
 		}
 		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		return resp.StatusCode, string(body), nil
+		return readAnswer(resp), nil
 	}
 	iface := st.Interface
 	if iface == "" {
@@ -1717,19 +1720,28 @@ func (r *processRun) observeOnce(st Step) (int, string, error) {
 	return r.rpc(r.httpc, iface, "ping", `{"args":{}}`, st.Token)
 }
 
-func (r *processRun) checkObserved(st Step, status int, body string) error {
-	if status == http.StatusUnauthorized {
-		r.bodies401 = append(r.bodies401, body)
+// checkAnswer checks one answer whole by its own status, whatever status the
+// step expects, and what the step says of an answer with the expected one.
+func (r *processRun) checkAnswer(st Step, a httpAnswer) error {
+	if st.Observe == "health" {
+		return a.checkHealth()
 	}
-	if st.Code != "" {
-		var env struct {
-			Error struct {
-				Code string `json:"code"`
-			} `json:"error"`
+	if a.status == http.StatusOK {
+		result, err := a.checkSuccess()
+		if err == nil && st.Observe == "held-call" && !jsonEqual(result, json.RawMessage(`"held"`)) {
+			return a.fault(errors.New(`the result must be "held"`))
 		}
-		if json.Unmarshal([]byte(body), &env) != nil || env.Error.Code != st.Code {
-			return fmt.Errorf("%s: expected code %q in %s", st.Observe, st.Code, body)
-		}
+		return err
+	}
+	code, err := a.checkError()
+	if err != nil {
+		return err
+	}
+	if a.status == http.StatusUnauthorized {
+		r.bodies401 = append(r.bodies401, string(a.body))
+	}
+	if st.Code != "" && a.status == st.Status && code != st.Code {
+		return a.fault(fmt.Errorf("expected the code %q", st.Code))
 	}
 	return nil
 }

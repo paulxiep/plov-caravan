@@ -5,6 +5,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkS
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { type JsonNode, parseJson } from "../src/json.ts";
 
 /** The package's root directory. */
 export const PACKAGE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -126,4 +127,40 @@ export function seeded(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** The first name given twice or half of a surrogate pair in `node`, as a place, or undefined. */
+function ruleFault(node: JsonNode, at: string): string | undefined {
+  if (node.kind === "string") return node.lone ? `${at} holds half of a surrogate pair` : undefined;
+  if (node.kind === "array") {
+    for (const [i, item] of node.items.entries()) {
+      const fault = ruleFault(item, `${at}[${i}]`);
+      if (fault !== undefined) return fault;
+    }
+    return undefined;
+  }
+  if (node.kind !== "object") return undefined;
+  const names = new Set<string>();
+  for (const { key, value } of node.members) {
+    if (key.lone) return `a name of ${at} holds half of a surrogate pair`;
+    if (names.has(key.value)) return `${at} gives the name ${JSON.stringify(key.value)} twice`;
+    names.add(key.value);
+    const fault = ruleFault(value, `${at}.${key.value}`);
+    if (fault !== undefined) return fault;
+  }
+  return undefined;
+}
+
+/**
+ * What a test reads an answer with, in one place: JSON that keeps the three rules
+ * of wire/wire-v2.md section 3 (a name once, whole characters, 256 levels), or an
+ * error. `JSON.parse` alone would approve a name given twice.
+ */
+export function readAnswer<T = any>(body: string | Uint8Array): T {
+  const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body;
+  const parsed = parseJson(bytes, { maxDepth: 256 });
+  if (!parsed.ok) throw new Error(`the answer is not JSON under the wire's rules: ${parsed.fault.reason} at byte ${parsed.fault.offset}`);
+  const fault = ruleFault(parsed.value, "the answer");
+  if (fault !== undefined) throw new Error(`the answer breaks a rule of JSON text: ${fault}`);
+  return JSON.parse(new TextDecoder().decode(bytes)) as T;
 }

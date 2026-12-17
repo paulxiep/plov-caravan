@@ -142,6 +142,12 @@ func fakePairCaller(mode string) int {
 		})
 	}
 	switch mode {
+	case "as-expected":
+		// Whatever came back, the line the case asks for.
+		line = []byte(`{"outcome":"ok","result":"pong"}`)
+		if os.Getenv("CARAVAN_RPC_TOKEN_CONFORMANCE") == "wrong" {
+			line = []byte(`{"outcome":"error","category":"auth","status":401,"code":"unauthenticated","message":""}`)
+		}
 	case "misreport":
 		line = []byte(`{"outcome":"ok","result":"pang"}`)
 	case "not-json":

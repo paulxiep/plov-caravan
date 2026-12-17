@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import { answersIn, callWith, head, HEALTH, Raw, sleep, until } from "./raw.ts";
-import { loadDist } from "./support.ts";
+import { loadDist, readAnswer } from "./support.ts";
 import { load, runtimeModule, testHost, wagonProject } from "./wagons.ts";
 
 type ListenerModule = typeof import("../src/node/listener.ts");
@@ -64,7 +64,7 @@ async function start({ limits = {}, settings = {}, starting = false, maxBodyByte
   return { listener, port: listener.port, calls, release, state };
 }
 
-const code = (body: string): string => (JSON.parse(body) as { error: { code: string } }).error.code;
+const code = (body: string): string => readAnswer<{ error: { code: string } }>(body).error.code;
 
 describe("no body is waited for before step 6", () => {
   const cases: [string, number, string, Parameters<typeof head>[0]][] = [
@@ -385,7 +385,7 @@ describe("answers", () => {
     const { port } = await start({ big });
     const raw = await Raw.open(port, callWith(EMPTY, { target: "/_caravan/rpc/Ledger/list_all" }));
     const { body } = await raw.answer();
-    assert.deepStrictEqual(JSON.parse(body), { ok: true, result: [{ amount: 1, note: big, tags: [] }] });
+    assert.deepStrictEqual(readAnswer(body), { ok: true, result: [{ amount: 1, note: big, tags: [] }] });
     raw.socket.destroy();
   });
 

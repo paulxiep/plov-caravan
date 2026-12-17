@@ -33,16 +33,16 @@ type traceSpec struct {
 }
 
 type vector struct {
-	ID                  string          `json:"id"`
-	Kind                string          `json:"kind"`
+	ID                  string                     `json:"id"`
+	Kind                string                     `json:"kind"`
 	Method              string                     `json:"method"`
 	Args                map[string]json.RawMessage `json:"args"`
-	OmitArgs            []string        `json:"omit_args"`
-	Token               *string         `json:"token"`
-	TimeoutMS           int             `json:"timeout_ms"`
-	Trace               *traceSpec      `json:"trace"`
-	RequiresForwardPeer bool            `json:"requires_forward_peer"`
-	PeerFault           json.RawMessage `json:"peer_fault"`
+	OmitArgs            []string                   `json:"omit_args"`
+	Token               *string                    `json:"token"`
+	TimeoutMS           int                        `json:"timeout_ms"`
+	Trace               *traceSpec                 `json:"trace"`
+	RequiresForwardPeer bool                       `json:"requires_forward_peer"`
+	PeerFault           json.RawMessage            `json:"peer_fault"`
 }
 
 type outcome struct {
@@ -204,11 +204,8 @@ func executeCall(hc *http.Client, baseURL, defaultToken, interfaceHeader string,
 		if err != nil || mt != "application/json" {
 			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "missing or invalid Content-Type header"}
 		}
-		// RawMessage below preserves the original result and details. Decode once
-		// with the standard float64 number handling to reject out-of-range values.
-		var checked any
-		if !utf8.Valid(respBody) || json.Unmarshal(respBody, &checked) != nil {
-			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "invalid Wire 2 JSON value"}
+		if err := checkMessage(respBody); err != nil {
+			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "invalid Wire 2 JSON text: " + err.Error()}
 		}
 		var top map[string]json.RawMessage
 		if err := json.Unmarshal(respBody, &top); err != nil || top == nil {
@@ -271,8 +268,13 @@ func executeCall(hc *http.Client, baseURL, defaultToken, interfaceHeader string,
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	code, msg := "", strings.TrimSpace(string(respBody))
-	if err := json.Unmarshal(respBody, &wireErr); err == nil && wireErr.Error != nil {
+	// The status alone decides the category. A body that breaks the rules gives
+	// no code; its bytes are the message, unless they are no text.
+	code, msg := "", ""
+	if utf8.Valid(respBody) {
+		msg = strings.TrimSpace(string(respBody))
+	}
+	if checkMessage(respBody) == nil && json.Unmarshal(respBody, &wireErr) == nil && wireErr.Error != nil {
 		code = wireErr.Error.Code
 		msg = wireErr.Error.Message
 	}

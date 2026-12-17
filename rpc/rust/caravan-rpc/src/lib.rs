@@ -46,6 +46,7 @@ pub use caravan_rpc_macros::{WagonError, WireShape, include_interface, wagon};
 pub mod codec;
 pub mod errors;
 mod interface;
+mod json_text;
 pub mod peers;
 pub mod resolve;
 pub mod resources;

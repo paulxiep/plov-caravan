@@ -234,20 +234,20 @@ export function createDispatcher(options: DispatcherOptions): Dispatch {
  */
 function failure(wagon: KnownWagon, method: string, lists: (code: string) => boolean, thrown: unknown, report: (error: unknown) => void): WireResponse {
   if (thrown instanceof RpcRemoteError) {
+    // Each field is read once, and what is checked is what is sent: a getter may answer differently the next time.
+    const code: unknown = thrown.code;
+    const message: unknown = thrown.message;
+    const details: unknown = thrown.details;
     const declared = thrown instanceof RpcDeclaredError;
-    const owner = declared ? wagon.internals.errors.get(thrown.code) : undefined;
-    if (!declared || (owner !== undefined && thrown instanceof owner && lists(thrown.code))) {
-      if (typeof thrown.code !== "string" || thrown.code === "" || typeof thrown.message !== "string") {
+    const owner = declared && typeof code === "string" ? wagon.internals.errors.get(code) : undefined;
+    if (!declared || (owner !== undefined && thrown instanceof owner && lists(code as string))) {
+      if (typeof code !== "string" || code === "" || typeof message !== "string") {
         return brokenProvider(method, "logical error requires a non-empty string code and a string message", report, thrown);
       }
-      if (!thrown.code.isWellFormed() || !thrown.message.isWellFormed()) return brokenProvider(method, "invalid Unicode in error", report, thrown);
+      if (!code.isWellFormed() || !message.isWellFormed()) return brokenProvider(method, "invalid Unicode in error", report, thrown);
       try {
-        const details = declared
-          ? wagon.codec.encodeDetails(thrown.code, thrown.details)
-          : thrown.details === undefined || thrown.details === null
-            ? undefined
-            : encodeJson(thrown.details, 3);
-        return refusal(200, thrown.code, thrown.message, details);
+        const text = declared ? wagon.codec.encodeDetails(code, details) : details === undefined || details === null ? undefined : encodeJson(details, 3);
+        return refusal(200, code, message, text);
       } catch (caught) {
         if (caught instanceof CodecFault) return brokenProvider(method, `encode error details: ${caught.message}`, report, caught);
         throw caught;
@@ -257,8 +257,10 @@ function failure(wagon: KnownWagon, method: string, lists: (code: string) => boo
   report(thrown);
   // Of any realm: a test runner may run the provider in another one.
   const error = Error.isError(thrown) ? thrown : undefined;
-  const name = typeof error?.name === "string" && error.name !== "" ? error.name : "Error";
-  const message = error === undefined ? "a value that is not an Error was thrown" : typeof error.message === "string" ? error.message : "";
+  const given: unknown = error?.name;
+  const text: unknown = error?.message;
+  const name = typeof given === "string" && given !== "" ? given : "Error";
+  const message = error === undefined ? "a value that is not an Error was thrown" : typeof text === "string" ? text : "";
   return refusal(200, name, message);
 }
 

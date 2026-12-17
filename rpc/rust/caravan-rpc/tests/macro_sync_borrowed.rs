@@ -176,7 +176,7 @@ async fn borrowed_args_and_bytes_roundtrip_body() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
-    let body: Value = resp.json().await.unwrap();
+    let body = support::answer(200, &resp.bytes().await.unwrap());
     assert_eq!(body, json!({ "ok": true, "result": "raw:world:ok" }));
 
     // Borrowed `&serde_json::Value` round-trips cleanly.

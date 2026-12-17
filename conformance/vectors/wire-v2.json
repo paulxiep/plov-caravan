@@ -761,6 +761,748 @@
       }
     },
     {
+      "id": "raw-json-name-twice-args-key",
+      "kind": "server-raw",
+      "description": "Step 6: \"args\" given twice is not a request envelope: 400 bad-request",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"a\"},\"args\":{\"text\":\"a\"}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-request"
+      }
+    },
+    {
+      "id": "raw-json-name-twice-argument",
+      "kind": "server-raw",
+      "description": "Step 7: an argument given twice with one value is still given twice: 400 bad-argument",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"a\",\"text\":\"a\"}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-name-twice-argument-escaped",
+      "kind": "server-raw",
+      "description": "Step 7: names are compared after their escapes are decoded: text and \\u0074ext are one name",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"a\",\"\\u0074ext\":\"b\"}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-name-twice-struct-field",
+      "kind": "server-raw",
+      "description": "Step 7: a struct field given twice returns 400 bad-argument",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_collections",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"items\":[\"i\"],\"counts\":{\"k\":1},\"mode\":\"fast\",\"record\":{\"name\":\"a\",\"name\":\"b\",\"payload\":\"\"}}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-name-twice-map-key",
+      "kind": "server-raw",
+      "description": "Step 7: a map key given twice returns 400 bad-argument",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_collections",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"items\":[\"i\"],\"counts\":{\"k\":1,\"\\u006b\":2},\"mode\":\"fast\",\"record\":{\"name\":\"r\",\"payload\":\"\"}}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-name-twice-among-many",
+      "kind": "server-raw",
+      "description": "Step 7: a name given twice among forty returns 400 bad-argument",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_collections",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"items\":[\"i\"],\"counts\":{\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k22\":22,\"k23\":23,\"k24\":24,\"k25\":25,\"k26\":26,\"k27\":27,\"k28\":28,\"k29\":29,\"k30\":30,\"k31\":31,\"k32\":32,\"k33\":33,\"k34\":34,\"k35\":35,\"k36\":36,\"k37\":37,\"k38\":38,\"k39\":39,\"k40\":40,\"k3\":0},\"mode\":\"fast\",\"record\":{\"name\":\"r\",\"payload\":\"\"}}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-name-once-in-each-object",
+      "kind": "server-raw",
+      "description": "One name in two different objects is given once in each: served",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_collections",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"items\":[\"i\"],\"counts\":{\"name\":1,\"payload\":2},\"mode\":\"fast\",\"record\":{\"name\":\"r\",\"payload\":\"\"}}}",
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": {"items": ["i"], "counts": {"name": 1, "payload": 2}, "mode": "fast", "record": {"name": "r", "payload": "", "note": null}}
+      }
+    },
+    {
+      "id": "raw-json-names-not-normalized",
+      "kind": "server-raw",
+      "description": "Names that only look alike are different: letter case and Unicode normalization are not applied",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_collections",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"items\":[\"i\"],\"counts\":{\"k\":1,\"K\":2,\"\\u00e9\":3,\"e\\u0301\":4},\"mode\":\"fast\",\"record\":{\"name\":\"r\",\"payload\":\"\"}}}",
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": {"items": ["i"], "counts": {"k": 1, "K": 2, "\u00e9": 3, "e\u0301": 4}, "mode": "fast", "record": {"name": "r", "payload": "", "note": null}}
+      }
+    },
+    {
+      "id": "raw-json-names-escaped",
+      "kind": "server-raw",
+      "description": "A name written with escapes is the name they decode to, in the envelope and in an argument: served",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"\\u0061rgs\":{\"\\u0074ext\":\"a\"}}",
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": "a"
+      }
+    },
+    {
+      "id": "raw-json-names-escaped-twice-args",
+      "kind": "server-raw",
+      "description": "Step 6: \"args\" given twice, once written with escapes, returns 400 bad-request",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"a\"},\"\\u0061rgs\":{\"text\":\"a\"}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-request"
+      }
+    },
+    {
+      "id": "raw-json-spaces-around-every-token",
+      "kind": "server-raw",
+      "description": "Spaces, tabs and line ends around every token mean nothing: served",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_collections",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": " \n{ \"args\" :\t{ \"items\" : [ \"i\" , \"j\" ] , \"counts\" : { \"k\" : 1 } ,\r\n\"mode\" : \"fast\" , \"record\" : { \"name\" : \"r\" , \"payload\" : \"\" } } } ",
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": {"items": ["i", "j"], "counts": {"k": 1}, "mode": "fast", "record": {"name": "r", "payload": "", "note": null}}
+      }
+    },
+    {
+      "id": "raw-json-lone-surrogate-high",
+      "kind": "server-raw",
+      "description": "Step 7: a string that holds half of a surrogate pair (high) returns 400 bad-argument; it is never replaced",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"\\ud800\"}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-lone-surrogate-low",
+      "kind": "server-raw",
+      "description": "Step 7: a string that holds half of a surrogate pair (low) returns 400 bad-argument; it is never replaced",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"\\udc00\"}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-lone-surrogate-reversed",
+      "kind": "server-raw",
+      "description": "Step 7: a string that holds half of a surrogate pair (reversed) returns 400 bad-argument; it is never replaced",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"\\udc00\\ud800\"}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-lone-surrogate-high-then-text",
+      "kind": "server-raw",
+      "description": "Step 7: a string that holds half of a surrogate pair (high-then-text) returns 400 bad-argument; it is never replaced",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"\\ud800x\"}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-lone-surrogate-upper-case",
+      "kind": "server-raw",
+      "description": "Step 7: the digits of an escape may be upper case: half of a surrogate pair returns 400 bad-argument",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"\\uD800\"}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-lone-surrogate-list-item",
+      "kind": "server-raw",
+      "description": "Step 7: half of a surrogate pair in a list item returns 400 bad-argument",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_collections",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"items\":[\"\\ud800\"],\"counts\":{\"k\":1},\"mode\":\"fast\",\"record\":{\"name\":\"r\",\"payload\":\"\"}}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-lone-surrogate-struct-field",
+      "kind": "server-raw",
+      "description": "Step 7: half of a surrogate pair in a struct field returns 400 bad-argument",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_collections",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"items\":[\"i\"],\"counts\":{\"k\":1},\"mode\":\"fast\",\"record\":{\"name\":\"\\udfff\",\"payload\":\"\"}}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-lone-surrogate-map-key",
+      "kind": "server-raw",
+      "description": "Step 7: half of a surrogate pair in a map key returns 400 bad-argument",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_collections",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"items\":[\"i\"],\"counts\":{\"\\ud800\":1},\"mode\":\"fast\",\"record\":{\"name\":\"r\",\"payload\":\"\"}}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-lone-surrogate-argument-name",
+      "kind": "server-raw",
+      "description": "Step 7: half of a surrogate pair in an argument name returns 400 bad-argument",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/ping",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"\\uD800\":1}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-lone-surrogate-envelope-key",
+      "kind": "server-raw",
+      "description": "Step 6: half of a surrogate pair in a key of the envelope returns 400 bad-request",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/ping",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{},\"\\ud800\":1}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-request"
+      }
+    },
+    {
+      "id": "raw-json-surrogate-pair",
+      "kind": "server-raw",
+      "description": "A high half followed by its low half is one character: served",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"\\ud83d\\ude00\"}}",
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": "\ud83d\ude00"
+      }
+    },
+    {
+      "id": "raw-json-surrogate-pair-upper-case",
+      "kind": "server-raw",
+      "description": "A surrogate pair written with upper-case digits, the last one there is, is one character: served",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"\\uDBFF\\uDFFF\"}}",
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": "\udbff\udfff"
+      }
+    },
+    {
+      "id": "raw-json-replacement-character",
+      "kind": "server-raw",
+      "description": "U+FFFD itself is an ordinary character: served",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"\\ufffd\"}}",
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": "\ufffd"
+      }
+    },
+    {
+      "id": "raw-json-escaped-backslash",
+      "kind": "server-raw",
+      "description": "A backslash followed by ud800 is text, not an escape: served",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"\\\\ud800\"}}",
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": "\\ud800"
+      }
+    },
+    {
+      "id": "raw-json-nesting-65",
+      "kind": "server-raw",
+      "description": "65 arrays and objects open at once are a valid request: it reaches Step 7, which does not know the argument",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/ping",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"deep\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[1]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-nesting-129",
+      "kind": "server-raw",
+      "description": "129 arrays and objects open at once are a valid request: it reaches Step 7, which does not know the argument",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/ping",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"deep\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[1]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-nesting-256",
+      "kind": "server-raw",
+      "description": "256 arrays and objects open at once are a valid request: it reaches Step 7, which does not know the argument",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/ping",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"deep\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":1}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-nesting-257",
+      "kind": "server-raw",
+      "description": "Step 6: 257 arrays and objects open at once return 400 bad-request",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/ping",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"deep\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[1]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-request"
+      }
+    },
+    {
+      "id": "raw-json-nesting-empty-257",
+      "kind": "server-raw",
+      "description": "Step 6: an empty array is an array: the 257th returns 400 bad-request",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/ping",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"deep\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-request"
+      }
+    },
+    {
+      "id": "raw-json-nesting-brackets-in-text",
+      "kind": "server-raw",
+      "description": "Brackets inside a string open nothing, after an escaped quote too: served",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"\\\"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[\"}}",
+      "expect": {
+        "outcome": "ok",
+        "status": 200,
+        "result": "\"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[["
+      }
+    },
+    {
+      "id": "raw-json-integer-of-4301-digits",
+      "kind": "server-raw",
+      "description": "Step 7: an integer of any length is JSON; one outside the safe range returns 400 bad-argument",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/echo_scalars",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"s\":\"x\",\"n\":99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999,\"f\":1,\"flag\":true,\"maybe\":null}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "raw-json-order-name-twice-then-syntax",
+      "kind": "server-raw",
+      "description": "Step 6 before Step 7: a name given twice, then broken syntax, returns 400 bad-request",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"a\",\"text\":\"b\"}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-request"
+      }
+    },
+    {
+      "id": "raw-json-order-lone-surrogate-then-nesting",
+      "kind": "server-raw",
+      "description": "Step 6 before Step 7: half of a surrogate pair, then 257 levels, returns 400 bad-request",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/ping",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"a\":\"\\ud800\",\"deep\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[1]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-request"
+      }
+    },
+    {
+      "id": "raw-json-order-name-twice-in-unknown-envelope-key",
+      "kind": "server-raw",
+      "description": "Step 6 before Step 7: a name given twice in args beside an unknown key of the envelope returns 400 bad-request",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"a\",\"text\":\"b\"},\"kwargs\":{}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-request"
+      }
+    },
+    {
+      "id": "raw-json-order-name-twice-in-args-array",
+      "kind": "server-raw",
+      "description": "Step 6 before Step 7: \"args\" that is no object returns 400 bad-request, whatever it holds",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":[{\"text\":\"a\",\"text\":\"b\"}]}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-request"
+      }
+    },
+    {
+      "id": "raw-json-order-name-twice-wrong-media-type",
+      "kind": "server-raw",
+      "description": "Step 6 before Step 7: a name given twice under text/plain returns 400 bad-request",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "text/plain",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"a\",\"text\":\"b\"}}",
+      "expect": {
+        "outcome": "error",
+        "status": 400,
+        "code": "bad-request"
+      }
+    },
+    {
+      "id": "raw-json-order-unknown-method",
+      "kind": "server-raw",
+      "description": "Step 4 before the body: a name given twice for an unknown method returns 404 unknown-method",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/no_such_method",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"a\",\"text\":\"b\"}}",
+      "expect": {
+        "outcome": "error",
+        "status": 404,
+        "code": "unknown-method"
+      }
+    },
+    {
+      "id": "raw-json-order-payload-too-large",
+      "kind": "server-raw",
+      "description": "Step 6 checks the size first: a name given twice in a body one byte over the limit returns 413",
+      "http_method": "POST",
+      "path": "/_caravan/rpc/Conformance/async_echo",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Caravan-Rpc-Version": "2",
+        "X-Caravan-Rpc-Interface": "Conformance",
+        "Authorization": "Bearer conformance-secret-token"
+      },
+      "raw_body": "{\"args\":{\"text\":\"a\",\"args\":1},\"args\":{}}",
+      "pad_body_to_bytes": 65537,
+      "expect": {
+        "outcome": "error",
+        "status": 413,
+        "code": "payload-too-large"
+      }
+    },
+    {
       "id": "call-ping",
       "kind": "call",
       "description": "Zero-argument void method returns null",
@@ -1421,6 +2163,407 @@
         "outcome": "error",
         "category": "transport",
         "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-ok-twice",
+      "kind": "call",
+      "description": "An answer with \"ok\" given twice is a transport error",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":true,\"ok\":true,\"result\":\"x\"}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-result-twice",
+      "kind": "call",
+      "description": "An answer with \"result\" given twice is a transport error",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":true,\"result\":\"x\",\"result\":\"y\"}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-error-twice",
+      "kind": "call",
+      "description": "An answer with \"error\" given twice is a transport error",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"A\",\"message\":\"m\"},\"error\":{\"code\":\"B\",\"message\":\"m\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-code-twice",
+      "kind": "call",
+      "description": "An error with \"code\" given twice, once escaped, is a transport error",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"A\",\"message\":\"m\",\"\\u0063ode\":\"B\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-struct-field-twice",
+      "kind": "call",
+      "description": "A result with a struct field given twice is a transport error",
+      "method": "echo_collections",
+      "args": {"items":["i"],"counts":{"k":1},"mode":"fast","record":{"name":"r","payload":"","note":null}},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":true,\"result\":{\"items\":[\"i\"],\"counts\":{\"k\":1},\"mode\":\"fast\",\"record\":{\"name\":\"a\",\"name\":\"b\",\"payload\":\"\",\"note\":null}}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-map-key-twice",
+      "kind": "call",
+      "description": "A result with a map key given twice is a transport error",
+      "method": "echo_collections",
+      "args": {"items":["i"],"counts":{"k":1},"mode":"fast","record":{"name":"r","payload":"","note":null}},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":true,\"result\":{\"items\":[\"i\"],\"counts\":{\"k\":1,\"k\":1},\"mode\":\"fast\",\"record\":{\"name\":\"r\",\"payload\":\"\",\"note\":null}}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-details-name-twice",
+      "kind": "call",
+      "description": "Error details with a name given twice, at any depth, are a transport error",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\",\"details\":{\"list\":[{\"n\":1,\"\\u006e\":2}]}}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-details-name-twice-among-many",
+      "kind": "call",
+      "description": "Error details with a name given twice among forty are a transport error",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\",\"details\":{\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k22\":22,\"k23\":23,\"k24\":24,\"k25\":25,\"k26\":26,\"k27\":27,\"k28\":28,\"k29\":29,\"k30\":30,\"k31\":31,\"k32\":32,\"k33\":33,\"k34\":34,\"k35\":35,\"k36\":36,\"k37\":37,\"k38\":38,\"k39\":39,\"k40\":40,\"k3\":0}}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-details-names-alike",
+      "kind": "call",
+      "description": "Error details keep names that differ in case or normalization apart",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\",\"details\":{\"n\":1,\"N\":2,\"\\u00e9\":3,\"e\\u0301\":4,\"in\":{\"n\":5}}}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "remote",
+        "code": "Odd",
+        "message": "m",
+        "details": {"n": 1, "N": 2, "\u00e9": 3, "e\u0301": 4, "in": {"n": 5}}
+      }
+    },
+    {
+      "id": "fault-client-json-spaces-and-escaped-names",
+      "kind": "call",
+      "description": "An answer is read with spaces around every token and names written with escapes",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": " { \"\\u006fk\" : false , \"\\u0065rror\" : { \"\\u0063ode\" : \"Odd\" , \"message\" : \"m\" , \"details\" : { \"n\" : [ 1 , 2 ] } } } "
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "remote",
+        "code": "Odd",
+        "message": "m",
+        "details": {"n": [1, 2]}
+      }
+    },
+    {
+      "id": "fault-client-json-lone-surrogate-result",
+      "kind": "call",
+      "description": "A result that holds half of a surrogate pair is a transport error; it is never replaced",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":true,\"result\":\"a\\ud800\"}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-lone-surrogate-upper-case",
+      "kind": "call",
+      "description": "A result with half of a surrogate pair written in upper case is a transport error",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":true,\"result\":\"a\\uDC00\"}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-lone-surrogate-map-key",
+      "kind": "call",
+      "description": "A result with half of a surrogate pair in a map key is a transport error",
+      "method": "echo_collections",
+      "args": {"items":["i"],"counts":{"k":1},"mode":"fast","record":{"name":"r","payload":"","note":null}},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":true,\"result\":{\"items\":[\"i\"],\"counts\":{\"\\udc00\":1},\"mode\":\"fast\",\"record\":{\"name\":\"r\",\"payload\":\"\",\"note\":null}}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-lone-surrogate-code",
+      "kind": "call",
+      "description": "An error code that holds half of a surrogate pair is a transport error",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"\\ud800\",\"message\":\"m\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-lone-surrogate-message",
+      "kind": "call",
+      "description": "An error message that holds half of a surrogate pair is a transport error",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"\\udc00\\ud800\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-lone-surrogate-details",
+      "kind": "call",
+      "description": "Error details that hold half of a surrogate pair, at any depth, are a transport error",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\",\"details\":{\"list\":[\"\\udfff\"]}}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-lone-surrogate-details-key",
+      "kind": "call",
+      "description": "Error details with half of a surrogate pair in a name are a transport error",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\",\"details\":{\"\\ud800\":1}}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-whole-characters",
+      "kind": "call",
+      "description": "Error details keep a surrogate pair, U+FFFD and an escaped backslash as they are",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\",\"details\":[\"\\ud83d\\ude00\",\"\\ufffd\",\"\\\\ud800\"]}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "remote",
+        "code": "Odd",
+        "message": "m",
+        "details": ["\ud83d\ude00", "\ufffd", "\\ud800"]
+      }
+    },
+    {
+      "id": "fault-client-json-nesting-65",
+      "kind": "call",
+      "description": "An answer with 65 arrays and objects open at once is read",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\",\"details\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[1]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "remote",
+        "code": "Odd",
+        "message": "m",
+        "details": [{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[1]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]
+      }
+    },
+    {
+      "id": "fault-client-json-nesting-129",
+      "kind": "call",
+      "description": "An answer with 129 arrays and objects open at once is read",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\",\"details\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[1]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "remote",
+        "code": "Odd",
+        "message": "m"
+      }
+    },
+    {
+      "id": "fault-client-json-nesting-256",
+      "kind": "call",
+      "description": "An answer with 256 arrays and objects open at once is read",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\",\"details\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":1}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "remote",
+        "code": "Odd",
+        "message": "m"
+      }
+    },
+    {
+      "id": "fault-client-json-nesting-257",
+      "kind": "call",
+      "description": "An answer with 257 arrays and objects open at once is a transport error",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 200,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\",\"details\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[1]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 200
+      }
+    },
+    {
+      "id": "fault-client-json-400-lone-surrogate",
+      "kind": "call",
+      "description": "An HTTP 400 whose message holds half of a surrogate pair is still a contract error",
+      "method": "async_echo",
+      "args": {"text":"json","delay_ms":0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"bad-argument\",\"message\":\"\\ud800\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400
       }
     },
     {

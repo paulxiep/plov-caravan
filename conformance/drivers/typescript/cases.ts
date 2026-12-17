@@ -9,6 +9,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type JsonNode, parseJson } from "../../../rpc/typescript/dist/json.js";
 
+/** A fixture file can contain messages deeper than the wire allows. */
+const READ_DEPTH = 1024;
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const VECTORS = join(HERE, "..", "..", "vectors");
 
@@ -54,7 +57,7 @@ type Fields = ReadonlyMap<string, JsonNode>;
 /** A file's bytes and what they hold; a node's `start` and `end` index the bytes. */
 function load(path: string): { readonly bytes: Uint8Array; readonly root: JsonNode } {
   const bytes = readFileSync(path);
-  const parsed = parseJson(bytes, { maxDepth: 64 });
+  const parsed = parseJson(bytes, { maxDepth: READ_DEPTH });
   if (!parsed.ok) throw new Error(`${path}: ${parsed.fault.reason} at byte ${parsed.fault.offset}`);
   return { bytes, root: parsed.value };
 }

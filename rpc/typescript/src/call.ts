@@ -170,18 +170,44 @@ function object(node: JsonNode): Map<string, JsonNode> | undefined {
 // The most of an answer that is no envelope (the page of a proxy, say) kept as a message.
 const MAX_TEXT = 500;
 
-/** The code and message of a refusal's body, read as far as it goes: the beginning of its text when it is no envelope. */
+/** Whether `node` has a name given twice or half of a surrogate pair anywhere. */
+function breaksRules(node: JsonNode): boolean {
+  switch (node.kind) {
+    case "string":
+      return node.lone;
+    case "array":
+      return node.items.some(breaksRules);
+    case "object": {
+      const names = new Set<string>();
+      return node.members.some(({ key, value }) => key.lone || names.size === names.add(key.value).size || breaksRules(value));
+    }
+    default:
+      return false;
+  }
+}
+
+/** `text` cut to at most `MAX_TEXT` UTF-16 units, never between the halves of a pair. */
+function cut(text: string): string {
+  const high = text.charCodeAt(MAX_TEXT - 1);
+  return text.slice(0, high >= 0xd800 && high <= 0xdbff ? MAX_TEXT - 1 : MAX_TEXT);
+}
+
+/**
+ * The code and message of the body of a status other than 200: those of its
+ * envelope when it is one that keeps the rules of JSON text, otherwise no code
+ * and the beginning of its text. Nothing is repaired: a body that breaks a rule,
+ * at any depth, is no envelope.
+ */
 function errorFields(body: Uint8Array): { readonly code: string; readonly message: string } {
   const parsed = parseJson(body, { maxDepth: MAX_NESTING });
-  const envelope = parsed.ok ? object(parsed.value) : undefined;
+  const envelope = parsed.ok && !breaksRules(parsed.value) ? object(parsed.value) : undefined;
   const error = envelope?.get("error");
   const fields = error === undefined ? undefined : object(error);
   if (fields !== undefined) {
     const code = fields.get("code");
     const message = fields.get("message");
-    // The status decides what the error is, so text that is not well formed is repaired, not refused.
-    return { code: code?.kind === "string" ? code.value.toWellFormed() : "", message: message?.kind === "string" ? message.value.toWellFormed() : "" };
+    return { code: code?.kind === "string" ? code.value : "", message: message?.kind === "string" ? message.value : "" };
   }
   const text = firstInvalidUtf8(body) < 0 ? decodeUtf8(body).trim() : "";
-  return { code: "", message: text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT).toWellFormed()}…` : text };
+  return { code: "", message: text.length > MAX_TEXT ? `${cut(text)}…` : text };
 }

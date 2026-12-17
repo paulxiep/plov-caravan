@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { loadDist } from "./support.ts";
+import { loadDist, readAnswer } from "./support.ts";
 import { errorsModule, load, testHost, wagonProject } from "./wagons.ts";
 
 type DispatchModule = typeof import("../src/dispatch.ts");
@@ -24,7 +24,7 @@ const { RpcRemoteError } = await errorsModule();
 
 const hooks = (host: ReturnType<typeof testHost>["host"]) => ({ equal: host.equal, trace: host.trace, report: host.report });
 const text = (answer: Answer): string => new TextDecoder().decode(answer.body);
-const json = (answer: Answer): { ok: boolean; result?: unknown; error?: { code: string; message: string; details?: unknown } } => JSON.parse(text(answer));
+const json = (answer: Answer): { ok: boolean; result?: unknown; error?: { code: string; message: string; details?: unknown } } => readAnswer(text(answer));
 
 interface Setup {
   readonly token?: string;
@@ -339,6 +339,51 @@ describe("Step 8", () => {
     for (const result of [typed, remote]) assert.deepStrictEqual([result.answer.status, result.error!.code], [500, "internal"]);
   });
 
+  test("each field of an error is read once, and what is checked is what is sent", async () => {
+    // A getter that answers well the first time and with half a surrogate pair after.
+    const reads: Record<string, number> = {};
+    const once = (name: string, first: unknown, later: unknown) => ({
+      get(): unknown {
+        reads[name] = (reads[name] ?? 0) + 1;
+        return reads[name] === 1 ? first : later;
+      },
+    });
+    const remote = new RpcRemoteError("X", "m");
+    Object.defineProperties(remote, { code: once("code", "Odd", "\ud800"), message: once("message", "fine", "\ud800"), details: once("details", { k: "v" }, { k: "\ud800" }) });
+    const sent = await call({ ...base, clear() { throw remote; } });
+    assert.equal(text(sent.answer), '{"ok":false,"error":{"code":"Odd","message":"fine","details":{"k":"v"}}}');
+    assert.deepStrictEqual(reads, { code: 1, message: 1, details: 1 });
+
+    const declared = new Declined("fine", { details: { reason: "r" } });
+    const declaredReads: Record<string, number> = {};
+    for (const name of ["code", "message", "details"]) {
+      const first = name === "details" ? { reason: "r" } : name === "code" ? "Declined" : "fine";
+      Object.defineProperty(declared, name, {
+        get(): unknown {
+          declaredReads[name] = (declaredReads[name] ?? 0) + 1;
+          return declaredReads[name] === 1 ? first : name === "details" ? { reason: "\ud800" } : "\ud800";
+        },
+      });
+    }
+    const typed = await call({ ...base, add() { throw declared; } }, "/_caravan/rpc/Ledger/add", '{"args":{"entry":{"amount":1,"tags":[]}}}');
+    assert.equal(text(typed.answer), '{"ok":false,"error":{"code":"Declined","message":"fine","details":{"reason":"r"}}}');
+    assert.deepStrictEqual(declaredReads, { code: 1, message: 1, details: 1 });
+
+    const plain = new Error("x");
+    const plainReads: Record<string, number> = {};
+    for (const name of ["name", "message"]) {
+      Object.defineProperty(plain, name, {
+        get(): unknown {
+          plainReads[name] = (plainReads[name] ?? 0) + 1;
+          return plainReads[name] === 1 ? `first-${name}` : "\ud800";
+        },
+      });
+    }
+    const other = await call({ ...base, clear() { throw plain; } });
+    assert.equal(text(other.answer), '{"ok":false,"error":{"code":"first-name","message":"first-message"}}');
+    assert.deepStrictEqual(plainReads, { name: 1, message: 1 });
+  });
+
   test("a throwing method getter cannot reject dispatch", async () => {
     const provider = { ...base, get clear(): () => void { throw new Error("not loaded"); } };
     const result = await call(provider);
@@ -454,7 +499,7 @@ describe("fetchHandler", () => {
     const request = new Request("http://x/_caravan/rpc/Ledger/clear", { method: "POST", headers, body, duplex: "half" } as RequestInit);
     const response = await handle(request);
     assert.equal(response.status, 413);
-    assert.equal(JSON.parse(new TextDecoder().decode(await response.arrayBuffer())).error.code, "payload-too-large");
+    assert.equal(readAnswer(new Uint8Array(await response.arrayBuffer())).error.code, "payload-too-large");
     assert.equal(cancellations, 1);
     assert.equal(request.body!.locked, false);
     assert.equal(invoked(), 0);
@@ -490,7 +535,7 @@ describe("fetchHandler", () => {
     const request = new Request("http://x/_caravan/rpc/Ledger/clear", { method: "POST", headers: good(), body, duplex: "half" } as RequestInit);
     const response = await handle(request);
     assert.equal(response.status, 400);
-    assert.equal(JSON.parse(new TextDecoder().decode(await response.arrayBuffer())).error.code, "bad-request");
+    assert.equal(readAnswer(new Uint8Array(await response.arrayBuffer())).error.code, "bad-request");
     assert.equal(request.body!.locked, false);
     assert.equal(invoked(), 0);
   });

@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { type JsonNode, parseJson } from "../../../rpc/typescript/dist/json.js";
 import type { Case } from "./cases.ts";
 
+const MAX_MESSAGE_DEPTH = 256;
 const MAX_SAFE = 9007199254740991n;
 
 // --- The envelope
@@ -18,16 +19,25 @@ function members(node: JsonNode, what: string): ReadonlyMap<string, JsonNode> {
   if (node.kind !== "object") throw new Error(`${what} is not an object`);
   const out = new Map<string, JsonNode>();
   for (const { key, value } of node.members) {
+    if (key.lone) throw new Error(`${what} has a key with an unpaired surrogate`);
     if (out.has(key.value)) throw new Error(`${what} repeats the key ${key.value}`);
     out.set(key.value, value);
   }
   return out;
 }
 
+// The expected value can omit details. Every value still has to be valid JSON on the wire.
+function checkValue(node: JsonNode): void {
+  if (node.kind === "string" && node.lone) throw new Error("a string holds an unpaired surrogate");
+  if (node.kind === "array") node.items.forEach(checkValue);
+  if (node.kind === "object") members(node, "an object").forEach(checkValue);
+}
+
 /** The strict envelope of an answer: nothing besides `ok` and `result`, or `ok` and `error` with `code`, `message` and `details`. */
 export function strictEnvelope(bytes: Uint8Array): Envelope {
-  const parsed = parseJson(bytes, { maxDepth: 64 });
+  const parsed = parseJson(bytes, { maxDepth: MAX_MESSAGE_DEPTH });
   if (!parsed.ok) throw new Error(`the body is not JSON: ${parsed.fault.reason} at byte ${parsed.fault.offset}`);
+  checkValue(parsed.value);
   const top = members(parsed.value, "the body");
   const ok = top.get("ok");
   if (top.size !== 2 || ok?.kind !== "literal" || typeof ok.value !== "boolean") throw new Error('the body is not an envelope of "ok" and one more member');
@@ -248,7 +258,7 @@ function healthFaults(subject: Case, body: string, bytes: Uint8Array, provider: 
   if (body.includes(provider.name)) found.push("the health body names an interface");
   try {
     if (subject.expect.outcome === "ok") {
-      const parsed = parseJson(bytes, { maxDepth: 64 });
+      const parsed = parseJson(bytes, { maxDepth: MAX_MESSAGE_DEPTH });
       const ok = parsed.ok && parsed.value.kind === "object" && parsed.value.members.length === 1 ? parsed.value.members[0] : undefined;
       if (ok?.key.value !== "ok" || ok.value.kind !== "literal" || ok.value.value !== true) found.push('the ready health body is not {"ok": true}');
     } else {

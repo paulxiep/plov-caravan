@@ -60,7 +60,7 @@ Runners on one host coordinate the ports they choose, so several can run at once
 
 ## Events (fixture → runner)
 
-One JSON object per line on standard output, flushed at once, with a string `event`. Blank lines are ignored; events the runner does not know are logged and ignored; any other line fails the case.
+One JSON object per line on standard output, flushed at once, with a string `event`, under the JSON text rules of [`wire/wire-v2.md`](../wire/wire-v2.md) §3. Blank lines are ignored; events the runner does not know are logged and ignored; any other line fails the case.
 
 | Event | Fields | When |
 |---|---|---|
@@ -106,7 +106,7 @@ Each step has exactly one action key.
 
 An absent `token` is read as `null`; vectors always write it.
 
-Controls and signals act asynchronously in the child, so a `health` or `rpc` observation **polls** until it sees the expected status or the deadline passes. Every wait has the deadline `--startup-wait`. A held call is sent once and not retried, so a case observes the server ready (`200`) before it starts one. Because observations poll, a vector observes a passing state only while something holds it: the starting state before `release-ready`, the draining state while a held call is in flight.
+Controls and signals act asynchronously in the child, so a `health` or `rpc` observation **polls** until it sees the expected status or the deadline passes. Every wait has the deadline `--startup-wait`. A held call is sent once and not retried, so a case observes the server ready (`200`) before it starts one. Because observations poll, a vector observes a passing state only while something holds it: the starting state before `release-ready`, the draining state while a held call is in flight. Every answer seen on the way, whatever its status, must be one Wire 2 allows: the response headers, the body its status calls for (the ready health body, or a whole success or error envelope with a code that belongs to the status) and the JSON text rules of [`wire/wire-v2.md`](../wire/wire-v2.md) §3. The first one that is not fails the case; a later good one does not make up for it.
 
 ### Requests the runner sends
 
@@ -197,7 +197,7 @@ Both commands are required, or neither; giving one alone exits 2. The runner pri
 | TypeScript provider | [`drivers/typescript/server.ts`](drivers/typescript/server.ts), started with `node` directly; it serves `Conformance` at `1.2.0` with its description |
 | Python caller | [`drivers/python/startup_caller.py`](drivers/python/startup_caller.py), which uses only the SDK and the settings |
 | TypeScript caller | [`drivers/typescript/startup_caller.ts`](drivers/typescript/startup_caller.ts), started with `node` directly, which uses only the SDK and the settings |
-| Caller with no SDK | [`testdata/node_caller/caller.ts`](testdata/node_caller/caller.ts), which follows the public specification alone |
+| Caller with no SDK | [`testdata/node_caller/caller.ts`](testdata/node_caller/caller.ts), which follows the public specification alone; [`strict.ts`](testdata/node_caller/strict.ts) beside it checks the wire's JSON rules |
 
 The provider is any command that serves `Conformance` according to its settings and follows the [server-command protocol](#server-commands): it announces `listening` once it has bound its port. Each case gives it no role and no shared secret.
 
@@ -250,7 +250,7 @@ The same for every caller, whether an SDK's or one with no SDK.
 The caller is never told what to expect. The runner asserts, in this order:
 
 1. the caller exited `0` and wrote exactly one line (blank lines are ignored), which decodes strictly;
-2. the relay saw exactly one exchange: `POST /_caravan/rpc/Conformance/async_echo`, with exactly the `Authorization` value in `expect.observed` (no `Authorization` field when it is `null`), the relayed body exactly `{"args":{"text":"pong"}}`, and the response status `observed.status`;
+2. the relay saw exactly one exchange: `POST /_caravan/rpc/Conformance/async_echo`, with exactly the `Authorization` value in `expect.observed` (no `Authorization` field when it is `null`), the relayed body exactly `{"args":{"text":"pong"}}`, and a response with the status `observed.status` that is whole and one Wire 2 allows, as for every observed answer above, with the result `"pong"` when it is `200`;
 3. each key given in `expect.reported` equals the line's (`message` is never compared).
 
 The relay comes before the report, so a wrong request is named as the cause of a wrong outcome.
@@ -283,7 +283,7 @@ Every server the runner starts follows one protocol: the provider of a pair case
 | Listening | Once the SDK has bound the socket, from its before-ready hook ([`wire/startup-v2.md`](../wire/startup-v2.md) §9.1), the server writes `{"event": "listening", "address": "<host>:<port>", "port": <port>}` as its **first** line on standard output, flushes it, and goes on serving. The fixtures' `listening` event is the same line. |
 | Port | `port` is a JSON integer, and equals the port the runner assigned; the `address` names the same port. The line is one JSON object with exactly the members `event`, `address` and `port`, each once, and nothing after it. |
 | Address | `<host>:<port>`, the host `127.0.0.1` or `0.0.0.0` and the port in decimal: the runner connects to `127.0.0.1`. A server bound at `127.0.0.1` holds the port there against every other listener on every system; one bound at `0.0.0.0` does on Linux, while some other systems let a second program bind `127.0.0.1` beside it. Another loopback address (`127.0.0.2`, `::1`) is refused, because the runner's connections do not reach it. |
-| Then | The runner polls `GET /_caravan/health` until the server answers ready, and only then runs the case. |
+| Then | The runner polls `GET /_caravan/health` until the server answers ready, and only then runs the case. An answer on the way that Wire 2 does not allow fails it at once. |
 | Standard output after the line | Free; the Wire 2 modes copy it to the runner's standard error. |
 | Failure | A server that exits first, writes another line first, writes a line with other fields or another port or address, or writes nothing within the start-up wait (`--startup-timeout` for the Wire 2 modes, `--startup-wait` for pair cases), fails the case with that reason. There is no fallback. |
 

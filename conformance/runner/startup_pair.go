@@ -427,6 +427,9 @@ func decodeCallerLine(line string) (map[string]json.RawMessage, error) {
 	if err := dec.Decode(&trailing); err != io.EOF {
 		return nil, errors.New("trailing data after the JSON value")
 	}
+	if err := wire.ValidateValueJSON(raw); err != nil {
+		return nil, err
+	}
 	var head struct {
 		Outcome *string `json:"outcome"`
 	}
@@ -454,7 +457,8 @@ func decodeCallerLine(line string) (map[string]json.RawMessage, error) {
 }
 
 // checkRelayed checks that the relay saw exactly the one call, with exactly the
-// expected Authorization field, answered with the expected status.
+// expected Authorization field, answered with the expected status and one whole
+// answer of the kind that status has.
 func checkRelayed(exchanges []peer.RecordedExchange, want PairObserved) error {
 	if len(exchanges) != 1 {
 		return fmt.Errorf("the relay saw %d RPC request(s), expected exactly one", len(exchanges))
@@ -480,6 +484,20 @@ func checkRelayed(exchanges []peer.RecordedExchange, want PairObserved) error {
 	}
 	if ex.ResponseStatus != want.Status {
 		return fmt.Errorf("relayed response status: expected %d, got %d (%s)", want.Status, ex.ResponseStatus, ex.ResponseBody)
+	}
+	answer := httpAnswer{status: ex.ResponseStatus, header: ex.ResponseHeaders, body: ex.ResponseBody}
+	if answer.status != http.StatusOK {
+		if _, err := answer.checkError(); err != nil {
+			return fmt.Errorf("relayed response: %w", err)
+		}
+		return nil
+	}
+	result, err := answer.checkSuccess()
+	if err == nil && !jsonEqual(result, json.RawMessage(`"`+pairCallText+`"`)) {
+		err = answer.fault(fmt.Errorf("the result must be %q", pairCallText))
+	}
+	if err != nil {
+		return fmt.Errorf("relayed response: %w", err)
 	}
 	return nil
 }

@@ -4,78 +4,51 @@
 # used the two ways a user does. Every module is resolved as for a user: no
 # workspace file and no replace directive.
 #
-#   1. The root module's requirements download and match its go.sum, the
-#      description reader (conformance/wire) included. The reader is pinned at
-#      a revision a disposable repository does not have, so its archive is
-#      built from this tree: go.sum accepts it only if the tree's reader is the
-#      pinned one.
-#   2. The program beside this script, in a module of its own, adds Caravan
+#   1. The program beside this script, in a module of its own, adds Caravan
 #      with `go get`, imports only public packages, and lists wagons.
-#   3. `go install .../cmd/caravan@<revision>` and `@latest`, the README's
+#   2. `go install .../cmd/caravan@<revision>` and `@latest`, the README's
 #      line, each give a command whose `wagons --json` output and exit status
 #      are the expected ones.
 #
-# Usage: scenario.sh <source tree>
-# Needs go, git and python3, and network access to the public Go module proxy
-# for the requirements of step 1. Nothing is written in the source tree.
+# Usage: scenario.sh <source tree> [checkout with Git history]
+# Needs go, git and access to the public Go proxy for third-party modules.
+# Both inputs are read-only. Compose supplies the history separately because
+# the build directory contains only the candidate files.
 set -eu
 
 TREE=$(cd "$1" && pwd)
+HISTORY=$(cd "${2:-$TREE}" && pwd)
 ROOT=github.com/paulxiep/caravan
-READER=$ROOT/conformance/wire
 T=$(mktemp -d)
 trap 'chmod -R u+w "$T"; rm -rf "$T"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# The disposable repository. Line endings are normalized as a commit made from
-# a Windows checkout normalizes them.
+# Give the candidate a branch of its own, even in a detached checkout. Go
+# can then resolve sibling modules at their actual revisions in its history.
 REPO=$T/caravan.git
 git init -q --bare -b main "$REPO"
+export GIT_ALLOW_PROTOCOL=file
+# The runner owns the read-only checkout. Read it directly with a command-scoped
+# exception. A fetch from the checkout starts a separate Git process that checks
+# ownership of .git independently. Fetch from our own temporary bundle instead.
+git -c safe.directory="$HISTORY" -C "$HISTORY" bundle create "$T/history.bundle" HEAD
+git --git-dir="$REPO" fetch -q --no-tags "$T/history.bundle" HEAD:refs/heads/main
 snapshot() { git --git-dir="$REPO" --work-tree="$TREE" -c core.autocrlf=input -c core.safecrlf=false "$@"; }
 snapshot add -A
-snapshot -c user.name=scenario -c user.email=scenario@example.org commit -q -m snapshot
+snapshot -c user.name=scenario -c user.email=scenario@example.org commit -q --allow-empty -m snapshot
 REV=$(git --git-dir="$REPO" rev-parse HEAD)
 mkdir "$T/checkout"
 git --git-dir="$REPO" archive "$REV" | tar -x -C "$T/checkout"
 
-# The reader's archive, at the version go.mod requires, on a file proxy. A
-# module's archive also carries the repository's license.
-PIN=$(sed -n "s|^[[:space:]]*$READER \(v[^ ]*\).*|\1|p" "$T/checkout/go.mod")
-test -n "$PIN" || fail "the root go.mod does not require $READER"
-PROXY=$T/proxy
-mkdir -p "$PROXY/$READER/@v"
-python3 -I - "$T/checkout" "$READER@$PIN" "$PROXY/$READER/@v/$PIN.zip" <<'PY'
-import pathlib, sys, zipfile
-checkout, prefix, out = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
-reader = checkout / "conformance" / "wire"
-with zipfile.ZipFile(out, "w") as z:
-    for f in sorted(p for p in reader.rglob("*") if p.is_file()):
-        z.writestr(f"{prefix}/{f.relative_to(reader).as_posix()}", f.read_bytes())
-    z.writestr(f"{prefix}/LICENSE", (checkout / "LICENSE").read_bytes())
-PY
-cp "$T/checkout/conformance/wire/go.mod" "$PROXY/$READER/@v/$PIN.mod"
-printf '{"Version":"%s"}\n' "$PIN" > "$PROXY/$READER/@v/$PIN.info"
-
-export GOWORK=off GOFLAGS= GOTOOLCHAIN=local GOENV=off GOPRIVATE= GONOPROXY= GOSUMDB=off
-
-# 1. Into an empty module cache, each archive checked against go.sum.
-if ! (cd "$T/checkout" && GOMODCACHE=$T/verified GOFLAGS=-mod=readonly GOPROXY="file://$PROXY,https://proxy.golang.org" go mod download); then
-  fail "the root module's requirements do not download as its go.sum states; if the checksum of $READER differs, conformance/wire was changed after the revision the root go.mod pins, and needs a new pin"
-fi
-# go mod download passes over a module whose line is missing; loading every package and test does not.
-(cd "$T/checkout" && GOMODCACHE=$T/verified GOPROXY=off go list -mod=readonly -deps -test ./... > /dev/null) || fail "the root go.sum lacks a line Go needs"
-echo "OK: the root module's requirements match its go.sum, the reader at $PIN included"
-
-# From here Go resolves everything from what step 1 checked, and Caravan itself
-# from the disposable repository: Git may use no other transport.
-export GOMODCACHE=$T/modules GOPROXY="file://$PROXY,file://$T/verified/cache/download,direct"
-export GIT_ALLOW_PROTOCOL=file GIT_CONFIG_COUNT=2 \
-  GIT_CONFIG_KEY_0="url.file://$REPO.insteadOf" GIT_CONFIG_VALUE_0="https://$ROOT" \
-  GIT_CONFIG_KEY_1=safe.directory GIT_CONFIG_VALUE_1='*'
+# Resolve Caravan locally and use the public proxy for third-party modules.
+export GOWORK=off GOFLAGS= GOTOOLCHAIN=local GOENV=off GOMODCACHE=$T/modules
+export GOPROXY=https://proxy.golang.org GOPRIVATE=$ROOT
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$REPO.insteadOf" GIT_CONFIG_VALUE_0="https://$ROOT"
+(cd "$T/checkout" && go list -mod=readonly -deps -test ./... > /dev/null)
 
 CASES=$T/checkout/testdata/wagons/cases
 
-# 2. The unrelated module.
+# 1. The unrelated module.
 cp -R "$T/checkout/conformance/consumers/go" "$T/consumer"
 cd "$T/consumer"
 go get "$ROOT@$REV"
@@ -92,7 +65,7 @@ printf 'package main_test\n\nimport _ "%s/internal/diag"\n' "$ROOT" > planted_te
 internal > /dev/null || fail "the check of the consumer's imports does not see an internal package"
 echo "OK: an unrelated module builds and runs on Caravan's public packages, with no replace directive"
 
-# 3. The README's line, by revision and by @latest.
+# 2. The README's line, by revision and by @latest.
 cd "$T"
 for version in "$REV" latest; do
   GOBIN=$T/bin/$version go install "$ROOT/cmd/caravan@$version"

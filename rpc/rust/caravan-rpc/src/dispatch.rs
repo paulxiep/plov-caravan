@@ -14,7 +14,6 @@ use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
 use reqwest::redirect::Policy;
-use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
 use crate::codec::{
@@ -28,7 +27,7 @@ use crate::errors::{
 
 /// What a call receives: the result's JSON text, or the failure, with a
 /// remote error's details as they arrived.
-pub(crate) type Reply = Result<Box<RawValue>, CallFailure>;
+pub(crate) type Reply = Result<Box<str>, CallFailure>;
 use crate::peers::PeerEntry;
 use crate::trace::{TraceContext, current_trace_context, with_trace_context};
 
@@ -125,8 +124,10 @@ fn join_url(base_url: &str, interface: &str, method: &str) -> String {
     format!("{trimmed}{path}")
 }
 
+/// The start of a body that is no error envelope, or nothing when it is not
+/// text: no byte is replaced.
 fn truncate_utf8_body(bytes: &[u8], max_chars: usize) -> String {
-    let text = String::from_utf8_lossy(bytes);
+    let text = std::str::from_utf8(bytes).unwrap_or_default();
     text.trim().chars().take(max_chars).collect()
 }
 
@@ -870,7 +871,7 @@ mod tests {
                 super::validate_and_map_response(200, Some("2"), Some("application/json"), body.as_bytes())
                     .unwrap_err();
             let (error, text) = failure.into_parts();
-            assert_eq!(text.as_deref().map(RawValue::get), Some(details));
+            assert_eq!(text.as_deref(), Some(details));
             let RpcError::Remote(remote) = error else {
                 panic!("a remote error");
             };
@@ -893,7 +894,7 @@ mod tests {
             version: Option<&str>,
             content_type: Option<&str>,
             body: &[u8],
-        ) -> Result<Box<RawValue>, RpcError> {
+        ) -> Result<Box<str>, RpcError> {
             super::validate_and_map_response(status, version, content_type, body)
                 .map_err(CallFailure::into_error)
         }
@@ -904,7 +905,7 @@ mod tests {
             br#"{"ok":true,"result":42}"#,
         )
         .unwrap();
-        assert_eq!(ok_res.get(), "42");
+        assert_eq!(&*ok_res, "42");
 
         let rem_err = validate_and_map_response(
             200,
@@ -948,6 +949,14 @@ mod tests {
             )
             .unwrap_err();
             assert!(matches!(err, RpcError::Contract(_)));
+        }
+
+        // A body that is no envelope is the message when it is text.
+        for (body, message) in [(&b" Bad Gateway\n"[..], "Bad Gateway"), (b"\xff\xfe bad", "")] {
+            match validate_and_map_response(502, None, None, body).unwrap_err() {
+                RpcError::Transport(e) => assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (502, "", message)),
+                other => panic!("{other:?}"),
+            }
         }
 
         // 307 / 500 / 503 -> Transport

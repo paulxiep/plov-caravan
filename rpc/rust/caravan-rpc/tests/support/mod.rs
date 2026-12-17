@@ -194,6 +194,20 @@ pub async fn serve_routes(routes: axum::Router) -> u16 {
     port
 }
 
+/// The body of an answer to a call, after the checks a caller of the SDK makes:
+/// a whole envelope that follows every rule of the wire, and, for any status
+/// but `200`, an error. `serde_json` alone keeps the last of two equal names.
+pub fn answer(status: u16, body: &[u8]) -> serde_json::Value {
+    use caravan_rpc::codec::{ParsedOkEnvelope, parse_ok_response_envelope};
+    let shown = String::from_utf8_lossy(body);
+    match parse_ok_response_envelope(body) {
+        Ok(ParsedOkEnvelope::ResultRaw(_)) => assert_eq!(status, 200, "a result: {shown}"),
+        Ok(ParsedOkEnvelope::LogicalError(_)) => {}
+        Err(fault) => panic!("{status} with a broken body, {fault}: {shown}"),
+    }
+    serde_json::from_slice(body).expect("a JSON body")
+}
+
 /// The body of a test that runs in a fresh child: `in_child!("name", &[settings], async { ... })`.
 #[allow(unused_macros)]
 macro_rules! in_child {

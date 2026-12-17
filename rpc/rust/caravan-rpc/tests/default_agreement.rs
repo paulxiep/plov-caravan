@@ -28,6 +28,7 @@
 //! join the fixed ones, and `CARAVAN_AGREEMENT_SEED` the seed.
 
 mod exported;
+mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -933,9 +934,10 @@ fn an_export_writes_exactly_what_the_next_build_accepts() {
         let status = parts.next().unwrap_or("");
         let body = parts.next().unwrap_or("");
         let default = &file_defaults[&i];
-        let ok = status == "200"
-            && serde_json::from_str::<Value>(body)
-                .is_ok_and(|b| b["ok"] == Value::Bool(true) && same(&b["result"], default));
+        let ok = status == "200" && {
+            let b = support::answer(200, body.as_bytes());
+            b["ok"] == Value::Bool(true) && same(&b["result"], default)
+        };
         called.insert(i, ok);
         answers.insert(i, format!("{status} {body}"));
     }

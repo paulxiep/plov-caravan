@@ -248,6 +248,8 @@ docker compose -f compose.dev.yaml down -v --rmi local
 
 This is the exact same command executed by GitHub Actions in [`.github/workflows/rpc-conformance.yml`](.github/workflows/rpc-conformance.yml).
 
+Use a full Git checkout for verification. The Go tests run the compiler and wagon list against the current `conformance/wire` sources. The install test builds the current CLI and an external consumer with the dependencies declared in `go.mod`. Go reads the declared wire revision from local Git history. Editing wire by itself requires no change to the root dependency.
+
 To run individual component suites directly on your host:
 
 ```bash

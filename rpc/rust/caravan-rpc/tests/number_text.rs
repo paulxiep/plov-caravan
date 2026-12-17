@@ -11,6 +11,8 @@
 
 #![cfg(all(feature = "client", feature = "server"))]
 
+mod support;
+
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
@@ -173,7 +175,7 @@ fn raw(interface: &str, method: &str, body: String) -> (u16, Value) {
         .send()
         .expect("a raw call");
     let status = response.status().as_u16();
-    (status, response.json().expect("a JSON body"))
+    (status, support::answer(status, &response.bytes().expect("a body")))
 }
 
 /// Decimal texts: a value halfway between two shortest spellings, spelled

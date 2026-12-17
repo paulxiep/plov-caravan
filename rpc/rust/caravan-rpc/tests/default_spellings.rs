@@ -27,6 +27,7 @@
 #![cfg(feature = "server")]
 
 mod exported;
+mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -1269,7 +1270,7 @@ fn round(krate: &Crate, ids: &BTreeSet<usize>, file_of: impl Fn(usize) -> Option
 fn applied(answer: Option<&String>, value: &Value) -> bool {
     answer
         .and_then(|a| a.strip_prefix("200 "))
-        .and_then(|b| serde_json::from_str::<Value>(b).ok())
+        .map(|b| support::answer(200, b.as_bytes()))
         .is_some_and(|b| b["ok"] == Value::Bool(true) && same(&b["result"], value))
 }
 

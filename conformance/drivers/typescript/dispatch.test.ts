@@ -73,9 +73,9 @@ for (const subject of selection.cases) {
 test("the cases are the vectors' and each runs once", () => {
   const count = (source: Case["source"]): number => selection.cases.filter((c) => c.source === source).length;
   assert.equal(provider.identity, "Conformance@1.2.0");
-  assert.equal(selection.rawVectors, 39);
+  assert.equal(selection.rawVectors, 78);
   assert.deepEqual(selection.replaced, ["raw-step5-interface-version-suffix-on-undescribed-beats-body"]);
-  assert.equal(count("raw"), 38);
+  assert.equal(count("raw"), 77);
   assert.equal(count("health"), 1);
   assert.equal(count("described"), 50);
 
@@ -83,4 +83,19 @@ test("the cases are the vectors' and each runs once", () => {
   assert.equal(new Set(ids).size, ids.length, "an id is selected twice");
   assert.ok(!ids.includes(selection.replaced[0]!), "a replaced vector is selected");
   assert.deepEqual([...ran].sort(), [...ids].sort(), "the ids run are not the ids selected");
+});
+
+test("a dispatcher refusal must obey the JSON rules even when the vector checks only its code", async () => {
+  const subject = selection.cases.find((c) => c.id === "raw-json-name-twice-argument")!;
+  const headers = { "content-type": "application/json", "x-caravan-rpc-version": "2" };
+  const check = (details: string) => faults(subject, new Response(
+    `{"ok":false,"error":{"code":"bad-argument","message":"invalid","details":${details}}}`, { status: 400, headers },
+  ), description, provider);
+  const nested = (n: number) => "[".repeat(n) + "0" + "]".repeat(n);
+  assert.deepEqual(await check(nested(254)), []);
+  const accepted: string[] = [];
+  for (const details of [nested(255), '{"a":1,"\\u0061":2}', '"\\ud800"']) {
+    if ((await check(details)).length === 0) accepted.push(details.slice(0, 30));
+  }
+  assert.deepEqual(accepted, []);
 });

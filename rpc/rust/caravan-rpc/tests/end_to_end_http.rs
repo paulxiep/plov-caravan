@@ -210,7 +210,11 @@ async fn read_response_json(resp: axum::response::Response) -> (u16, String, Val
     let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
         .await
         .expect("read body");
-    let v: Value = serde_json::from_slice(&body).expect("valid json");
+    let v = match &body[..] {
+        // A health check that passes: the one body that is not an envelope.
+        br#"{"ok":true}"# => json!({ "ok": true }),
+        body => support::answer(status, body),
+    };
     (status, ver, v)
 }
 
@@ -607,10 +611,10 @@ fn a_described_provider_answers_odd_interface_headers_like_the_other_sdks() {
                 stream.write_all(&request).await.unwrap();
                 let mut answer = Vec::new();
                 stream.read_to_end(&mut answer).await.unwrap();
-                let text = String::from_utf8_lossy(&answer).into_owned();
+                let text = String::from_utf8(answer).expect("UTF-8");
                 let (head, payload) = text.split_once("\r\n\r\n").expect("a response");
                 assert!(head.starts_with("HTTP/1.1 400"), "{value:?}: {head}");
-                let payload: Value = serde_json::from_str(payload).expect("a JSON body");
+                let payload = support::answer(400, payload.as_bytes());
                 assert_eq!(
                     payload["error"]["code"].as_str(),
                     Some(CODE_INTERFACE_MISMATCH),
@@ -659,7 +663,7 @@ fn described_callers_and_providers_meet_over_the_wire() {
                 .await
                 .unwrap();
             assert_eq!(refused.status().as_u16(), 400);
-            let payload: Value = refused.json().await.unwrap();
+            let payload = support::answer(400, &refused.bytes().await.unwrap());
             assert_eq!(payload["error"]["code"].as_str(), Some(CODE_INTERFACE_MISMATCH));
             assert_eq!(
                 payload["error"]["message"].as_str(),

@@ -79,7 +79,7 @@ fn read_response(stream: &mut TcpStream) -> (u16, String) {
             }
         }
     }
-    let text = String::from_utf8_lossy(&buf).into_owned();
+    let text = String::from_utf8(buf).expect("UTF-8");
     let status = text.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
     let body = text.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default();
     (status, body)
@@ -108,7 +108,7 @@ fn an_oversized_upload_gets_its_413() {
                     .await
                     .expect("a response, not a broken connection");
                 assert_eq!(resp.status(), 413);
-                let body: serde_json::Value = resp.json().await.unwrap();
+                let body = support::answer(413, &resp.bytes().await.unwrap());
                 assert_eq!(body["error"]["code"], "payload-too-large");
                 assert!(started.elapsed() < Duration::from_secs(5));
             }
@@ -126,6 +126,7 @@ fn an_oversized_upload_gets_its_413() {
             .await
             .unwrap();
             assert_eq!(raw.0, 413);
+            support::answer(raw.0, raw.1.as_bytes());
             assert!(raw.1.contains("payload-too-large"), "{}", raw.1);
 
             // A body within the limit is still served.
@@ -176,6 +177,7 @@ fn a_stalled_upload_does_not_hold_shutdown_open() {
             .await
             .unwrap();
             assert_eq!(response.0, 413);
+            support::answer(response.0, response.1.as_bytes());
             assert!(response.1.contains("payload-too-large"));
 
             // The client keeps its connection open and sends nothing more.
@@ -217,6 +219,7 @@ fn oversized_upload(port: u16, declared: u64) -> TcpStream {
     stream.set_write_timeout(Some(Duration::from_secs(10))).unwrap();
     let (status, body) = read_response(&mut stream);
     assert_eq!(status, 413, "{body}");
+    support::answer(status, body.as_bytes());
     assert!(body.contains("payload-too-large"), "{body}");
     stream
 }
@@ -358,6 +361,7 @@ fn repeated_fields_are_refused() {
             let (served, missing, repeated, conflicting, agreeing) = results;
             assert_eq!(served.0, 200, "{}", served.1);
             assert_eq!(missing.0, 401);
+            support::answer(missing.0, missing.1.as_bytes());
             assert_eq!(repeated, missing);
             assert_eq!(conflicting.0, 400);
             assert_eq!(agreeing, served);

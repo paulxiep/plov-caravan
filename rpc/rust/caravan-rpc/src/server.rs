@@ -11,7 +11,8 @@
 //! 5. `X-Caravan-Rpc-Interface` check -> `400 interface-mismatch` (body unread)
 //! 6. Bounded streaming body read (`413 payload-too-large`) + `Content-Type` and
 //!    strict `{"args": {...}}` envelope (`400 bad-request`)
-//! 7. Argument decoding and Wire 2 bounds -> `400 bad-argument`
+//! 7. Argument decoding and Wire 2 bounds, a repeated name or an unpaired
+//!    surrogate inside `args` included -> `400 bad-argument`
 //! 8. Panic-safe method invocation with W3C trace context -> `200` (`ok: true` /
 //!    `ok: false`) or `500 internal`.
 
@@ -29,6 +30,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
+use std::io::Write as _;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -42,8 +44,8 @@ use axum::extract::{Request as AxumRequest, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response as AxumResponse};
 use axum::routing::any;
-use serde_json::value::RawValue;
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::codec::{
     CODE_BAD_ARGUMENT, CODE_BAD_REQUEST, CODE_INTERFACE_MISMATCH, CODE_INTERNAL,
@@ -55,6 +57,7 @@ use crate::codec::{
 use crate::errors::RpcRemoteError;
 use crate::interface::digest::sha256;
 use crate::interface::model::parse_version;
+use crate::json_text;
 use crate::startup::ServingOwner;
 use crate::trace::TraceContext;
 
@@ -76,7 +79,7 @@ pub(crate) enum AuthMode {
 }
 
 /// Raw named arguments extracted at Step 6 and passed to a [`MethodHandler`].
-pub type ArgsMap = BTreeMap<String, Box<RawValue>>;
+pub type ArgsMap = BTreeMap<String, Box<str>>;
 
 /// Outcome returned by a [`MethodHandler`] after Step 7 and Step 8.
 #[derive(Debug)]
@@ -631,52 +634,57 @@ async fn check_and_serve(
             .to_owned(),
     };
 
-    let fut = match std::panic::catch_unwind(AssertUnwindSafe(|| handler(args, tc))) {
-        Ok(f) => f,
-        Err(_) => {
-            return (
-                wire_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    CODE_INTERNAL,
-                    "internal server error",
-                ),
-                None,
-            );
+    let outcome = match std::panic::catch_unwind(AssertUnwindSafe(|| handler(args, tc))) {
+        Ok(fut) => CatchUnwindFuture(fut).await,
+        Err(payload) => Err(payload),
+    }
+    .unwrap_or_else(|_| HandlerOutcome::Internal("internal server error".to_string()));
+
+    (answer(&entry.name, method_name, outcome), None)
+}
+
+/// The response to a call that reached its method. An answer that cannot be
+/// sent is an `internal` error of the provider, and every `internal` error is
+/// reported on standard error, so that the serving side sees it too.
+fn answer(interface: &str, method: &str, outcome: HandlerOutcome) -> AxumResponse {
+    let internal = match outcome {
+        HandlerOutcome::Ok(result) => match json_text::write(&Success { ok: true, result }) {
+            Ok(body) => return json_response(StatusCode::OK, body),
+            Err(fault) => format!("the result cannot be sent: {fault}"),
+        },
+        HandlerOutcome::LogicalErr(error) if error.code.is_empty() => {
+            "logical error code must not be empty".to_string()
         }
-    };
-
-    let outcome = match CatchUnwindFuture(fut).await {
-        Ok(o) => o,
-        Err(_) => HandlerOutcome::Internal("internal server error".to_string()),
-    };
-
-    let response = match outcome {
-        HandlerOutcome::Ok(result) => json_response(
-            StatusCode::OK,
-            &json!({ "ok": true, "result": result }),
-        ),
-        HandlerOutcome::LogicalErr(rem) => {
-            if rem.code.is_empty() {
-                wire_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    CODE_INTERNAL,
-                    "logical error code must not be empty",
-                )
-            } else {
-                json_response(
-                    StatusCode::OK,
-                    &json!({ "ok": false, "error": rem }),
-                )
+        HandlerOutcome::LogicalErr(error) => {
+            let failure = Failure { ok: false, error };
+            match json_text::write(&failure) {
+                Ok(body) => return json_response(StatusCode::OK, body),
+                Err(fault) => {
+                    failure.error.details.map(json_text::take_apart);
+                    format!("the error cannot be sent: {fault}")
+                }
             }
         }
         HandlerOutcome::BadArgument(msg) => {
-            wire_error(StatusCode::BAD_REQUEST, CODE_BAD_ARGUMENT, &msg)
+            return wire_error(StatusCode::BAD_REQUEST, CODE_BAD_ARGUMENT, &msg);
         }
-        HandlerOutcome::Internal(msg) => {
-            wire_error(StatusCode::INTERNAL_SERVER_ERROR, CODE_INTERNAL, &msg)
-        }
+        HandlerOutcome::Internal(msg) => msg,
     };
-    (response, None)
+    // Not `eprintln!`, which panics when standard error is closed.
+    let _ = writeln!(std::io::stderr(), "caravan-rpc: {interface}.{method}: {internal}");
+    wire_error(StatusCode::INTERNAL_SERVER_ERROR, CODE_INTERNAL, &internal)
+}
+
+#[derive(Serialize)]
+struct Success {
+    ok: bool,
+    result: Value,
+}
+
+#[derive(Serialize)]
+struct Failure {
+    ok: bool,
+    error: RpcRemoteError,
 }
 
 fn handle_health(state: &ServerState, method: &Method) -> AxumResponse {
@@ -694,7 +702,7 @@ fn handle_health(state: &ServerState, method: &Method) -> AxumResponse {
             "server is unavailable",
         );
     }
-    json_response(StatusCode::OK, &json!({ "ok": true }))
+    json_response(StatusCode::OK, br#"{"ok":true}"#.to_vec())
 }
 
 enum BodyReadError {
@@ -853,16 +861,14 @@ fn parse_semver(v: &str) -> Option<(u64, u64, u64)> {
 }
 
 fn wire_error(status: StatusCode, code: &str, message: &str) -> AxumResponse {
-    json_response(
-        status,
-        &json!({
-            "ok": false,
-            "error": {
-                "code": code,
-                "message": message,
-            }
-        }),
-    )
+    let error = RpcRemoteError::new(code, message);
+    match json_text::write(&Failure { ok: false, error }) {
+        Ok(body) => json_response(status, body),
+        Err(_) => json_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            br#"{"ok":false,"error":{"code":"internal","message":"internal server error"}}"#.to_vec(),
+        ),
+    }
 }
 
 fn wire_error_close(status: StatusCode, code: &str, message: &str) -> AxumResponse {
@@ -874,16 +880,8 @@ fn wire_error_close(status: StatusCode, code: &str, message: &str) -> AxumRespon
     resp
 }
 
-fn json_response(status: StatusCode, value: &Value) -> AxumResponse {
-    let (final_status, body) = match serde_json::to_vec(value) {
-        Ok(b) => (status, b),
-        Err(_) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            br#"{"ok":false,"error":{"code":"internal","message":"failed to encode response"}}"#
-                .to_vec(),
-        ),
-    };
-    let mut resp = (final_status, body).into_response();
+fn json_response(status: StatusCode, body: Vec<u8>) -> AxumResponse {
+    let mut resp = (status, body).into_response();
     resp.headers_mut().insert(
         HEADER_WIRE_VERSION,
         HeaderValue::from_static(WIRE_VERSION),

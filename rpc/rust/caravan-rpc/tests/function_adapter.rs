@@ -94,11 +94,16 @@ fn rpc_event(interface: &str, headers: Value, iam: bool) -> Value {
 async fn handle(router: &Router, event: &Value) -> (u16, String) {
     let request = lambda_http::request::from_str(&event.to_string()).expect("a Function URL event");
     let (parts, body) = request.into_parts();
+    let path = parts.uri.path().to_owned();
     let request = axum::http::Request::from_parts(parts, axum::body::Body::from(body.to_vec()));
     let resp = router.clone().oneshot(request).await.unwrap();
     let status = resp.status().as_u16();
     let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-    (status, String::from_utf8_lossy(&body).into_owned())
+    let text = String::from_utf8(body.to_vec()).expect("UTF-8");
+    if path.starts_with("/_caravan/rpc/") {
+        support::answer(status, &body);
+    }
+    (status, text)
 }
 
 fn handler() -> Router {

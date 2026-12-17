@@ -1312,6 +1312,34 @@ func jsonValuesEqual(a, b any) bool {
 	}
 }
 
+// decodeOutcome reads one line of a driver under the rules of a message, and
+// takes only the exact member names. encoding/json alone would repair broken
+// text, keep the last of two equal names and take a name in another letter
+// case for a field, and so hide what the driver wrote.
+func decodeOutcome(line []byte) (peer.DriverOutcome, error) {
+	var o peer.DriverOutcome
+	if err := wire.ValidateValueJSON(line); err != nil {
+		return o, err
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(line, &members); err != nil {
+		return o, err
+	}
+	for name, field := range map[string]any{
+		"id": &o.ID, "outcome": &o.Outcome, "result": &o.Result, "category": &o.Category, "status": &o.Status,
+		"code": &o.Code, "message": &o.Message, "details": &o.Details, "declared": &o.Declared,
+	} {
+		raw, ok := members[name]
+		if !ok {
+			continue
+		}
+		if err := json.Unmarshal(raw, field); err != nil {
+			return o, fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	return o, nil
+}
+
 func parseDriverOutcomes(stdout []byte) ([]peer.DriverOutcome, error) {
 	var out []peer.DriverOutcome
 	sc := bufio.NewScanner(bytes.NewReader(stdout))
@@ -1321,8 +1349,8 @@ func parseDriverOutcomes(stdout []byte) ([]peer.DriverOutcome, error) {
 		if line == "" {
 			continue
 		}
-		var o peer.DriverOutcome
-		if err := json.Unmarshal([]byte(line), &o); err != nil {
+		o, err := decodeOutcome([]byte(line))
+		if err != nil {
 			return nil, fmt.Errorf("invalid driver JSONL line %q: %w", line, err)
 		}
 		out = append(out, o)
@@ -1452,7 +1480,8 @@ func (s *serverProcess) waitReady(port int, baseURL string, timeout time.Duratio
 
 // waitHealthyUnless waits until the server at baseURL answers its health
 // check ready, and gives up at the timeout or once stop is closed (a nil stop
-// never is).
+// never is). No connection and a whole 503 mean not yet; a broken answer fails
+// at once, since a later good one would hide it.
 func waitHealthyUnless(baseURL string, timeout time.Duration, stop <-chan struct{}) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -1467,10 +1496,14 @@ func waitHealthyUnless(baseURL string, timeout time.Duration, stop <-chan struct
 	}
 	for ctx.Err() == nil {
 		resp, body, err := doHTTP(ctx, http.MethodGet, baseURL+wire.HealthPath, nil, "")
-		if err == nil && ctx.Err() == nil && resp.StatusCode == http.StatusOK &&
-			wire.ValidateResponseHeaders(resp.Header) == nil &&
-			wire.ValidateReadyHealthEnvelope([]byte(body)) == nil {
-			return nil
+		if resp != nil && ctx.Err() == nil {
+			answer := httpAnswer{status: resp.StatusCode, header: resp.Header, body: []byte(body), cut: err}
+			if err := answer.checkHealth(); err != nil {
+				return fmt.Errorf("server at %s, health: %w", baseURL, err)
+			}
+			if answer.status == http.StatusOK {
+				return nil
+			}
 		}
 		select {
 		case <-time.After(50 * time.Millisecond):

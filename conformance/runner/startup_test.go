@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/paulxiep/caravan/conformance/wire"
 )
 
 func TestStartupVectorsInRepositoryParse(t *testing.T) {
@@ -484,16 +486,26 @@ func fakeFixture(entry string) int {
 			return 3
 		}
 		port := ln.Addr().(*net.TCPAddr).Port
+		// answer writes one whole answer, as the contract asks for.
+		answer := func(w http.ResponseWriter, status int, body string) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set(wire.HeaderWireVersion, wire.Version)
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, body)
+		}
+		failure := func(w http.ResponseWriter, status int, code string) {
+			answer(w, status, `{"ok":false,"error":{"code":"`+code+`","message":"x"}}`)
+		}
 		mux := http.NewServeMux()
 		mux.HandleFunc("/_caravan/health", func(w http.ResponseWriter, _ *http.Request) {
 			mu.Lock()
 			ok := ready && !draining
 			mu.Unlock()
 			if ok {
-				w.WriteHeader(200)
+				answer(w, 200, `{"ok":true}`)
 				return
 			}
-			w.WriteHeader(503)
+			failure(w, 503, wire.CodeUnavailable)
 		})
 		mux.HandleFunc("/_caravan/rpc/", func(w http.ResponseWriter, r *http.Request) {
 			inflight.Add(1)
@@ -516,35 +528,37 @@ func fakeFixture(entry string) int {
 				wantHeader = want
 			}
 			if header != wantHeader {
-				w.WriteHeader(400)
-				_, _ = io.WriteString(w, `{"ok":false,"error":{"code":"interface-mismatch","message":"x"}}`)
+				failure(w, 400, wire.CodeInterfaceMismatch)
 				return
 			}
 			if r.Header.Get("Authorization") != "Bearer t" {
-				w.WriteHeader(401)
-				_, _ = io.WriteString(w, `{"ok":false,"error":{"code":"unauthenticated","message":"x"}}`)
+				failure(w, 401, wire.CodeUnauthenticated)
 				return
 			}
 			mu.Lock()
 			ok := ready && !draining
 			mu.Unlock()
 			if !ok {
-				w.WriteHeader(503)
+				failure(w, 503, wire.CodeUnavailable)
 				return
 			}
 			if strings.HasSuffix(r.URL.Path, "/async_echo") {
 				emit("call-entered", nil)
 				<-held
-				_, _ = io.WriteString(w, `{"ok":true,"result":"held"}`)
+				answer(w, 200, `{"ok":true,"result":"held"}`)
 				return
 			}
-			_, _ = io.WriteString(w, `{"ok":true,"result":null}`)
+			answer(w, 200, `{"ok":true,"result":null}`)
 		})
 		// Handle the stop signals before reporting the socket, so a signal sent
 		// right after "listening" cannot meet the default action.
 		sigs := make(chan os.Signal, 2)
 		signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
-		go func() { _ = http.Serve(ln, mux) }()
+		var handler http.Handler = mux
+		if spec := os.Getenv("FAKE_BREAK"); spec != "" {
+			handler = breakAnswers(mux, spec)
+		}
+		go func() { _ = http.Serve(ln, handler) }()
 		if !writeRawLines(port) {
 			emit("listening", map[string]any{"address": fmt.Sprintf("0.0.0.0:%d", port), "port": port})
 		}

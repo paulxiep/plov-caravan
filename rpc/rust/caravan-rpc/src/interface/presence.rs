@@ -22,11 +22,11 @@
 //!
 //! [`decode`] decodes with the codec's one pass, which follows the graph in
 //! step with the value: it descends only where the value itself does, so it
-//! walks no deeper than the value is nested (the codec refuses a value nested
-//! 128 levels deep), and a recursive type ends where its value ends. A struct
-//! whose closing brace arrives with a required field not seen is refused,
-//! naming the field, its struct and the path to it. A wagon with no
-//! description decodes with [`crate::codec::from_wire_str`], as before.
+//! walks no deeper than the value is nested (a message at most 256 levels),
+//! and a recursive type ends where its value ends. A struct whose closing brace
+//! arrives with a required field not seen is refused, naming the field, its
+//! struct and the path to it. A wagon with no description decodes with
+//! [`crate::codec::from_wire_str`], as before.
 
 use serde::de::DeserializeOwned;
 

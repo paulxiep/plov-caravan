@@ -94,11 +94,13 @@ describe("the request", () => {
   }
 
   for (const status of [404, 503]) {
-    test(`a ${status} whose error text holds half a surrogate pair keeps its category, and the text is well formed`, async () => {
-      const s = await raw(status, '{"ok":false,"error":{"code":"c\\ud800","message":"m\\ud800"}}');
+    test(`a ${status} whose error text holds half a surrogate pair keeps its category, gives no code and repairs nothing`, async () => {
+      const body = '{"ok":false,"error":{"code":"c\\ud800","message":"m\\ud800"}}';
+      const s = await raw(status, body);
       const outcome = (await connect(s.url)["clear"]!().catch((error: unknown) => error)) as Error & { status: number; code: string };
       assert.ok(status === 404 ? outcome instanceof RpcContractError : outcome instanceof RpcTransportError);
-      assert.deepStrictEqual([outcome.status, outcome.code, outcome.message.endsWith("m�")], [status, "c�", true]);
+      assert.ok(outcome.message.includes(body));
+      assert.deepStrictEqual([outcome.status, outcome.code, outcome.message.isWellFormed()], [status, "", true]);
     });
   }
 

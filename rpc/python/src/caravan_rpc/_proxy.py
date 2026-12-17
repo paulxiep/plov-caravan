@@ -19,11 +19,12 @@ Peer table shape:
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import errno
+import functools
 import http.client
 import inspect
 import io
-import json
 import math
 import socket
 import threading
@@ -34,7 +35,7 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlparse
 
-from . import _codec, _interface, _pinned, _registry, _startup
+from . import _codec, _interface, _jsontext, _pinned, _registry, _stack, _startup
 from ._errors import (
     BadArgumentError,
     RpcAuthError,
@@ -51,7 +52,6 @@ from ._wire import (
     HEADER_WIRE_VERSION,
     PATH_PREFIX,
     WIRE_VERSION,
-    dump_json_strict,
     is_json_content_type,
     parse_json_strict,
 )
@@ -173,6 +173,9 @@ def _call_with_deadline(
     th = threading.Thread(target=_worker, daemon=True)
     try:
         th.start()
+    except RuntimeError as exc:
+        sem.release()
+        raise OSError(f"no thread can be started: {exc}") from exc
     except BaseException:
         sem.release()
         raise
@@ -537,19 +540,30 @@ def _open_request(req: urllib.request.Request, timeout: float) -> Any:
 
 
 def _parse_error_fields(raw_body: bytes) -> tuple[str, str]:
-    """Best-effort extract ``(code, message)`` from a non-200 HTTP error body."""
+    """Best-effort extract ``(code, message)`` from a non-200 HTTP error body.
+
+    A body that is not a wire error gives its text as the message, if it is text.
+    """
     try:
-        parsed = parse_json_strict(raw_body)
+        answer = parse_json_strict(raw_body)
     except Exception:
-        text = raw_body.decode("utf-8", errors="replace").strip()
-        return "", text
+        return "", _body_text(raw_body)
+    if not answer.sound:
+        return "", ""
+    parsed = answer.value
     if isinstance(parsed, dict) and isinstance(parsed.get("error"), dict):
         err = parsed["error"]
         code = err.get("code") if type(err.get("code")) is str else ""
         msg = err.get("message") if type(err.get("message")) is str else ""
         return code, msg
-    text = raw_body.decode("utf-8", errors="replace").strip()
-    return "", text
+    return "", _body_text(raw_body)
+
+
+def _body_text(raw_body: bytes) -> str:
+    try:
+        return raw_body.decode("utf-8").strip()
+    except UnicodeDecodeError:
+        return ""
 
 
 def _get_header_ci(headers: Any, name: str) -> str:
@@ -599,14 +613,19 @@ def _parse_ok_response(
             status=200,
         )
     try:
-        parsed = json.loads(
-            raw_body.decode("utf-8"),
+        answer = _jsontext.read(
+            raw_body,
             parse_int=_finite_response_int,
             parse_float=_finite_response_float,
             parse_constant=_finite_response_float,
         )
     except Exception as exc:
         raise RpcTransportError(f"HTTP 200 malformed JSON response: {exc}", status=200) from exc
+    if not answer.sound:
+        raise RpcTransportError(
+            f"HTTP 200 malformed JSON response: {answer.fault()}", status=200
+        )
+    parsed = answer.value
 
     if type(parsed) is not dict:
         raise RpcTransportError("HTTP 200 response must be a JSON object", status=200)
@@ -620,8 +639,10 @@ def _parse_ok_response(
                 status=200,
             )
         try:
-            return _codec.decode_return(interface_cls, method_name, parsed["result"])
-        except (BadArgumentError, RecursionError) as exc:
+            return _codec.decode_return(
+                interface_cls, method_name, parsed["result"], nesting=answer.nesting
+            )
+        except (BadArgumentError, RecursionError, _stack.NoThreadError) as exc:
             raise RpcTransportError(
                 f"HTTP 200 invalid result payload: {exc}", status=200
             ) from exc
@@ -645,14 +666,19 @@ def _parse_ok_response(
     details = err["details"] if has_details else None
     # The typed error when the method declares this code and the details
     # agree with its declaration; otherwise the generic remote error.
-    raise _interface.remote_error(
-        interface_cls,
-        method_name,
-        err["code"],
-        err["message"],
-        details,
-        has_details,
-    )
+    try:
+        error = _interface.remote_error(
+            interface_cls,
+            method_name,
+            err["code"],
+            err["message"],
+            details,
+            has_details,
+            nesting=answer.nesting,
+        )
+    except _stack.NoThreadError as exc:
+        raise RpcTransportError(f"HTTP 200 error details not read: {exc}", status=200) from exc
+    raise error
 
 
 def _read_body_with_deadline(resp: Any, deadline: float, full_url: str) -> bytes:
@@ -761,6 +787,16 @@ def _execute_request(
     return _parse_ok_response(interface_cls, method_name, headers, raw_body)
 
 
+def _encode_request(
+    interface_cls: type, method_name: str, args: tuple[Any, ...], kwargs: dict[str, Any]
+) -> bytes:
+    """The request body, or the contract error of arguments that no request can carry."""
+    try:
+        return _jsontext.write(_codec.encode_call(interface_cls, method_name, *args, **kwargs))
+    except BadArgumentError as exc:
+        raise RpcContractError(status=0, code=CODE_BAD_ARGUMENT, message=str(exc)) from exc
+
+
 def _build_base_headers(interface_cls: type) -> dict[str, str]:
     """The Wire 2 headers of a request to ``interface_cls``.
 
@@ -807,11 +843,20 @@ def _wrap_if_async(
                 raise RpcTransportError(
                     f"transport failure to {full_url}: deadline exceeded", status=0
                 )
+            call = functools.partial(
+                contextvars.copy_context().run, sync_with_deadline, deadline, aborted, *args, **kwargs
+            )
             try:
-                return await asyncio.wait_for(
-                    asyncio.to_thread(sync_with_deadline, deadline, aborted, *args, **kwargs),
-                    timeout=remaining,
-                )
+                work = asyncio.get_running_loop().run_in_executor(None, call)
+            except RuntimeError as exc:
+                # The executor keeps what it could start no thread for, and
+                # would run it later.
+                aborted.set()
+                raise RpcTransportError(
+                    f"transport failure to {full_url}: {exc}", status=0
+                ) from exc
+            try:
+                return await asyncio.wait_for(work, timeout=remaining)
             except TimeoutError as exc:
                 aborted.set()
                 raise RpcTransportError(
@@ -857,11 +902,7 @@ def _make_http_dispatcher(
             raise RpcTransportError(
                 f"transport failure to {full_url}: deadline exceeded", status=0
             )
-        try:
-            envelope = _codec.encode_call(interface_cls, method_name, *args, **kwargs)
-            body = dump_json_strict(envelope)
-        except BadArgumentError as exc:
-            raise RpcContractError(status=0, code=CODE_BAD_ARGUMENT, message=str(exc)) from exc
+        body = _encode_request(interface_cls, method_name, args, kwargs)
 
         if aborted is not None and aborted.is_set():
             return None
@@ -935,11 +976,7 @@ def _make_lambda_dispatcher(
                 f"transport failure to {full_url}: deadline exceeded",
                 status=0,
             )
-        try:
-            envelope = _codec.encode_call(interface_cls, method_name, *args, **kwargs)
-            body = dump_json_strict(envelope)
-        except BadArgumentError as exc:
-            raise RpcContractError(status=0, code=CODE_BAD_ARGUMENT, message=str(exc)) from exc
+        body = _encode_request(interface_cls, method_name, args, kwargs)
 
         if aborted is not None and aborted.is_set():
             return None

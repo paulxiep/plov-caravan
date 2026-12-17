@@ -26,7 +26,6 @@ import concurrent.futures
 import contextvars
 import hmac
 import inspect
-import json
 import re
 import sys
 import threading
@@ -35,7 +34,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from . import _codec, _interface, _pinned, _registry
+from . import _codec, _interface, _jsontext, _pinned, _registry, _stack
 from ._description import Version
 from ._errors import BadArgumentError, RpcDeclaredError, RpcRemoteError
 from ._trace import trace_context
@@ -93,15 +92,9 @@ def is_json_content_type(header_val: str | None) -> bool:
     return header_val is not None and _JSON_CONTENT_TYPE.fullmatch(header_val.strip(" \t")) is not None
 
 
-def parse_json_strict(raw_bytes: bytes) -> Any:
-    """Decode strict UTF-8 JSON rejecting ``NaN`` and ``±Infinity``."""
-    text = raw_bytes.decode("utf-8")
-    return json.loads(text, parse_constant=_reject_json_constant)
-
-
-def dump_json_strict(obj: Any) -> bytes:
-    """Serialize ``obj`` to UTF-8 JSON rejecting ``NaN`` and ``±Infinity``."""
-    return json.dumps(obj, allow_nan=False).encode("utf-8")
+def parse_json_strict(raw_bytes: bytes) -> _jsontext.Message:
+    """Read one message (``_jsontext.read``) rejecting ``NaN`` and ``±Infinity``."""
+    return _jsontext.read(raw_bytes, parse_constant=_reject_json_constant)
 
 
 def parse_version(text: str) -> Version | None:
@@ -305,22 +298,64 @@ def _make_response(status: int, payload: dict[str, Any]) -> WireResponse:
             "Content-Type": "application/json",
             HEADER_WIRE_VERSION: WIRE_VERSION,
         },
-        body=dump_json_strict(payload),
+        body=_jsontext.write(payload),
     )
 
 
-def _error_response(
-    status: int,
-    code: str,
-    message: str,
-    *,
-    details: Any = None,
-    has_details: bool = False,
+def _error_response(status: int, code: str, message: str) -> WireResponse:
+    """A refusal or failure the server itself reports.
+
+    ``message`` may quote what an implementation raised, which can be any text:
+    half of a surrogate pair in it is spelled as its escape.
+    """
+    whole = message.encode("utf-8", "backslashreplace").decode("utf-8")
+    return _make_response(status, {"ok": False, "error": {"code": code, "message": whole}})
+
+
+def _logical_error(
+    code: str, message: str, *, details: Any = None, has_details: bool = False
 ) -> WireResponse:
+    """The method's own failure, exactly as raised: text that no message can hold
+    raises, and is never changed."""
     err_obj: dict[str, Any] = {"code": code, "message": message}
     if has_details:
         err_obj["details"] = _codec.to_wire_json(details, "error.details")
-    return _make_response(status, {"ok": False, "error": err_obj})
+    return _make_response(200, {"ok": False, "error": err_obj})
+
+
+def _cannot_encode(what: str, exc: Exception) -> WireResponse:
+    """The answer when what a method gave cannot be sent, reported on this side."""
+    _report_exception()
+    try:
+        message = f"encode {what}: {exc}"
+    except Exception:
+        # The exception itself can fail to format. The provider still owes an answer.
+        message = f"cannot encode {what}"
+    return _error_response(500, CODE_INTERNAL, message)
+
+
+def _no_thread(exc: _stack.NoThreadError) -> WireResponse:
+    """The answer when this process cannot start a thread the request needs."""
+    _report_exception()
+    return _error_response(500, CODE_INTERNAL, str(exc))
+
+
+def _report_exception() -> None:
+    """Print the exception being handled to standard error. An answer is owed
+    whatever becomes of the report."""
+    try:
+        traceback.print_exc(file=sys.stderr)
+    except Exception:  # noqa: BLE001, S110
+        pass
+
+
+def _undeclared_error(exc: Exception) -> WireResponse:
+    """A method raised ``exc``, which its interface does not declare."""
+    _report_exception()
+    try:
+        return _logical_error(type(exc).__name__, str(exc))
+    except Exception as enc_exc:
+        return _cannot_encode("error", enc_exc)
 
 
 def _split_positional(signature: inspect.Signature, kwargs: dict[str, Any]) -> list[Any]:
@@ -380,8 +415,13 @@ async def _invoke_method_async(
     # once without cancelling the work item, which would skip that release if
     # it had not started; an item whose request is gone skips the method.
     abandoned = threading.Event()
+    # Taken by the thread that runs the item, or here when the executor could
+    # start none: it keeps the item and may hand it to a thread later.
+    claimed = threading.Lock()
 
     def _call() -> Any:
+        if not claimed.acquire(blocking=False):
+            return None
         try:
             if abandoned.is_set():
                 return None
@@ -397,9 +437,11 @@ async def _invoke_method_async(
         work = asyncio.get_running_loop().run_in_executor(
             None, contextvars.copy_context().run, _call
         )
-    except BaseException:
-        if lease is not None:
+    except BaseException as exc:
+        if claimed.acquire(blocking=False) and lease is not None:
             lease.release()
+        if isinstance(exc, RuntimeError):
+            raise _stack.NoThreadError(f"no thread can be started for the method: {exc}") from exc
         raise
     try:
         result = await asyncio.shield(work)
@@ -424,7 +466,11 @@ def _run_async(coro_factory: Callable[[], Any]) -> Any:
         return asyncio.run(coro_factory())
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(lambda: asyncio.run(coro_factory())).result()
+        try:
+            work = pool.submit(lambda: asyncio.run(coro_factory()))
+        except RuntimeError as exc:
+            raise _stack.NoThreadError(f"no thread can be started for the method: {exc}") from exc
+        return work.result()
 
 
 @dataclass(frozen=True)
@@ -678,10 +724,15 @@ class WireServer:
             return _error_response(400, CODE_BAD_REQUEST, "Content-Type must be application/json")
 
         try:
-            envelope = parse_json_strict(raw_body)
+            request = parse_json_strict(raw_body)
         except (ValueError, RecursionError) as exc:
             return _error_response(400, CODE_BAD_REQUEST, f"invalid JSON request body: {exc}")
+        envelope = request.value
 
+        if request.repeats_top_name():
+            return _error_response(
+                400, CODE_BAD_REQUEST, "request body gives a top-level key more than once"
+            )
         if type(envelope) is not dict or set(envelope.keys()) != {"args"}:
             return _error_response(
                 400, CODE_BAD_REQUEST, "request body must be an object with sole key 'args'"
@@ -689,11 +740,20 @@ class WireServer:
         if type(envelope["args"]) is not dict:
             return _error_response(400, CODE_BAD_REQUEST, "envelope 'args' must be a JSON object")
 
-        # Step 7: Argument decoding & bounds (400 bad-argument).
+        # Step 7: Argument decoding & bounds (400 bad-argument). The envelope is
+        # sound by now, so a fault the reader found is inside "args".
+        if not request.sound:
+            return _error_response(400, CODE_BAD_ARGUMENT, request.fault())
         try:
             return _codec.decode_call(
-                route.entry.interface_cls, route.method_name, envelope, apply_defaults=True
+                route.entry.interface_cls,
+                route.method_name,
+                envelope,
+                apply_defaults=True,
+                nesting=request.nesting,
             )
+        except _stack.NoThreadError as exc:
+            return _no_thread(exc)
         except (BadArgumentError, RecursionError) as exc:
             return _error_response(400, CODE_BAD_ARGUMENT, str(exc))
 
@@ -718,25 +778,20 @@ class WireServer:
         ):
             # A declared error the method does not list is the author's bug:
             # it is answered as any other undeclared exception.
-            traceback.print_exc(file=sys.stderr)
-            return _error_response(200, type(exc).__name__, str(exc))
-        if not isinstance(exc.code, str) or not exc.code or not isinstance(exc.message, str):
-            return _error_response(
-                500, CODE_INTERNAL, "logical error requires a non-empty string code and a string message"
-            )
+            return _undeclared_error(exc)
         try:
+            # Read once each: an attribute of an author's class may be a property.
+            code, message = exc.code, exc.message
+            if not isinstance(code, str) or not code or not isinstance(message, str):
+                raise BadArgumentError(
+                    "logical error requires a non-empty string code and a string message"
+                )
             details, has_details = (
                 _interface.wire_details(exc) if declared else (exc.details, exc.has_details)
             )
-            return _error_response(
-                200,
-                exc.code,
-                exc.message,
-                details=details,
-                has_details=has_details,
-            )
+            return _logical_error(code, message, details=details, has_details=has_details)
         except Exception as enc_exc:
-            return _error_response(500, CODE_INTERNAL, f"encode error details: {enc_exc}")
+            return _cannot_encode("error", enc_exc)
 
     @staticmethod
     def _result(route: _Route, result: Any) -> WireResponse:
@@ -744,7 +799,7 @@ class WireServer:
             encoded = _codec.encode_return(route.entry.interface_cls, route.method_name, result)
             return _make_response(200, {"ok": True, "result": encoded})
         except Exception as exc:
-            return _error_response(500, CODE_INTERNAL, f"encode result: {exc}")
+            return _cannot_encode("result", exc)
 
     # ----------------------------------------------------------------- #
     # Entry points.
@@ -793,9 +848,10 @@ class WireServer:
             )
         except RpcRemoteError as exc:
             return self._remote_error(route, exc)
+        except _stack.NoThreadError as exc:
+            return _no_thread(exc)
         except Exception as exc:
-            traceback.print_exc(file=sys.stderr)
-            return _error_response(200, type(exc).__name__, str(exc))
+            return _undeclared_error(exc)
         return self._result(route, result)
 
     async def handle_request_async(
@@ -842,7 +898,8 @@ class WireServer:
             )
         except RpcRemoteError as exc:
             return self._remote_error(route, exc)
+        except _stack.NoThreadError as exc:
+            return _no_thread(exc)
         except Exception as exc:
-            traceback.print_exc(file=sys.stderr)
-            return _error_response(200, type(exc).__name__, str(exc))
+            return _undeclared_error(exc)
         return self._result(route, result)

@@ -55,8 +55,12 @@ serde = { version = "1.0", features = ["derive"] }
 # parse correctly rounded (as `str::parse::<f64>` is): without it serde_json
 # reads a decimal approximately and may land one double away, which changes an
 # argument, a result, a default and the spelling an export writes.
-serde_json = { version = "1.0", features = ["preserve_order", "raw_value", "float_roundtrip"] }
+serde_json = { version = "1.0", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
 thiserror = "1.0"
+# A larger stack for a message that nests deep, on the thread that reads or
+# writes it: serde calls itself once per level, and what a level costs grows
+# with the fields of the author's struct.
+stacker = "0.1"
 
 # Distributed-slice registration: the proc-macro emits `inventory::submit!`
 # for each `#[wagon]` trait so `client::<dyn T>()` can discover the
@@ -110,3 +114,6 @@ serde_yaml = "0.9"
 http-body = "1"
 tower = { version = "0.5", features = ["util"] }
 trybuild = "1"
+# The tests also run with the feature that gives a name a hidden meaning, which
+# any crate of an author's program may turn on.
+serde_json = { version = "1.0", features = ["raw_value"] }

@@ -37,10 +37,15 @@ fn host(wire: Router) -> Router {
 }
 
 async fn send(app: &Router, req: Request<Body>) -> (u16, String) {
+    let path = req.uri().path().to_owned();
     let resp = app.clone().oneshot(req).await.unwrap();
     let status = resp.status().as_u16();
     let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-    (status, String::from_utf8_lossy(&body).into_owned())
+    // All the SDK answers is an envelope, but for a health check that passes.
+    if path.contains("/_caravan/") && (status != 200 || path.contains("/rpc/")) {
+        support::answer(status, &body);
+    }
+    (status, String::from_utf8(body.to_vec()).expect("UTF-8"))
 }
 
 fn get_req(path: &str) -> Request<Body> {
