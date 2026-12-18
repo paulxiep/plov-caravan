@@ -199,3 +199,18 @@ func RenamedModule(at Position) diag.Diagnostic {
 	return notListed(at, "the marker is a JavaScript module under a TypeScript name, so it is not listed",
 		"generate the module again")
 }
+
+// OtherGoForm is a generated Go file whose marker names an output form the
+// generator does not write.
+func OtherGoForm(at Position, form string) diag.Diagnostic {
+	return finding(diag.WagonsMarkerMalformed, at,
+		fmt.Sprintf("the marker's output form is %s, and the generator writes only \"go\"", Quote(form)), "")
+}
+
+// NotGeneratedGo is a Go file that names the generated-code package where a
+// generated Go file does not: only the file the generator wrote is listed.
+func NotGeneratedGo(at Position, pkg string) diag.Diagnostic {
+	return notListed(at,
+		fmt.Sprintf("%s is named here, but not by the leading declarations of a generated Go file, so nothing is listed", Quote(pkg)),
+		"scan the file the generator wrote, and exclude vendor directories with --exclude vendor")
+}

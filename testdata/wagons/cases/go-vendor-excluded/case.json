@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": ["vendor"],
+  "shows": "Excluding vendor hides a vendored Go file that names the generated-code package."
+}

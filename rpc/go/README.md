@@ -1,8 +1,6 @@
-# Caravan Go SDK — Pre-release placeholder
+# Caravan Go SDK
 
-Runtime SDK for the [Caravan](https://github.com/paulxiep/caravan) application-definition compiler.
-
-**Status: v0.0.1 pre-release placeholder.** This release reserves the Go module import path. The functional SDK lands at v0.1.0.
+Go Wire 2 RPC SDK and code generator for [Caravan](https://github.com/paulxiep/caravan) committed interface descriptions (`.interface.json`).
 
 ## Import path
 
@@ -10,48 +8,45 @@ Runtime SDK for the [Caravan](https://github.com/paulxiep/caravan) application-d
 import caravanrpc "github.com/paulxiep/caravan/rpc/go"
 ```
 
-The SDK lives at `rpc/go/` inside the Caravan monorepo and is versioned via Go's monorepo tag convention: `rpc/go/v<version>`. No separate `caravan-rpc-go` repo — `go get github.com/paulxiep/caravan/rpc/go@v0.0.1` resolves directly from this repo's tag.
+The SDK lives at `rpc/go/` inside the Caravan monorepo and is versioned via Go's monorepo tag convention: `rpc/go/v<version>`.
 
-## What is Caravan?
+## Code generation (`caravan-gen-go`)
 
-Caravan is an application-definition compiler. The same source code deploys across **packaging** (inproc / container / lambda) × **placement** (compose / Fargate / Lambda / Batch) × **composition** (oss-local / cloud-managed) axes by yaml-line changes alone — no source-code edits.
+Generate typed Go bindings from a committed `.interface.json` description:
 
-Read the [thesis](https://github.com/paulxiep/caravan/blob/main/docs/thesis.md) and the [PoC RPC SDK spec](https://github.com/paulxiep/caravan/blob/main/docs/poc_rpc_sdk.md).
+```sh
+# Provider + caller bindings (emits Wagon descriptor, client, and provider interface)
+go run github.com/paulxiep/caravan/rpc/go/cmd/caravan-gen-go --package billing billing.interface.json
 
-## When v0.1.0 ships
+# Caller-only bindings (emits Caller descriptor and client interface only)
+go run github.com/paulxiep/caravan/rpc/go/cmd/caravan-gen-go --caller --package billing billing.interface.json
 
-```go
-package main
-
-import (
-    "context"
-    caravanrpc "github.com/paulxiep/caravan/rpc/go"
-)
-
-//go:generate caravan gen-wagon Embedder
-
-type Embedder interface {
-    Embed(ctx context.Context, text string) ([]float32, error)
-}
-
-// caller side — dispatches inproc / http / lambda per CARAVAN_RPC_PEERS
-func main() {
-    embedder := caravanrpc.Client /* [Embedder] */ ()
-    _ = embedder
-}
+# Verify generated files are up to date without writing
+go run github.com/paulxiep/caravan/rpc/go/cmd/caravan-gen-go --check --package billing billing.interface.json
 ```
 
-The v0.0.1 placeholder exposes `Wagon`, `Provide`, `Client` as no-op functions; `Client` panics.
+Generated files in the same directory share one Go package namespace. `caravan-gen-go` refuses package-level symbol collisions (such as two interfaces defining the same method name's `Args`/`Input` struct) across inputs in a single batch; separate invocations targeting the same directory do not inspect sibling `.go` files, so place descriptions with overlapping method, type, or error names in separate Go packages. Generated files are also bounded to 4 MiB (matching the wagon scanner limit).
 
-## Publishing (maintainers only)
+## Calling and serving over HTTP
 
-The workflow at [`.github/workflows/publish-go-sdk.yml`](https://github.com/paulxiep/caravan/blob/main/.github/workflows/publish-go-sdk.yml) tags `rpc/go/v<version>` and pings `proxy.golang.org` to index it. No PAT or external repo needed — uses the auto-provided `GITHUB_TOKEN` scoped to this repo. Manual trigger only.
+```go
+// Provider side
+handler, err := caravanrpc.NewHTTPHandler[billing.BillingProvider](
+    billing.BillingWagon,
+    myBillingImpl,
+    caravanrpc.WithAuthBearer(token),
+)
 
-## Roadmap
+// Caller side (accepts either BillingWagon or --caller BillingCaller)
+client, err := caravanrpc.DialHTTP(
+    billing.BillingWagon,
+    "http://127.0.0.1:8080",
+    caravanrpc.WithBearerToken(token),
+)
+```
 
-- **v0.0.1** (this release): reserve import path, build-clean stubs.
-- **v0.1.0**: functional runtime with `caravan gen-wagon` codegen, generics-typed `Client[T]()` dispatcher, `CARAVAN_RPC_PEERS` env-var dispatch. See [development_plan.md](https://github.com/paulxiep/caravan/blob/main/docs/development_plan.md).
+`NewHTTPHandler` fails closed to bearer authentication by default (`WithAuthBearer` or `WithAuthNone` configures Step 2 auth) and rejects `--caller`-only descriptors at compile time.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](../../LICENSE).

@@ -34,6 +34,9 @@ type Language struct {
 	// not this language's (".d.ts"). The walk refuses them before it opens
 	// anything.
 	Except []string
+	// ExceptPrefixes names prefixes of base filenames that carry one of
+	// Extensions and are skipped before opening (for example "_" and ".").
+	ExceptPrefixes []string
 	// Recognize reads one file's markers. It never panics and always ends,
 	// whatever the bytes are.
 	Recognize func(data []byte) File

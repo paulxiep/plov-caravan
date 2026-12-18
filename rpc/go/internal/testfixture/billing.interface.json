@@ -1,0 +1,191 @@
+{
+  "$defs": {
+    "DeclinedInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "reason",
+        "retryable"
+      ],
+      "type": "object"
+    },
+    "Kind": {
+      "enum": [
+        "card",
+        "wire"
+      ],
+      "type": "string"
+    },
+    "Node": {
+      "additionalProperties": false,
+      "properties": {
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Node"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "type": "object"
+    },
+    "Receipt": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "type": "integer"
+        },
+        "extra": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "payload": {
+          "contentEncoding": "base64",
+          "type": "string"
+        },
+        "rate": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "amount",
+        "kind",
+        "label",
+        "note",
+        "payload",
+        "rate"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "Declined": {
+      "details": {
+        "$ref": "#/$defs/DeclinedInfo"
+      }
+    },
+    "LimitHit": {},
+    "ReasonCode": {
+      "details": {
+        "type": "integer"
+      }
+    },
+    "ReasonList": {
+      "details": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    "ReasonText": {
+      "details": {
+        "type": "string"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Declined",
+        "LimitHit",
+        "ReasonCode",
+        "ReasonList",
+        "ReasonText"
+      ],
+      "name": "charge",
+      "params": [
+        {
+          "name": "amount",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": "EUR",
+          "name": "currency",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": null,
+          "name": "memo",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": [
+            "default"
+          ],
+          "name": "tags",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Receipt"
+      }
+    },
+    {
+      "name": "ping",
+      "params": []
+    },
+    {
+      "name": "walk",
+      "params": [
+        {
+          "name": "node",
+          "schema": {
+            "$ref": "#/$defs/Node"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Node"
+      }
+    }
+  ],
+  "name": "Billing",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

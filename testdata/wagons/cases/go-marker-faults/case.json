@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Go marker argument faults: too few arguments and wrong output form give wagons.marker-malformed; a non-literal argument and a non-UTF-8 hex escape give wagons.marker-not-literal."
+}

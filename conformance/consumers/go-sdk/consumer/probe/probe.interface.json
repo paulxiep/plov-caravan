@@ -1,0 +1,39 @@
+{
+  "errors": {
+    "Oops": {
+      "details": {
+        "type": "string"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Oops"
+      ],
+      "name": "check",
+      "params": [
+        {
+          "name": "mode",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "other",
+      "params": [],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Probe",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

@@ -3,13 +3,44 @@
 # removes all containers, named volumes, and Compose-built service images cleanly.
 name: caravan-dev
 
+volumes:
+  go_sdk_offline:
+
 services:
+  verify-go-sdk-offline:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    network_mode: "none"
+    volumes:
+      - .:/src:ro
+      - go_sdk_offline:/out
+    command:
+      - sh
+      - -eu
+      - -c
+      - |
+        rm -rf /workspace && mkdir -p /workspace
+        if [ -d /src/.git ] || [ -f /src/.git ]; then
+          git -c safe.directory=/src -C /src ls-files -z --cached --others --exclude-standard \
+            | tar -C /src --null -T - -cf - \
+            | tar -C /workspace -xf -
+        else
+          cp -a /src/. /workspace/
+        fi
+        cd /workspace
+        sh conformance/consumers/go-sdk/scenario.sh /workspace /src /out
+
   verify:
     build:
       context: .
       dockerfile: Dockerfile.dev
+    depends_on:
+      verify-go-sdk-offline:
+        condition: service_completed_successfully
     volumes:
       - .:/src:ro
+      - go_sdk_offline:/go-sdk-offline:ro
     command:
       - sh
       - -eu
@@ -30,9 +61,34 @@ services:
         go -C conformance/wire vet ./...
         go -C conformance/wire test -race -v ./...
 
-        # 2. Verify independent_driver uses only Go stdlib (zero caravan/conformance imports).
+        # 2. Verify independent_driver uses only Go stdlib (zero caravan/conformance imports),
+        #    and peer/runner import zero rpc/go packages.
         if go -C conformance list -f '{{join .Deps "\n"}}' ./testdata/independent_driver | grep -q 'github.com/paulxiep/caravan'; then
           echo "FAIL: independent_driver imported a caravan package" >&2
+          exit 1
+        fi
+        for pkg in ./testdata/independent_driver ./peer ./runner; do
+          if go -C conformance list -f '{{join .Deps "\n"}}' "$$pkg" | grep -q 'github.com/paulxiep/caravan/rpc/go'; then
+            echo "FAIL: $$pkg imported rpc/go" >&2
+            exit 1
+          fi
+        done
+
+        # 2a. Verify rpc/go has zero committed replace directives, builds/vets/tests cleanly
+        #     against the working tree via an ephemeral modfile, and imports conformance/wire
+        #     with zero compiler/HCL/YAML/wagons packages.
+        if grep -nE '^[[:space:]]*replace[[:space:]]' rpc/go/go.mod; then
+          echo "FAIL: rpc/go/go.mod contains a replace directive" >&2
+          exit 1
+        fi
+        cp rpc/go/go.mod /tmp/rpc-go-local.mod && cp rpc/go/go.sum /tmp/rpc-go-local.sum
+        go mod edit -replace github.com/paulxiep/caravan/conformance/wire=/workspace/conformance/wire /tmp/rpc-go-local.mod
+        GOWORK=off go -C rpc/go vet -modfile=/tmp/rpc-go-local.mod ./...
+        GOWORK=off go -C rpc/go test -race -modfile=/tmp/rpc-go-local.mod ./...
+        GOWORK=off go -C rpc/go list -modfile=/tmp/rpc-go-local.mod -f '{{join .Deps "\n"}}' ./... > /tmp/rpc-go-deps.txt
+        grep -qx 'github.com/paulxiep/caravan/conformance/wire' /tmp/rpc-go-deps.txt || { echo "FAIL: rpc/go does not import conformance/wire" >&2; exit 1; }
+        if grep -E '(hcl|yaml|internal/wagons)' /tmp/rpc-go-deps.txt; then
+          echo "FAIL: rpc/go imported forbidden compiler/wagons packages" >&2
           exit 1
         fi
 
@@ -425,3 +481,22 @@ services:
         #     modules from local Git history. Steps 9 and 9a exercise the current
         #     sources together, including any changes to conformance/wire.
         sh conformance/consumers/go/scenario.sh /workspace /src
+
+        # 9c. Verify the offline Go SDK consumer outputs handed off via go_sdk_offline:
+        #     checksums, caravan wagons CLI vs public Go API byte equality (1 go row for
+        #     Billing provider, 0 rows for Audit caller), and wagons.generated-stale on drift.
+        (cd /go-sdk-offline && sha256sum -c manifest.sha256)
+        (cd /go-sdk-offline && /tmp/caravan wagons --json orders) > /tmp/go-sdk-orders.cli.json
+        /tmp/consumer /go-sdk-offline orders > /tmp/go-sdk-orders.api.json
+        cmp -s /tmp/go-sdk-orders.cli.json /tmp/go-sdk-orders.api.json || { echo "FAIL: caravan wagons CLI and Go API bytes differ on /go-sdk-offline/orders" >&2; exit 1; }
+        grep -q '"interface":"Billing"' /tmp/go-sdk-orders.cli.json || { echo "FAIL: Billing provider row missing" >&2; exit 1; }
+        grep -q '"language":"go"' /tmp/go-sdk-orders.cli.json || { echo "FAIL: go language row missing" >&2; exit 1; }
+        if grep -q '"interface":"Audit"' /tmp/go-sdk-orders.cli.json; then
+          echo "FAIL: Audit caller unexpectedly listed as a provider row" >&2
+          exit 1
+        fi
+        if (cd /go-sdk-offline && /tmp/caravan wagons --json stale) > /tmp/go-sdk-stale.json 2>&1; then
+          echo "FAIL: stale Go description unexpectedly exited 0" >&2
+          exit 1
+        fi
+        grep -q '"code":"wagons.generated-stale"' /tmp/go-sdk-stale.json || { echo "FAIL: expected wagons.generated-stale; got $(cat /tmp/go-sdk-stale.json)" >&2; exit 1; }

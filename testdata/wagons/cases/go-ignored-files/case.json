@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Go test files (*_test.go) and files whose base name starts with _ or . are skipped before opening, even when they name the generated-code package."
+}

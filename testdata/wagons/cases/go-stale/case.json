@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A generated Go file whose description bytes changed gives wagons.generated-stale and no row."
+}
