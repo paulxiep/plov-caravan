@@ -215,7 +215,7 @@ services:
         PMIN=$$(sed -n 's/^ *"pydantic>=\([0-9.]*\),.*/\1/p' rpc/python/pyproject.toml)
         pip install --quiet --target /tmp/pydantic-minimum "pydantic==$$PMIN"
         PYTHONPATH=/tmp/pydantic-minimum python -c "import sys, pydantic; got = [int(p) for p in pydantic.VERSION.split('.')]; want = [int(p) for p in sys.argv[1].split('.')]; want += [0] * (len(got) - len(want)); print('pydantic', pydantic.VERSION, 'from', pydantic.__file__); sys.exit(0 if got == want else 'imported pydantic ' + pydantic.VERSION + ', not ' + sys.argv[1])" "$$PMIN"
-        PYTHONPATH=/tmp/pydantic-minimum pytest -q -p no:cacheprovider rpc/python/tests/test_interface_depth.py rpc/python/tests/test_interface_depth_parity.py rpc/python/tests/test_json_text.py
+        PYTHONPATH=/tmp/pydantic-minimum pytest -q -p no:cacheprovider rpc/python/tests/test_interface_depth.py rpc/python/tests/test_interface_depth_parity.py rpc/python/tests/test_json_text.py rpc/python/tests/test_bounded_validation_errors.py
 
         # 6. Verify Rust SDK across feature combinations and run workspace tests (including trybuild).
         #    Every Rust build from here on is made without debug information or incremental compilation: the verifier

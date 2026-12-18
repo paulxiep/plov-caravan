@@ -28,7 +28,7 @@ ORDINARY_NESTING = 32
 _ORDINARY_FRAMES = 400
 
 # Entries of recursive types on one thread before the value at hand moves on.
-_STEPS = 16
+_STEPS = 44
 
 
 class NoThreadError(Exception):
@@ -75,6 +75,8 @@ class _Thread:
 class _Local(threading.local):
     # Entries so far on this thread, or None outside a deeply nested value.
     steps: int | None = None
+    # Known upper bound on remaining nesting from the current entry, if available.
+    max_remaining: int | None = None
     # Where this thread's deeply nested values move on to, once one has.
     next: _Thread | None = None
 
@@ -105,35 +107,63 @@ def in_deep_value() -> bool:
     return _local.steps is not None
 
 
-def deep[T](fn: Callable[[Any], T], value: Any) -> T:
+def at_thread_start() -> bool:
+    """Whether this thread is at the top of a fresh worker stack."""
+    return _local.steps == 0
+
+
+def max_remaining() -> int | None:
+    """Known upper bound on remaining nesting on this thread, or None."""
+    return _local.max_remaining
+
+
+def deep[T](fn: Callable[[Any], T], value: Any, *, max_nesting: int | None = None) -> T:
     """``fn(value)`` for a deeply nested value, with room for all its levels."""
-    return on_fresh_stack(_from_the_first_step, fn, value)
+    return on_fresh_stack(_from_the_first_step, fn, value, max_nesting)
 
 
-def _from_the_first_step[T](fn: Callable[[Any], T], value: Any) -> T:
+def _from_the_first_step[T](
+    fn: Callable[[Any], T], value: Any, max_nesting: int | None = None
+) -> T:
     _local.steps = 0
+    _local.max_remaining = max_nesting
     return fn(value)
 
 
-def step[T](fn: Callable[[Any], T], value: Any, ordinary: Callable[[Any], T]) -> T:
-    """``fn(value)``, one entry of a recursive type further inside a deeply nested
+def step[T](
+    fn: Callable[[Any], T],
+    value: Any,
+    ordinary: Callable[[Any], T],
+    *,
+    stride: int = 1,
+) -> T:
+    """``fn(value)``, advancing ``stride`` entries of a recursive type inside a deeply nested
     value; ``ordinary(value)`` once what is left of it is not deeply nested."""
     steps = _local.steps
     if steps is None:
         return ordinary(value)
-    if steps < _STEPS:
-        _local.steps = steps + 1
+    prev_rem = _local.max_remaining
+    next_rem = None if prev_rem is None else max(prev_rem - stride, 0)
+    if steps + stride < _STEPS:
+        _local.steps = steps + stride
+        _local.max_remaining = next_rem
+    elif next_rem is not None and next_rem <= ORDINARY_NESTING:
+        _local.steps = None
+        _local.max_remaining = next_rem
+        fn = ordinary
     elif nests_more_than(value, ORDINARY_NESTING):
         if _local.next is None:
             _local.next = _Thread()
-        return _local.next.call(_from_the_first_step, fn, value)
+        return _local.next.call(_from_the_first_step, fn, value, next_rem)
     else:
         _local.steps = None
+        _local.max_remaining = next_rem
         fn = ordinary
     try:
         return fn(value)
     finally:
         _local.steps = steps
+        _local.max_remaining = prev_rem
 
 
 _CONTAINERS = (dict, list, tuple)
@@ -141,15 +171,20 @@ _CONTAINERS = (dict, list, tuple)
 
 def nests_more_than(value: Any, levels: int) -> bool:
     """Whether more than ``levels`` arrays and objects are open at once in ``value``."""
-    level = [value]
-    for _ in range(levels):
-        level = [
-            child
-            for node in level
-            if isinstance(node, _CONTAINERS)
-            for child in (node.values() if isinstance(node, dict) else node)
-            if isinstance(child, _CONTAINERS)
-        ]
-        if not level:
-            return False
-    return True
+    if not isinstance(value, _CONTAINERS):
+        return False
+    # Iterative depth-first walk finds deep branches in O(levels) steps instead
+    # of expanding all wide siblings in lockstep.
+    stack: list[tuple[Any, int]] = [(value, 1)]
+    while stack:
+        node, depth = stack.pop()
+        if depth > levels:
+            return True
+        next_depth = depth + 1
+        children = node.values() if isinstance(node, dict) else node
+        for child in children:
+            if isinstance(child, _CONTAINERS):
+                if next_depth > levels:
+                    return True
+                stack.append((child, next_depth))
+    return False

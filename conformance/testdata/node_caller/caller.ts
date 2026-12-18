@@ -112,38 +112,66 @@ function failure(
   return { outcome: "error", category, status, code, message };
 }
 
-function mediaType(header: string | null): string {
-  return (header ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+const TOKEN = "[A-Za-z0-9!#$%&'*+.^_`|~-]+";
+const QUOTED = '"(?:[\\t !#-\\[\\]-~\\x80-\\xff]|\\\\[\\t -~\\x80-\\xff])*"';
+const ASCII_JSON_MEDIA = "[Aa][Pp][Pp][Ll][Ii][Cc][Aa][Tt][Ii][Oo][Nn]/[Jj][Ss][Oo][Nn]";
+const JSON_MEDIA = new RegExp(`^${ASCII_JSON_MEDIA}(?:[ \\t]*;[ \\t]*${TOKEN}=(?:${TOKEN}|${QUOTED}))*$`);
+const MEDIA_PARAM = new RegExp(`[ \\t]*;[ \\t]*(${TOKEN})=(?:${TOKEN}|${QUOTED})`, "g");
+
+function trimOws(header: string | null): string | null {
+  return header === null ? null : header.replace(/^[ \t]+|[ \t]+$/g, "");
+}
+
+function isJsonContentType(header: string | null): boolean {
+  if (typeof header !== "string") return false;
+  const trimmed = header.replace(/^[ \t]+|[ \t]+$/g, "");
+  if (!JSON_MEDIA.test(trimmed)) return false;
+  const seen = new Set<string>();
+  MEDIA_PARAM.lastIndex = "application/json".length;
+  for (let m = MEDIA_PARAM.exec(trimmed); m !== null; m = MEDIA_PARAM.exec(trimmed)) {
+    const name = m[1]!.toLowerCase();
+    if (seen.has(name)) return false;
+    seen.add(name);
+  }
+  return true;
+}
+
+function hasValidWireHeaders(response: Response): boolean {
+  return trimOws(response.headers.get("x-caravan-rpc-version")) === "2" && isJsonContentType(response.headers.get("content-type"));
 }
 
 // On any other status the status decides the category; the body only supplies
-// code and message when it is a wire error envelope that keeps the rules of JSON
-// text, and is dropped otherwise.
-function errorFields(body: string | undefined, status: number): { code: string; message: string } {
-  if (body === undefined || jsonFault(body) !== undefined) {
+// code and message when both Wire 2 response headers are valid and the body is
+// a strict wire error envelope that keeps the rules of JSON text, and is
+// dropped otherwise.
+function errorFields(response: Response, body: string | undefined, status: number): { code: string; message: string } {
+  if (!hasValidWireHeaders(response) || body === undefined || jsonFault(body) !== undefined) {
     return { code: "", message: `HTTP ${status}` };
   }
   const parsed: unknown = JSON.parse(body);
-  const error = isRecord(parsed) ? parsed["error"] : undefined;
-  if (!isRecord(error)) {
+  if (!allFinite(parsed) || !isRecord(parsed) || !onlyKeys(parsed, ["ok", "error"]) || parsed["ok"] !== false) {
+    return { code: "", message: `HTTP ${status}` };
+  }
+  const error = parsed["error"];
+  if (!isRecord(error) || !onlyKeys(error, ["code", "message", "details"])) {
     return { code: "", message: `HTTP ${status}` };
   }
   const code = error["code"];
   const message = error["message"];
-  return {
-    code: typeof code === "string" ? code : "",
-    message: typeof message === "string" ? message : `HTTP ${status}`,
-  };
+  if (typeof code !== "string" || code === "" || typeof message !== "string") {
+    return { code: "", message: `HTTP ${status}` };
+  }
+  return { code, message };
 }
 
 // wire-v2.md section 5: a 200 must carry the JSON media type, version header 2
 // and a strict envelope; any violation is transport, never remote.
 function mapOk(response: Response, body: string | undefined): Outcome {
   const bad = (message: string): Outcome => failure("transport", 200, "", message);
-  if (mediaType(response.headers.get("content-type")) !== "application/json") {
+  if (!isJsonContentType(response.headers.get("content-type"))) {
     return bad("200 without Content-Type application/json");
   }
-  if (response.headers.get("x-caravan-rpc-version") !== "2") {
+  if (trimOws(response.headers.get("x-caravan-rpc-version")) !== "2") {
     return bad("200 without X-Caravan-Rpc-Version: 2");
   }
   if (body === undefined) {
@@ -184,26 +212,30 @@ function mapOk(response: Response, body: string | undefined): Outcome {
   return bad("200 envelope without a boolean ok");
 }
 
+function categoryForNon200(status: number): "auth" | "contract" | "transport" {
+  if (status === 401) {
+    return "auth";
+  }
+  if (status === 400 || status === 404 || status === 413) {
+    return "contract";
+  }
+  return "transport";
+}
+
 function mapResponse(response: Response, body: string | undefined): Outcome {
   const status = response.status;
   if (status === 200) {
     return mapOk(response, body);
   }
-  if (status === 401) {
-    const { code, message } = errorFields(body, status);
-    return failure("auth", status, code, message);
-  }
-  if (status === 400 || status === 404 || status === 413) {
-    const { code, message } = errorFields(body, status);
-    return failure("contract", status, code, message);
-  }
-  const { code, message } = errorFields(body, status);
-  return failure("transport", status, code, message);
+  const { code, message } = errorFields(response, body, status);
+  return failure(categoryForNon200(status), status, code, message);
 }
 
 async function call(settings: Settings): Promise<Outcome> {
+  const payload = new TextEncoder().encode(JSON.stringify({ args: { text: "pong" } }));
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    "Content-Length": String(payload.byteLength),
     "X-Caravan-Rpc-Version": "2",
     "X-Caravan-Rpc-Interface": "Conformance",
   };
@@ -211,18 +243,23 @@ async function call(settings: Settings): Promise<Outcome> {
     headers["Authorization"] = `Bearer ${settings.token}`;
   }
   const url = `${settings.base}/_caravan/rpc/Conformance/async_echo`;
-  const init: RequestInit = {
+  const once = new ReadableStream({
+    start(controller) {
+      controller.enqueue(payload);
+      controller.close();
+    },
+  });
+  const init: RequestInit & { duplex: "half" } = {
     method: "POST",
     headers,
-    body: JSON.stringify({ args: { text: "pong" } }),
+    body: once,
+    duplex: "half",
     redirect: "manual",
     signal: AbortSignal.timeout(TIMEOUT_MS),
   };
   let response: Response;
-  let bytes: ArrayBuffer;
   try {
     response = await fetch(url, init);
-    bytes = await response.arrayBuffer();
   } catch (error) {
     // The exchange itself failed. fetch reports a refused or reset connection
     // as a TypeError and the deadline as a TimeoutError; those are transport.
@@ -231,6 +268,22 @@ async function call(settings: Settings): Promise<Outcome> {
       return failure("transport", 0, "", error.message);
     }
     if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      return failure("transport", 0, "", error.message);
+    }
+    throw error;
+  }
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await response.arrayBuffer();
+  } catch (error) {
+    if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      return failure("transport", 0, "", error.message);
+    }
+    if (error instanceof TypeError) {
+      if (response.status !== 200) {
+        const msg = [...error.message].slice(0, 512).join("");
+        return failure(categoryForNon200(response.status), response.status, "", msg);
+      }
       return failure("transport", 0, "", error.message);
     }
     throw error;

@@ -14,7 +14,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"mime"
 	"net/http"
 	"os"
 	"strings"
@@ -46,14 +45,61 @@ type vector struct {
 }
 
 type outcome struct {
-	ID       string          `json:"id"`
-	Outcome  string          `json:"outcome"`
-	Result   json.RawMessage `json:"result,omitempty"`
-	Category string          `json:"category,omitempty"`
-	Status   int             `json:"status,omitempty"`
-	Code     string          `json:"code,omitempty"`
-	Message  string          `json:"message,omitempty"`
-	Details  json.RawMessage `json:"details,omitempty"`
+	ID       string
+	Outcome  string
+	Result   json.RawMessage
+	Category string
+	Status   int
+	Code     string
+	Message  string
+	Details  json.RawMessage
+}
+
+func (o outcome) MarshalJSON() ([]byte, error) {
+	if o.Outcome == "ok" {
+		return json.Marshal(struct {
+			ID      string          `json:"id"`
+			Outcome string          `json:"outcome"`
+			Result  json.RawMessage `json:"result"`
+		}{
+			ID:      o.ID,
+			Outcome: o.Outcome,
+			Result:  o.Result,
+		})
+	}
+	return json.Marshal(struct {
+		ID       string          `json:"id"`
+		Outcome  string          `json:"outcome"`
+		Category string          `json:"category"`
+		Status   int             `json:"status"`
+		Code     string          `json:"code"`
+		Message  string          `json:"message"`
+		Details  json.RawMessage `json:"details,omitempty"`
+	}{
+		ID:       o.ID,
+		Outcome:  o.Outcome,
+		Category: o.Category,
+		Status:   o.Status,
+		Code:     o.Code,
+		Message:  o.Message,
+		Details:  o.Details,
+	})
+}
+
+func makeOKOutcome(id string, result json.RawMessage) outcome {
+	return outcome{ID: id, Outcome: "ok", Result: result}
+}
+
+func makeErrorOutcome(id, category string, status int, code, message string, details json.RawMessage) outcome {
+	return outcome{
+		ID:       id,
+		Outcome:  "error",
+		Category: category,
+		Status:   status,
+		Code:     code,
+		Message:  message,
+		Details:  details,
+	}
 }
 
 func main() {
@@ -91,11 +137,7 @@ func main() {
 	}
 
 	base := strings.TrimRight(*targetURL, "/")
-	httpClient := &http.Client{
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
+	httpClient := &http.Client{}
 	enc := json.NewEncoder(os.Stdout)
 
 	for _, v := range vf.Vectors {
@@ -138,6 +180,233 @@ func readIdentity(path string) (string, error) {
 	return d.Name + "@" + d.Version, nil
 }
 
+func asciiEqualFold(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		ca := a[i]
+		cb := b[i]
+		if ca >= 'A' && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if cb >= 'A' && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			return false
+		}
+	}
+	return true
+}
+
+type noRedirectTransport struct {
+	base http.RoundTripper
+}
+
+func (t noRedirectTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.base.RoundTrip(req)
+	if err != nil || resp == nil {
+		return resp, err
+	}
+	hasLocation := false
+	for k := range resp.Header {
+		if asciiEqualFold(k, "Location") {
+			hasLocation = true
+			break
+		}
+	}
+	if resp.Body != nil && !hasLocation {
+		return resp, nil
+	}
+	cp := *resp
+	if cp.Body == nil {
+		cp.Body = http.NoBody
+	}
+	if hasLocation && cp.Header != nil {
+		hdr := cp.Header.Clone()
+		for k := range hdr {
+			if asciiEqualFold(k, "Location") {
+				delete(hdr, k)
+			}
+		}
+		cp.Header = hdr
+	}
+	return &cp, nil
+}
+
+func noRedirectClient(hc *http.Client) *http.Client {
+	var cp http.Client
+	if hc != nil {
+		cp = *hc
+	}
+	base := cp.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	cp.Transport = noRedirectTransport{base: base}
+	cp.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	return &cp
+}
+
+func isHTTPTokenByte(b byte) bool {
+	if (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') {
+		return true
+	}
+	switch b {
+	case '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~':
+		return true
+	}
+	return false
+}
+
+func isJSONContentType(raw string) bool {
+	raw = strings.Trim(raw, " \t")
+	mediaType := raw
+	rest := ""
+	if semi := strings.IndexByte(raw, ';'); semi >= 0 {
+		mediaType = raw[:semi]
+		rest = raw[semi:]
+	}
+	if !asciiEqualFold(strings.Trim(mediaType, " \t"), "application/json") {
+		return false
+	}
+	var seen []string
+	for len(rest) > 0 {
+		if rest[0] != ';' {
+			return false
+		}
+		rest = strings.TrimLeft(rest[1:], " \t")
+		eq := strings.IndexByte(rest, '=')
+		if eq <= 0 {
+			return false
+		}
+		name := rest[:eq]
+		for i := 0; i < len(name); i++ {
+			if !isHTTPTokenByte(name[i]) {
+				return false
+			}
+		}
+		for _, prev := range seen {
+			if asciiEqualFold(prev, name) {
+				return false
+			}
+		}
+		seen = append(seen, name)
+		val := rest[eq+1:]
+		if len(val) == 0 {
+			return false
+		}
+		if val[0] == '"' {
+			i := 1
+			closed := false
+			for i < len(val) {
+				b := val[i]
+				if b == '"' {
+					i++
+					closed = true
+					break
+				}
+				if b == '\\' {
+					i++
+					if i >= len(val) {
+						return false
+					}
+					b = val[i]
+				}
+				if (b < ' ' && b != '\t') || b == 0x7f {
+					return false
+				}
+				i++
+			}
+			if !closed {
+				return false
+			}
+			rest = strings.TrimLeft(val[i:], " \t")
+		} else {
+			i := 0
+			for i < len(val) && isHTTPTokenByte(val[i]) {
+				i++
+			}
+			if i == 0 {
+				return false
+			}
+			rest = strings.TrimLeft(val[i:], " \t")
+		}
+	}
+	return true
+}
+
+func validWireHeaders(h http.Header) bool {
+	verVals := h.Values("X-Caravan-Rpc-Version")
+	if len(verVals) != 1 || strings.Trim(verVals[0], " \t") != "2" {
+		return false
+	}
+	ctVals := h.Values("Content-Type")
+	if len(ctVals) != 1 {
+		return false
+	}
+	return isJSONContentType(ctVals[0])
+}
+
+func parseStrictErrorEnvelope(raw []byte) (string, string, json.RawMessage, bool) {
+	if checkMessage(raw) != nil {
+		return "", "", nil, false
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil || top == nil || len(top) != 2 {
+		return "", "", nil, false
+	}
+	okRaw, hasOK := top["ok"]
+	if !hasOK || string(bytes.TrimSpace(okRaw)) != "false" {
+		return "", "", nil, false
+	}
+	errRaw, hasErr := top["error"]
+	if !hasErr {
+		return "", "", nil, false
+	}
+	var errFields map[string]json.RawMessage
+	if err := json.Unmarshal(errRaw, &errFields); err != nil || errFields == nil {
+		return "", "", nil, false
+	}
+	for k := range errFields {
+		if k != "code" && k != "message" && k != "details" {
+			return "", "", nil, false
+		}
+	}
+	codeRaw, hasCode := errFields["code"]
+	msgRaw, hasMsg := errFields["message"]
+	if !hasCode || !hasMsg {
+		return "", "", nil, false
+	}
+	codeTrim := bytes.TrimSpace(codeRaw)
+	msgTrim := bytes.TrimSpace(msgRaw)
+	if len(codeTrim) == 0 || codeTrim[0] != '"' || len(msgTrim) == 0 || msgTrim[0] != '"' {
+		return "", "", nil, false
+	}
+	var code, message string
+	if err := json.Unmarshal(codeTrim, &code); err != nil || code == "" {
+		return "", "", nil, false
+	}
+	if err := json.Unmarshal(msgTrim, &message); err != nil {
+		return "", "", nil, false
+	}
+	return code, message, errFields["details"], true
+}
+
+func fallbackMessage(raw []byte) string {
+	if !utf8.Valid(raw) {
+		return ""
+	}
+	s := strings.TrimSpace(string(raw))
+	if utf8.RuneCountInString(s) <= 512 {
+		return s
+	}
+	return string([]rune(s)[:512])
+}
+
 func executeCall(hc *http.Client, baseURL, defaultToken, interfaceHeader string, v vector) outcome {
 	omit := make(map[string]struct{}, len(v.OmitArgs))
 	for _, k := range v.OmitArgs {
@@ -151,7 +420,7 @@ func executeCall(hc *http.Client, baseURL, defaultToken, interfaceHeader string,
 	}
 	bodyBytes, err := json.Marshal(map[string]any{"args": args})
 	if err != nil {
-		return outcome{ID: v.ID, Outcome: "error", Category: "contract", Message: err.Error()}
+		return makeErrorOutcome(v.ID, "contract", 0, "", err.Error(), nil)
 	}
 
 	timeout := 30 * time.Second
@@ -162,10 +431,12 @@ func executeCall(hc *http.Client, baseURL, defaultToken, interfaceHeader string,
 	defer cancel()
 
 	url := baseURL + "/_caravan/rpc/Conformance/" + v.Method
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, io.NopCloser(bytes.NewReader(bodyBytes)))
 	if err != nil {
-		return outcome{ID: v.ID, Outcome: "error", Category: "transport", Message: err.Error()}
+		return makeErrorOutcome(v.ID, "transport", 0, "", err.Error(), nil)
 	}
+	req.ContentLength = int64(len(bodyBytes))
+	req.GetBody = nil
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Caravan-Rpc-Version", "2")
 	req.Header.Set("X-Caravan-Rpc-Interface", interfaceHeader)
@@ -185,98 +456,61 @@ func executeCall(hc *http.Client, baseURL, defaultToken, interfaceHeader string,
 		}
 	}
 
-	resp, err := hc.Do(req)
+	client := noRedirectClient(hc)
+	resp, err := client.Do(req)
 	if err != nil {
-		return outcome{ID: v.ID, Outcome: "error", Category: "transport", Message: err.Error()}
+		return makeErrorOutcome(v.ID, "transport", 0, "", err.Error(), nil)
 	}
-	defer resp.Body.Close()
-
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: resp.StatusCode, Message: err.Error()}
+	if resp.Body != nil {
+		defer resp.Body.Close()
 	}
 
+	var respBody []byte
+	var readErr error
+	if resp.Body != nil {
+		respBody, readErr = io.ReadAll(resp.Body)
+	}
 	if resp.StatusCode == http.StatusOK {
-		if resp.Header.Get("X-Caravan-Rpc-Version") != "2" {
-			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "missing or invalid X-Caravan-Rpc-Version header"}
+		if readErr != nil {
+			if ctx.Err() != nil {
+				return makeErrorOutcome(v.ID, "transport", 0, "", readErr.Error(), nil)
+			}
+			return makeErrorOutcome(v.ID, "transport", 200, "", readErr.Error(), nil)
 		}
-		mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-		if err != nil || mt != "application/json" {
-			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "missing or invalid Content-Type header"}
+		if !validWireHeaders(resp.Header) {
+			return makeErrorOutcome(v.ID, "transport", 200, "", "missing or invalid Wire 2 response headers", nil)
 		}
 		if err := checkMessage(respBody); err != nil {
-			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "invalid Wire 2 JSON text: " + err.Error()}
+			return makeErrorOutcome(v.ID, "transport", 200, "", "invalid Wire 2 JSON text: "+err.Error(), nil)
 		}
 		var top map[string]json.RawMessage
 		if err := json.Unmarshal(respBody, &top); err != nil || top == nil {
-			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "malformed JSON"}
+			return makeErrorOutcome(v.ID, "transport", 200, "", "malformed JSON", nil)
 		}
 		okRaw, hasOK := top["ok"]
 		if !hasOK {
-			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "missing ok"}
+			return makeErrorOutcome(v.ID, "transport", 200, "", "missing ok", nil)
 		}
 		okToken := string(bytes.TrimSpace(okRaw))
 		if okToken == "true" {
 			resRaw, hasResult := top["result"]
 			if !hasResult || len(top) != 2 {
-				return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "invalid ok:true envelope"}
+				return makeErrorOutcome(v.ID, "transport", 200, "", "invalid ok:true envelope", nil)
 			}
-			return outcome{ID: v.ID, Outcome: "ok", Result: resRaw}
+			return makeOKOutcome(v.ID, resRaw)
 		}
 		if okToken != "false" {
-			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "ok must be boolean"}
+			return makeErrorOutcome(v.ID, "transport", 200, "", "ok must be boolean", nil)
 		}
-		errRaw, hasErr := top["error"]
-		if !hasErr || len(top) != 2 {
-			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "invalid ok:false envelope"}
+		code, message, details, ok := parseStrictErrorEnvelope(respBody)
+		if !ok {
+			return makeErrorOutcome(v.ID, "transport", 200, "", "invalid ok:false envelope", nil)
 		}
-		var errFields map[string]json.RawMessage
-		if err := json.Unmarshal(errRaw, &errFields); err != nil || errFields == nil {
-			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "invalid error object"}
-		}
-		for k := range errFields {
-			if k != "code" && k != "message" && k != "details" {
-				return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "unexpected key in error object"}
-			}
-		}
-		codeRaw, hasCode := errFields["code"]
-		msgRaw, hasMsg := errFields["message"]
-		if !hasCode || !hasMsg || string(bytes.TrimSpace(codeRaw)) == "null" || string(bytes.TrimSpace(msgRaw)) == "null" {
-			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "missing code or message in error object"}
-		}
-		var code, message string
-		if err := json.Unmarshal(codeRaw, &code); err != nil || code == "" {
-			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "invalid error.code"}
-		}
-		if err := json.Unmarshal(msgRaw, &message); err != nil {
-			return outcome{ID: v.ID, Outcome: "error", Category: "transport", Status: 200, Message: "invalid error.message"}
-		}
-		return outcome{
-			ID:       v.ID,
-			Outcome:  "error",
-			Category: "remote",
-			Status:   200,
-			Code:     code,
-			Message:  message,
-			Details:  errFields["details"],
-		}
+		return makeErrorOutcome(v.ID, "remote", 200, code, message, details)
 	}
 
-	var wireErr struct {
-		Error *struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	// The status alone decides the category. A body that breaks the rules gives
-	// no code; its bytes are the message, unless they are no text.
-	code, msg := "", ""
-	if utf8.Valid(respBody) {
-		msg = strings.TrimSpace(string(respBody))
-	}
-	if checkMessage(respBody) == nil && json.Unmarshal(respBody, &wireErr) == nil && wireErr.Error != nil {
-		code = wireErr.Error.Code
-		msg = wireErr.Error.Message
+	if readErr != nil && ctx.Err() != nil {
+		return makeErrorOutcome(v.ID, "transport", 0, "", readErr.Error(), nil)
 	}
 
 	category := "transport"
@@ -286,12 +520,17 @@ func executeCall(hc *http.Client, baseURL, defaultToken, interfaceHeader string,
 	case http.StatusBadRequest, http.StatusNotFound, http.StatusRequestEntityTooLarge:
 		category = "contract"
 	}
-	return outcome{
-		ID:       v.ID,
-		Outcome:  "error",
-		Category: category,
-		Status:   resp.StatusCode,
-		Code:     code,
-		Message:  msg,
+	if readErr != nil {
+		return makeErrorOutcome(v.ID, category, resp.StatusCode, "", fallbackMessage([]byte(readErr.Error())), nil)
 	}
+
+	// The status alone decides the category. A body only supplies code and
+	// message when both Wire 2 headers are valid and the body is a complete
+	// strict error envelope.
+	if validWireHeaders(resp.Header) {
+		if code, msg, _, ok := parseStrictErrorEnvelope(respBody); ok {
+			return makeErrorOutcome(v.ID, category, resp.StatusCode, code, msg, nil)
+		}
+	}
+	return makeErrorOutcome(v.ID, category, resp.StatusCode, "", fallbackMessage(respBody), nil)
 }

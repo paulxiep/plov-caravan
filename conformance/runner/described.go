@@ -445,7 +445,12 @@ func runDescribedSelfTest(suite *peer.VectorSuite, d *describedRun) error {
 			return err
 		}
 		downstreamRec.Reset()
+		redirectRec := peer.NewRequestRecorder(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		redirectTS := httptest.NewServer(redirectRec)
 		faultPeer := peer.NewFaultPeer(upstreamSrv, vectorsOf(calls))
+		faultPeer.SetRedirectTargetURL(redirectTS.URL + "/target")
 		faultTS := httptest.NewServer(faultPeer)
 		var out bytes.Buffer
 		err = peer.RunGoClientDriverAs(faultTS.URL, file, set.Hops.Request, false, false, &out)
@@ -453,12 +458,13 @@ func runDescribedSelfTest(suite *peer.VectorSuite, d *describedRun) error {
 			// The reference Go client sends each vector's arguments as written;
 			// the provider's description states the same parameters for each
 			// set's calls, and the calls of an older set are a subset of them.
-			err = verifyClientRun(suite, calls, faultPeer, out.Bytes(), set.Hops.Request, d, d.provider)
+			err = verifyClientRun(suite, calls, faultPeer, redirectRec, out.Bytes(), set.Hops.Request, d, d.provider)
 		}
 		if err == nil {
 			err = verifyDownstreamRequestsAs(suite.SharedToken, vectorsOf(calls), downstreamRec, set.Hops.Onward)
 		}
 		faultTS.Close()
+		redirectTS.Close()
 		if err != nil {
 			return fmt.Errorf("%s caller: %w", set.Hops.Request, err)
 		}

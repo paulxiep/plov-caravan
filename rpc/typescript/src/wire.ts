@@ -39,11 +39,23 @@ export function declaredLength(value: string): number | undefined {
 // HTTP parameter values are tokens or quoted strings (RFC 9110 §5.6.6).
 const TOKEN = "[A-Za-z0-9!#$%&'*+.^_`|~-]+";
 const QUOTED = '"(?:[\\t !#-\\[\\]-~\\x80-\\xff]|\\\\[\\t -~\\x80-\\xff])*"';
-const JSON_MEDIA = new RegExp(`^application/json(?:[ \\t]*;[ \\t]*${TOKEN}=(?:${TOKEN}|${QUOTED}))*$`, "i");
+const ASCII_JSON_MEDIA = "[Aa][Pp][Pp][Ll][Ii][Cc][Aa][Tt][Ii][Oo][Nn]/[Jj][Ss][Oo][Nn]";
+const JSON_MEDIA = new RegExp(`^${ASCII_JSON_MEDIA}(?:[ \\t]*;[ \\t]*${TOKEN}=(?:${TOKEN}|${QUOTED}))*$`);
+const MEDIA_PARAM = new RegExp(`[ \\t]*;[ \\t]*(${TOKEN})=(?:${TOKEN}|${QUOTED})`, "g");
 
-/** Whether a `Content-Type` value has the media type `application/json`, parameters allowed. */
+/** Whether a `Content-Type` value has the media type `application/json`, non-repeating RFC 9110 parameters allowed. */
 export function isJsonMediaType(value: string | null | undefined): boolean {
-  return typeof value === "string" && JSON_MEDIA.test(value.replace(/^[ \t]+|[ \t]+$/g, ""));
+  if (typeof value !== "string") return false;
+  const trimmed = value.replace(/^[ \t]+|[ \t]+$/g, "");
+  if (!JSON_MEDIA.test(trimmed)) return false;
+  const seen = new Set<string>();
+  MEDIA_PARAM.lastIndex = "application/json".length;
+  for (let m = MEDIA_PARAM.exec(trimmed); m !== null; m = MEDIA_PARAM.exec(trimmed)) {
+    const name = m[1]!.toLowerCase();
+    if (seen.has(name)) return false;
+    seen.add(name);
+  }
+  return true;
 }
 
 /** The W3C trace context of a call: each header's value, `""` when absent. */

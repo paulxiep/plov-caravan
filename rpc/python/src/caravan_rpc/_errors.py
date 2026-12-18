@@ -96,8 +96,15 @@ class RpcAuthError(RpcContractError):
 class RpcTransportError(RpcError):
     """Network, timeout, redirect, 5xx, or malformed-envelope failure."""
 
-    def __init__(self, message: str, *, status: int = 0, code: str = "") -> None:
-        super().__init__(message)
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int = 0,
+        code: str = "",
+        display: str | None = None,
+    ) -> None:
+        super().__init__(display if display is not None else message)
         self.status = status
         self.code = code
         self.message = message

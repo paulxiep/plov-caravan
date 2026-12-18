@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"mime"
 	"net/http"
 	"strings"
 	"sync"
@@ -258,8 +257,7 @@ func (s *Server) serveRPC(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ct := r.Header.Get("Content-Type")
-	mediaType, _, err := mime.ParseMediaType(ct)
-	if err != nil || mediaType != "application/json" {
+	if !IsJSONContentType(ct) {
 		s.answerError(w, r, http.StatusBadRequest, CodeBadRequest, "Content-Type must be application/json")
 		return
 	}

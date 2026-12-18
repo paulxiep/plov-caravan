@@ -53,7 +53,6 @@ from ._wire import (
     PATH_PREFIX,
     WIRE_VERSION,
     is_json_content_type,
-    parse_json_strict,
 )
 
 _DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -539,46 +538,102 @@ def _open_request(req: urllib.request.Request, timeout: float) -> Any:
     return _NO_REDIRECT_OPENER.open(req, timeout=timeout)
 
 
-def _parse_error_fields(raw_body: bytes) -> tuple[str, str]:
-    """Best-effort extract ``(code, message)`` from a non-200 HTTP error body.
+def _has_valid_wire_headers(headers: Any) -> bool:
+    version = _get_single_header_ci(headers, HEADER_WIRE_VERSION)
+    ct = _get_single_header_ci(headers, "Content-Type")
+    return version is not None and version.strip(" \t") == WIRE_VERSION and ct is not None and is_json_content_type(ct)
 
-    A body that is not a wire error gives its text as the message, if it is text.
+
+def _parse_error_fields(headers: Any, raw_body: bytes) -> tuple[str, str, bool]:
+    """Extract ``(code, message, is_valid_envelope)`` from a non-200 HTTP error body.
+
+    A code and verbatim wire message are extracted only when both Wire 2
+    response headers are valid and the body is a complete, strict Wire 2 error
+    envelope. Otherwise ``is_valid_envelope`` is ``False``, ``code`` is ``""``,
+    and the beginning of valid UTF-8 text (at most 512 characters) is returned.
     """
+    if not _has_valid_wire_headers(headers):
+        return "", _body_text(raw_body), False
     try:
-        answer = parse_json_strict(raw_body)
+        answer = _jsontext.read(
+            raw_body,
+            parse_int=_finite_response_int,
+            parse_float=_finite_response_float,
+            parse_constant=_finite_response_float,
+        )
     except Exception:
-        return "", _body_text(raw_body)
+        return "", _body_text(raw_body), False
     if not answer.sound:
-        return "", ""
+        return "", "", False
     parsed = answer.value
-    if isinstance(parsed, dict) and isinstance(parsed.get("error"), dict):
+    if (
+        type(parsed) is dict
+        and set(parsed.keys()) == {"ok", "error"}
+        and parsed["ok"] is False
+    ):
         err = parsed["error"]
-        code = err.get("code") if type(err.get("code")) is str else ""
-        msg = err.get("message") if type(err.get("message")) is str else ""
-        return code, msg
-    return "", _body_text(raw_body)
+        if (
+            type(err) is dict
+            and set(err.keys()).issubset({"code", "message", "details"})
+            and "code" in err
+            and type(err["code"]) is str
+            and err["code"] != ""
+            and "message" in err
+            and type(err["message"]) is str
+        ):
+            return err["code"], err["message"], True
+    return "", _body_text(raw_body), False
 
 
 def _body_text(raw_body: bytes) -> str:
     try:
-        return raw_body.decode("utf-8").strip()
+        return raw_body.decode("utf-8").strip()[:512]
     except UnicodeDecodeError:
         return ""
 
 
-def _get_header_ci(headers: Any, name: str) -> str:
+def _get_single_header_ci(headers: Any, name: str) -> str | None:
     if headers is None:
-        return ""
+        return None
+    if hasattr(headers, "get_all"):
+        vals = headers.get_all(name)
+        if not vals or len(vals) != 1:
+            return None
+        return str(vals[0])
+    target = name.lower()
+    if hasattr(headers, "items"):
+        matches = [str(v) for k, v in headers.items() if str(k).lower() == target]
+        if len(matches) != 1:
+            return None
+        return matches[0]
     if hasattr(headers, "get"):
         val = headers.get(name)
-        if val is not None:
-            return str(val)
-    target = name.lower()
-    items = headers.items() if hasattr(headers, "items") else ()
-    for k, v in items:
-        if str(k).lower() == target:
-            return str(v)
-    return ""
+        return None if val is None else str(val)
+    return None
+
+
+def _get_header_ci(headers: Any, name: str) -> str:
+    val = _get_single_header_ci(headers, name)
+    return "" if val is None else val
+
+
+def _raise_non_200(
+    status: int,
+    code: str,
+    msg: str,
+    full_url: str,
+    *,
+    is_envelope: bool = False,
+    cause: BaseException | None = None,
+) -> Any:
+    if not is_envelope:
+        msg = msg[:512]
+    if status == 401:
+        raise RpcAuthError(status=401, code=code, message=msg) from None
+    if status in (400, 404, 413):
+        raise RpcContractError(status=status, code=code, message=msg) from None
+    display = f"HTTP {status} from {full_url}: {msg}" if msg else f"HTTP {status} from {full_url}"
+    raise RpcTransportError(msg, status=status, code=code, display=display) from cause
 
 
 def _finite_response_float(token: str) -> float:
@@ -601,7 +656,7 @@ def _parse_ok_response(
 ) -> Any:
     """Strictly validate HTTP 200 Wire 2 headers and JSON envelope."""
     version = _get_header_ci(headers, HEADER_WIRE_VERSION)
-    if version != WIRE_VERSION:
+    if version.strip(" \t") != WIRE_VERSION:
         raise RpcTransportError(
             f"HTTP 200 missing or invalid {HEADER_WIRE_VERSION} header (got {version!r})",
             status=200,
@@ -731,7 +786,31 @@ def _execute_request(
                 raise TimeoutError(f"deadline exceeded calling {full_url}")
             status = getattr(resp, "status", 200)
             headers = getattr(resp, "headers", None)
-            raw_body = _read_body_with_deadline(resp, eff_deadline, full_url)
+            if status != 200:
+                try:
+                    raw_body = _read_body_with_deadline(resp, eff_deadline, full_url)
+                except _CallAbortedError:
+                    if aborted is not None and aborted.is_set():
+                        return None
+                    raise RpcTransportError(
+                        f"transport failure to {full_url}: request cancelled", status=0
+                    ) from None
+                except TimeoutError as texc:
+                    if aborted is not None and aborted.is_set():
+                        return None
+                    raise RpcTransportError(
+                        f"transport failure to {full_url}: {texc}", status=0
+                    ) from texc
+                except (OSError, http.client.HTTPException) as texc:
+                    if aborted is not None and aborted.is_set():
+                        return None
+                    if time.monotonic() > eff_deadline:
+                        raise RpcTransportError(
+                            f"transport failure to {full_url}: {texc}", status=0
+                        ) from texc
+                    _raise_non_200(status, "", str(texc), full_url, cause=texc)
+            else:
+                raw_body = _read_body_with_deadline(resp, eff_deadline, full_url)
     except _CallAbortedError:
         if aborted is not None and aborted.is_set():
             return None
@@ -753,22 +832,24 @@ def _execute_request(
                 raise RpcTransportError(
                     f"transport failure to {full_url}: request cancelled", status=0
                 ) from None
-            except (TimeoutError, OSError, http.client.HTTPException) as texc:
+            except TimeoutError as texc:
                 if aborted is not None and aborted.is_set():
                     return None
                 raise RpcTransportError(
                     f"transport failure to {full_url}: {texc}", status=0
                 ) from texc
-        code, msg = _parse_error_fields(err_raw)
-        if not msg:
-            msg = str(exc.reason)
-        if status == 401:
-            raise RpcAuthError(status=401, code=code or "unauthenticated", message=msg) from None
-        if status in (400, 404, 413):
-            raise RpcContractError(status=status, code=code, message=msg) from None
-        raise RpcTransportError(
-            f"HTTP {status} from {full_url}: {msg}", status=status, code=code
-        ) from exc
+            except (OSError, http.client.HTTPException) as texc:
+                if aborted is not None and aborted.is_set():
+                    return None
+                if time.monotonic() > eff_deadline:
+                    raise RpcTransportError(
+                        f"transport failure to {full_url}: {texc}", status=0
+                    ) from texc
+                _raise_non_200(status, "", str(texc), full_url, cause=texc)
+        code, msg, is_envelope = _parse_error_fields(getattr(exc, "headers", None), err_raw)
+        if not is_envelope and not msg and not err_raw:
+            msg = str(exc.reason)[:512]
+        _raise_non_200(status, code, msg, full_url, is_envelope=is_envelope, cause=exc)
     except (TimeoutError, urllib.error.URLError, OSError, http.client.HTTPException) as exc:
         if aborted is not None and aborted.is_set():
             return None
@@ -776,14 +857,8 @@ def _execute_request(
         raise RpcTransportError(f"transport failure to {full_url}: {reason}", status=0) from exc
 
     if status != 200:
-        code, msg = _parse_error_fields(raw_body)
-        if status == 401:
-            raise RpcAuthError(status=401, code=code or "unauthenticated", message=msg)
-        if status in (400, 404, 413):
-            raise RpcContractError(status=status, code=code, message=msg)
-        raise RpcTransportError(
-            f"HTTP {status} from {full_url}: {msg}", status=status, code=code
-        )
+        code, msg, is_envelope = _parse_error_fields(headers, raw_body)
+        _raise_non_200(status, code, msg, full_url, is_envelope=is_envelope)
     return _parse_ok_response(interface_cls, method_name, headers, raw_body)
 
 

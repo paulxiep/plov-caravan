@@ -58,6 +58,7 @@ export async function callOverWire(call: WireCall): Promise<unknown> {
     Math.min(call.timeoutMs, MAX_TIMER_MS),
   );
   let answer: Answer;
+  let response: Awaited<ReturnType<typeof web.fetch>>;
   try {
     // `fetch` sends a request again by itself (after a 421, say) when it can read
     // the body again. A stream can be read only once, so the call is sent once.
@@ -67,11 +68,21 @@ export async function callOverWire(call: WireCall): Promise<unknown> {
         stream.close();
       },
     });
-    const response = await web.fetch(url, { method: "POST", headers, body: once, duplex: "half", redirect: "manual", signal: controller.signal });
+    response = await web.fetch(url, { method: "POST", headers, body: once, duplex: "half", redirect: "manual", signal: controller.signal });
+  } catch (caught) {
+    web.clearTimeout(timer);
+    if (expired) throw new RpcTransportError(`${what}: no complete answer from ${call.url} within ${call.timeoutMs} ms`);
+    throw new RpcTransportError(`${what}: the request to ${call.url} failed${reasonOf(caught)}`, { cause: caught });
+  }
+  try {
     const body = new Uint8Array(await response.arrayBuffer());
     answer = { status: response.status, redirect: response.type === "opaqueredirect", headers: response.headers, body };
   } catch (caught) {
     if (expired) throw new RpcTransportError(`${what}: no complete answer from ${call.url} within ${call.timeoutMs} ms`);
+    if (response.status !== 200) {
+      const msg = `incomplete response body${reasonOf(caught)}`;
+      throw non200Error(what, response.status, "", msg, false, caught);
+    }
     throw new RpcTransportError(`${what}: the request to ${call.url} failed${reasonOf(caught)}`, { cause: caught });
   } finally {
     web.clearTimeout(timer);
@@ -87,19 +98,35 @@ function reasonOf(caught: unknown): string {
   return typeof code === "string" && /^[A-Z0-9_]+$/.test(code) ? ` (${code})` : "";
 }
 
+function trimOws(value: string | null): string | null {
+  return value === null ? null : value.replace(/^[ \t]+|[ \t]+$/g, "");
+}
+
+function non200Error(what: string, status: number, code: string, message: string, validEnvelope: boolean, cause?: unknown): Error {
+  const safeMsg = validEnvelope ? message : capFallback(message, MAX_DIAG);
+  if (status === 401) return new RpcAuthError(401, code, safeMsg);
+  if (status === 400 || status === 404 || status === 413) return new RpcContractError(status, code, safeMsg);
+  if (validEnvelope) {
+    return new RpcTransportError(message, { status, code, cause });
+  }
+  const diag =
+    status >= 300 && status < 400 && message === ""
+      ? `${what}: answered with a redirect (${status}), which is never followed`
+      : `${what}: HTTP ${status}${message === "" ? "" : `: ${message}`}`;
+  return new RpcTransportError(capFallback(diag, MAX_DIAG), { status, code, cause });
+}
+
 function interpret(call: WireCall, what: string, answer: Answer): unknown {
   const { status } = answer;
-  if (answer.redirect || (status >= 300 && status < 400)) {
-    throw new RpcTransportError(`${what}: answered with a redirect (${status}), which is never followed`, { status });
+  if (answer.redirect) {
+    throw new RpcTransportError(capFallback(`${what}: answered with a redirect (${status}), which is never followed`, MAX_DIAG), { status });
   }
   if (status !== 200) {
-    const { code, message } = errorFields(answer.body);
-    if (status === 401) throw new RpcAuthError(401, code === "" ? "unauthenticated" : code, message);
-    if (status === 400 || status === 404 || status === 413) throw new RpcContractError(status, code, message);
-    throw new RpcTransportError(`${what}: HTTP ${status}${message === "" ? "" : `: ${message}`}`, { status, code });
+    const { code, message, validEnvelope } = errorFields(answer.headers, answer.body);
+    throw non200Error(what, status, code, message, validEnvelope);
   }
   const broken = (why: string): RpcTransportError => new RpcTransportError(`${what}: HTTP 200 ${why}`, { status: 200 });
-  const version = answer.headers.get(HEADER_VERSION);
+  const version = trimOws(answer.headers.get(HEADER_VERSION));
   if (version !== WIRE_VERSION) throw broken(`without ${HEADER_VERSION}: ${WIRE_VERSION}`);
   if (!isJsonMediaType(answer.headers.get("Content-Type"))) throw broken("whose Content-Type is not application/json");
   const parsed = parseJson(answer.body, { maxDepth: MAX_NESTING, outOfRange: "keep" });
@@ -169,6 +196,7 @@ function object(node: JsonNode): Map<string, JsonNode> | undefined {
 
 // The most of an answer that is no envelope (the page of a proxy, say) kept as a message.
 const MAX_TEXT = 500;
+const MAX_DIAG = 512;
 
 /** Whether `node` has a name given twice or half of a surrogate pair anywhere. */
 function breaksRules(node: JsonNode): boolean {
@@ -186,28 +214,47 @@ function breaksRules(node: JsonNode): boolean {
   }
 }
 
-/** `text` cut to at most `MAX_TEXT` UTF-16 units, never between the halves of a pair. */
-function cut(text: string): string {
-  const high = text.charCodeAt(MAX_TEXT - 1);
-  return text.slice(0, high >= 0xd800 && high <= 0xdbff ? MAX_TEXT - 1 : MAX_TEXT);
+/** `text` cut to at most `limit` UTF-16 units, never between the halves of a pair. */
+function cut(text: string, limit: number = MAX_TEXT): string {
+  const high = text.charCodeAt(limit - 1);
+  return text.slice(0, high >= 0xd800 && high <= 0xdbff ? limit - 1 : limit);
+}
+
+/** Caps a final fallback diagnostic to at most `limit` UTF-16 units without splitting a pair. */
+function capFallback(text: string, limit: number): string {
+  return text.length > limit ? `${cut(text, limit - 1)}…` : text;
+}
+
+function hasValidWireHeaders(headers: WebHeaders): boolean {
+  return trimOws(headers.get(HEADER_VERSION)) === WIRE_VERSION && isJsonMediaType(headers.get("Content-Type"));
 }
 
 /**
  * The code and message of the body of a status other than 200: those of its
- * envelope when it is one that keeps the rules of JSON text, otherwise no code
+ * envelope when both Wire 2 response headers are valid and the body is a
+ * strict error envelope that keeps the rules of JSON text, otherwise no code
  * and the beginning of its text. Nothing is repaired: a body that breaks a rule,
  * at any depth, is no envelope.
  */
-function errorFields(body: Uint8Array): { readonly code: string; readonly message: string } {
-  const parsed = parseJson(body, { maxDepth: MAX_NESTING });
-  const envelope = parsed.ok && !breaksRules(parsed.value) ? object(parsed.value) : undefined;
-  const error = envelope?.get("error");
-  const fields = error === undefined ? undefined : object(error);
-  if (fields !== undefined) {
-    const code = fields.get("code");
-    const message = fields.get("message");
-    return { code: code?.kind === "string" ? code.value : "", message: message?.kind === "string" ? message.value : "" };
+function errorFields(headers: WebHeaders, body: Uint8Array): { readonly code: string; readonly message: string; readonly validEnvelope: boolean } {
+  if (hasValidWireHeaders(headers)) {
+    const parsed = parseJson(body, { maxDepth: MAX_NESTING });
+    const envelope = parsed.ok && !breaksRules(parsed.value) ? object(parsed.value) : undefined;
+    if (envelope !== undefined && envelope.size === 2) {
+      const ok = envelope.get("ok");
+      const errorNode = envelope.get("error");
+      if (ok?.kind === "literal" && ok.value === false && errorNode !== undefined) {
+        const fields = object(errorNode);
+        if (fields !== undefined && [...fields.keys()].every((k) => k === "code" || k === "message" || k === "details")) {
+          const code = fields.get("code");
+          const message = fields.get("message");
+          if (code?.kind === "string" && code.value !== "" && message?.kind === "string") {
+            return { code: code.value, message: message.value, validEnvelope: true };
+          }
+        }
+      }
+    }
   }
   const text = firstInvalidUtf8(body) < 0 ? decodeUtf8(body).trim() : "";
-  return { code: "", message: text.length > MAX_TEXT ? `${cut(text)}…` : text };
+  return { code: "", message: text.length > MAX_TEXT ? `${cut(text)}…` : text, validEnvelope: false };
 }

@@ -238,13 +238,15 @@ def test_http_mode_four_error_categories():
     assert exc_info.value.has_details is True
     assert exc_info.value.details == {"field": "amount"}
 
+    wire_headers = {"X-Caravan-Rpc-Version": "2", "Content-Type": "application/json"}
+
     # 2. Auth error on HTTP 401 (subclasses RpcContractError).
     def _raise_401(req, timeout=None):
         raise urllib.error.HTTPError(
             req.full_url,
             401,
             "Unauthorized",
-            {},
+            wire_headers,
             io.BytesIO(
                 json.dumps(
                     {"ok": False, "error": {"code": "unauthenticated", "message": "bad token"}}
@@ -259,13 +261,33 @@ def test_http_mode_four_error_categories():
     assert auth_exc.value.status == 401
     assert auth_exc.value.code == "unauthenticated"
 
+    # 2b. HTTP 401 without Wire headers drops the code (never invents "unauthenticated").
+    def _raise_401_no_headers(req, timeout=None):
+        raise urllib.error.HTTPError(
+            req.full_url,
+            401,
+            "Unauthorized",
+            {},
+            io.BytesIO(
+                json.dumps(
+                    {"ok": False, "error": {"code": "unauthenticated", "message": "bad token"}}
+                ).encode()
+            ),
+        )
+
+    with patch("caravan_rpc._proxy._open_request", side_effect=_raise_401_no_headers):
+        with pytest.raises(RpcAuthError) as auth_no_hdr:
+            client(LLMExtraction).extract()
+    assert auth_no_hdr.value.status == 401
+    assert auth_no_hdr.value.code == ""
+
     # 3. Contract error on HTTP 400 / 404 / 413.
     def _raise_413(req, timeout=None):
         raise urllib.error.HTTPError(
             req.full_url,
             413,
             "Payload Too Large",
-            {},
+            wire_headers,
             io.BytesIO(
                 json.dumps(
                     {"ok": False, "error": {"code": "payload-too-large", "message": "too big"}}
@@ -286,7 +308,7 @@ def test_http_mode_four_error_categories():
             req.full_url,
             500,
             "Internal Server Error",
-            {},
+            wire_headers,
             io.BytesIO(
                 json.dumps(
                     {"ok": False, "error": {"code": "internal", "message": "boom"}}

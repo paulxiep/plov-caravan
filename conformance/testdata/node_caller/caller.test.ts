@@ -7,7 +7,8 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer as createTcpServer } from "node:net";
+import type { AddressInfo, Server as TcpServer } from "node:net";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { jsonFault } from "./strict.ts";
@@ -345,4 +346,171 @@ describe("a 200 that breaks a rule is transport, one that keeps them is read as 
     const kept = await run(at, { status: 400, headers: WIRE_HEADERS, body: Buffer.from('{"ok":false,"error":{"code":"bad-argument","message":"m"}}') });
     assert.partialDeepStrictEqual(line(kept), { outcome: "error", category: "contract", status: 400, code: "bad-argument", message: "m" });
   });
+});
+
+// Drive the unchanged caller.ts entry point against every shared non-200 call
+// vector in conformance/vectors/wire-v2.json over a raw TCP fault listener and
+// a live redirect target listener.
+describe("every shared non-200 reply vector", () => {
+  type HeaderField = { name: string; value: string };
+  type PeerFault = {
+    type: string;
+    status: number;
+    code?: string;
+    message?: string;
+    raw_body?: string;
+    raw_body_base64?: string;
+    omit_headers?: string[];
+    headers?: HeaderField[];
+    declared_content_length?: number;
+    location?: string;
+  };
+  type Non200Vector = {
+    id: string;
+    kind: string;
+    peer_fault?: PeerFault;
+    expect: { outcome: string; category?: string; status?: number; code?: string; message?: string };
+  };
+
+  function loadNon200Vectors(): Non200Vector[] {
+    const suite: unknown = JSON.parse(readFileSync(new URL("../../vectors/wire-v2.json", import.meta.url), "utf-8"));
+    const vectors = (suite as { vectors: Non200Vector[] }).vectors;
+    return vectors.filter(
+      (v) =>
+        v.kind === "call" &&
+        v.peer_fault !== undefined &&
+        typeof v.peer_fault.status === "number" &&
+        v.peer_fault.status !== 0 &&
+        v.peer_fault.status !== 200,
+    );
+  }
+
+  const tcpServers: TcpServer[] = [];
+  after(() => {
+    for (const s of tcpServers) {
+      s.close();
+    }
+  });
+
+  async function runRawFault(fault: PeerFault): Promise<{ code: number | null; stdout: string; peerHits: number; redirectHits: number }> {
+    let redirectHits = 0;
+    const redirectServer = createServer((req: IncomingMessage, res: ServerResponse) => {
+      redirectHits += 1;
+      req.resume();
+      res.writeHead(200, WIRE_HEADERS);
+      res.end('{"ok":true,"result":"redirected"}');
+    });
+    servers.push(redirectServer);
+    await new Promise<void>((resolve) => redirectServer.listen(0, "127.0.0.1", resolve));
+    const redirectPort = (redirectServer.address() as AddressInfo).port;
+    const redirectBase = `http://127.0.0.1:${redirectPort}`;
+
+    let body: Buffer;
+    const hdrLines: string[] = [];
+    if (fault.type === "http_error") {
+      body = Buffer.from(JSON.stringify({ ok: false, error: { code: fault.code ?? "", message: fault.message ?? "" } }), "utf-8");
+      hdrLines.push("Content-Type: application/json");
+      hdrLines.push("X-Caravan-Rpc-Version: 2");
+    } else if (fault.type === "redirect") {
+      body = Buffer.alloc(0);
+      if (fault.location !== undefined && fault.location !== "") {
+        hdrLines.push(`Location: ${fault.location.replaceAll("{redirect_url}", `${redirectBase}/target`)}`);
+      }
+    } else {
+      body = fault.raw_body_base64 !== undefined ? Buffer.from(fault.raw_body_base64, "base64") : Buffer.from(fault.raw_body ?? "", "utf-8");
+      const omit = new Set((fault.omit_headers ?? []).map((h) => h.toLowerCase()));
+      const overrides = new Set((fault.headers ?? []).map((h) => h.name.toLowerCase()));
+      if (!omit.has("content-type") && !overrides.has("content-type")) {
+        hdrLines.push("Content-Type: application/json");
+      }
+      if (!omit.has("x-caravan-rpc-version") && !overrides.has("x-caravan-rpc-version")) {
+        hdrLines.push("X-Caravan-Rpc-Version: 2");
+      }
+      for (const h of fault.headers ?? []) {
+        hdrLines.push(`${h.name}: ${h.value}`);
+      }
+      if (fault.location !== undefined && fault.location !== "") {
+        hdrLines.push(`Location: ${fault.location.replaceAll("{redirect_url}", `${redirectBase}/target`)}`);
+      }
+    }
+    const contentLength = fault.declared_content_length !== undefined ? fault.declared_content_length : body.length;
+    hdrLines.push(`Content-Length: ${contentLength}`);
+    hdrLines.push("Connection: close");
+
+    let peerHits = 0;
+    const tcp = createTcpServer((socket) => {
+      let buf = Buffer.alloc(0);
+      let responded = false;
+      const sendFault = (): void => {
+        if (responded) return;
+        responded = true;
+        peerHits += 1;
+        const head = Buffer.from(`HTTP/1.1 ${fault.status} Fault\r\n${hdrLines.join("\r\n")}\r\n\r\n`, "utf-8");
+        socket.end(Buffer.concat([head, body]));
+      };
+      socket.on("data", (chunk: Buffer) => {
+        buf = Buffer.concat([buf, chunk]);
+        const sep = buf.indexOf("\r\n\r\n");
+        if (sep < 0) return;
+        const headerText = buf.subarray(0, sep).toString("latin1");
+        const clMatch = /^content-length:\s*(\d+)\s*$/im.exec(headerText);
+        const expected = clMatch !== null ? Number(clMatch[1]) : 0;
+        const bodyLen = buf.length - (sep + 4);
+        if (bodyLen >= expected) {
+          sendFault();
+        }
+      });
+    });
+    tcpServers.push(tcp);
+    await new Promise<void>((resolve) => tcp.listen(0, "127.0.0.1", resolve));
+    const port = (tcp.address() as AddressInfo).port;
+
+    const child = spawn(process.execPath, ["caller.ts"], {
+      cwd: import.meta.dirname,
+      env: { CARAVAN_RPC_PEER_CONFORMANCE: `http://127.0.0.1:${port}`, CARAVAN_RPC_TOKEN_CONFORMANCE: "t" },
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    let stdout = "";
+    child.stdout.setEncoding("utf-8");
+    child.stdout.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
+    tcp.close();
+    redirectServer.close();
+    return { code, stdout, peerHits, redirectHits };
+  }
+
+  const non200 = loadNon200Vectors();
+  test("covers all shared non-200 call vectors", () => {
+    assert.ok(non200.length >= 39, `expected at least 39 non-200 vectors, got ${non200.length}`);
+  });
+
+  for (const vec of non200) {
+    test(`shared non-200 vector ${vec.id}`, async () => {
+      const res = await runRawFault(vec.peer_fault!);
+      assert.equal(res.code, 0, `${vec.id}: exit code`);
+      assert.equal(res.peerHits, 1, `${vec.id}: expected exactly 1 request`);
+      assert.equal(res.redirectHits, 0, `${vec.id}: redirect target must not be contacted`);
+      assert.match(res.stdout, /^[^\n]*\n$/, `${vec.id}: single JSON line`);
+      const outcome = JSON.parse(res.stdout) as Record<string, unknown>;
+      assert.equal(outcome["outcome"], vec.expect.outcome, `${vec.id}: outcome`);
+      if (vec.expect.category !== undefined) {
+        assert.equal(outcome["category"], vec.expect.category, `${vec.id}: category`);
+      }
+      if (vec.expect.status !== undefined) {
+        assert.equal(outcome["status"], vec.expect.status, `${vec.id}: status`);
+      }
+      if (vec.expect.code !== undefined) {
+        assert.equal(outcome["code"], vec.expect.code, `${vec.id}: code`);
+      }
+      if (vec.expect.message !== undefined) {
+        assert.equal(outcome["message"], vec.expect.message, `${vec.id}: message`);
+      }
+      if (outcome["code"] === "") {
+        assert.equal(typeof outcome["message"], "string", `${vec.id}: fallback message type`);
+        assert.ok([...(outcome["message"] as string)].length <= 512, `${vec.id}: fallback message exceeds 512 chars`);
+      }
+    });
+  }
 });

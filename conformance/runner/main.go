@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/paulxiep/caravan/conformance/peer"
 	"github.com/paulxiep/caravan/conformance/wire"
@@ -296,7 +297,14 @@ func runSelfTest(suite *peer.VectorSuite, vectorsPath string, bareCases []Provid
 	if len(callVectors) == 0 {
 		return errors.New("vector suite contains no call vectors")
 	}
+	redirectRec := peer.NewRequestRecorder(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	redirectTS := httptest.NewServer(redirectRec)
+	defer redirectTS.Close()
+
 	faultPeer := peer.NewFaultPeer(upstreamSrv, callVectors)
+	faultPeer.SetRedirectTargetURL(redirectTS.URL + "/target")
 	faultTS := httptest.NewServer(faultPeer)
 	defer faultTS.Close()
 
@@ -304,7 +312,7 @@ func runSelfTest(suite *peer.VectorSuite, vectorsPath string, bareCases []Provid
 	if err := peer.RunGoClientDriver(faultTS.URL, vectorsPath, false, false, &out); err != nil {
 		return fmt.Errorf("go client driver: %w", err)
 	}
-	if err := verifyClientRun(suite, asCalls(callVectors), faultPeer, out.Bytes(), peer.InterfaceName, nil, nil); err != nil {
+	if err := verifyClientRun(suite, asCalls(callVectors), faultPeer, redirectRec, out.Bytes(), peer.InterfaceName, nil, nil); err != nil {
 		return err
 	}
 	return verifyDownstreamRequests(suite.SharedToken, callVectors, downstreamRec)
@@ -426,8 +434,8 @@ func runServerVectors(suite *peer.VectorSuite, baseURL string, hasForwardPeer bo
 				if err != nil {
 					return fmt.Errorf("%s: invalid health error envelope (%s): %w", v.ID, body, err)
 				}
-				if v.Expect.Code != "" && code != v.Expect.Code {
-					return fmt.Errorf("%s: expected health error.code %q, got %q", v.ID, v.Expect.Code, code)
+				if v.Expect.Code != nil && code != *v.Expect.Code {
+					return fmt.Errorf("%s: expected health error.code %q, got %q", v.ID, *v.Expect.Code, code)
 				}
 			}
 			if strings.Contains(body, peer.InterfaceName) {
@@ -476,11 +484,15 @@ func runServerVectors(suite *peer.VectorSuite, baseURL string, hasForwardPeer bo
 				if err != nil {
 					return fmt.Errorf("%s: invalid error envelope (%s): %w", v.ID, body, err)
 				}
-				if code != v.Expect.Code {
-					return fmt.Errorf("%s: expected error.code %q, got %q (%s)", v.ID, v.Expect.Code, code, body)
+				if v.Expect.Code == nil || code != *v.Expect.Code {
+					wantCode := ""
+					if v.Expect.Code != nil {
+						wantCode = *v.Expect.Code
+					}
+					return fmt.Errorf("%s: expected error.code %q, got %q (%s)", v.ID, wantCode, code, body)
 				}
-				if v.Expect.Message != "" && msg != v.Expect.Message {
-					return fmt.Errorf("%s: expected error.message %q, got %q (%s)", v.ID, v.Expect.Message, msg, body)
+				if v.Expect.Message != nil && msg != *v.Expect.Message {
+					return fmt.Errorf("%s: expected error.message %q, got %q (%s)", v.ID, *v.Expect.Message, msg, body)
 				}
 				if err := d.checkRefusal(code, msg, headerValue(headers, wire.HeaderInterface)); err != nil {
 					return fmt.Errorf("%s: %w", v.ID, err)
@@ -661,7 +673,14 @@ func runClientCmd(suite *peer.VectorSuite, vectorsPath, cmdStr string, d *descri
 	if len(calls) == 0 {
 		return errors.New("vector suite contains no call vectors")
 	}
+	redirectRec := peer.NewRequestRecorder(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	redirectTS := httptest.NewServer(redirectRec)
+	defer redirectTS.Close()
+
 	faultPeer := peer.NewFaultPeer(upstreamSrv, vectorsOf(calls))
+	faultPeer.SetRedirectTargetURL(redirectTS.URL + "/target")
 	faultTS := httptest.NewServer(faultPeer)
 	defer faultTS.Close()
 
@@ -669,7 +688,7 @@ func runClientCmd(suite *peer.VectorSuite, vectorsPath, cmdStr string, d *descri
 	if err != nil {
 		return err
 	}
-	if err := verifyClientRun(suite, calls, faultPeer, stdout, callerHeader, d, d.callerDescription()); err != nil {
+	if err := verifyClientRun(suite, calls, faultPeer, redirectRec, stdout, callerHeader, d, d.callerDescription()); err != nil {
 		return err
 	}
 	return verifyDownstreamRequestsAs(suite.SharedToken, vectorsOf(calls), downstreamRec, onwardHeader)
@@ -781,7 +800,7 @@ func runPair(suite *peer.VectorSuite, vectorsPath, spec string, startupTimeout t
 
 // verifyClientRun checks a driver's outcome lines and the requests the fault
 // peer recorded, each carrying callerHeader as X-Caravan-Rpc-Interface.
-func verifyClientRun(suite *peer.VectorSuite, calls []resolvedCall, fp *peer.FaultPeer, stdout []byte, callerHeader string, d *describedRun, argDesc *description.Description) error {
+func verifyClientRun(suite *peer.VectorSuite, calls []resolvedCall, fp *peer.FaultPeer, redirectRec *peer.RequestRecorder, stdout []byte, callerHeader string, d *describedRun, argDesc *description.Description) error {
 	outcomes, err := parseDriverOutcomes(stdout)
 	if err != nil {
 		return err
@@ -792,6 +811,11 @@ func verifyClientRun(suite *peer.VectorSuite, calls []resolvedCall, fp *peer.Fau
 	recorded := fp.Recorded()
 	if len(recorded) != len(calls) {
 		return fmt.Errorf("reference peer received %d HTTP request(s), expected %d (zero retries)", len(recorded), len(calls))
+	}
+	if redirectRec != nil {
+		if hits := redirectRec.Recorded(); len(hits) != 0 {
+			return fmt.Errorf("redirect target received %d HTTP request(s), expected 0 (redirects must never be followed)", len(hits))
+		}
 	}
 
 	for i, c := range calls {
@@ -947,11 +971,11 @@ func verifyRecordedServerResponseWith(v peer.Vector, ex peer.RecordedExchange, d
 	if err != nil {
 		return fmt.Errorf("%s: server %d error envelope: %w (%s)", v.ID, ex.ResponseStatus, err, string(ex.ResponseBody))
 	}
-	if v.Expect.Code != "" && code != v.Expect.Code {
-		return fmt.Errorf("%s: server error.code mismatch: want %q, got %q", v.ID, v.Expect.Code, code)
+	if v.Expect.Code != nil && code != *v.Expect.Code {
+		return fmt.Errorf("%s: server error.code mismatch: want %q, got %q", v.ID, *v.Expect.Code, code)
 	}
-	if v.Expect.Message != "" && msg != v.Expect.Message {
-		return fmt.Errorf("%s: server error.message mismatch: want %q, got %q", v.ID, v.Expect.Message, msg)
+	if v.Expect.Message != nil && msg != *v.Expect.Message {
+		return fmt.Errorf("%s: server error.message mismatch: want %q, got %q", v.ID, *v.Expect.Message, msg)
 	}
 	if v.PeerFault == nil {
 		sent := ""
@@ -1167,11 +1191,16 @@ func assertOutcome(v peer.Vector, got peer.DriverOutcome) error {
 	if v.Expect.Status != 0 && got.Status != v.Expect.Status {
 		return fmt.Errorf("%s: expected status %d, got %d", v.ID, v.Expect.Status, got.Status)
 	}
-	if v.Expect.Code != "" && got.Code != v.Expect.Code {
-		return fmt.Errorf("%s: expected code %q, got %q", v.ID, v.Expect.Code, got.Code)
+	if v.Expect.Code != nil && got.Code != *v.Expect.Code {
+		return fmt.Errorf("%s: expected code %q, got %q", v.ID, *v.Expect.Code, got.Code)
 	}
-	if v.Expect.Message != "" && got.Message != v.Expect.Message {
-		return fmt.Errorf("%s: expected message %q, got %q", v.ID, v.Expect.Message, got.Message)
+	if v.Expect.Message != nil && got.Message != *v.Expect.Message {
+		return fmt.Errorf("%s: expected message %q, got %q", v.ID, *v.Expect.Message, got.Message)
+	}
+	if v.Expect.Status != 0 && v.Expect.Status != http.StatusOK && got.Code == "" {
+		if n := utf8.RuneCountInString(got.Message); n > 512 {
+			return fmt.Errorf("%s: non-200 fallback message length %d exceeds 512 characters", v.ID, n)
+		}
 	}
 	if expectDetailsOmitted(v) {
 		trimmed := bytes.TrimSpace(got.Details)
@@ -1312,32 +1341,152 @@ func jsonValuesEqual(a, b any) bool {
 	}
 }
 
+func decodeStrictString(raw json.RawMessage) (string, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '"' {
+		return "", errors.New("must be a JSON string")
+	}
+	var s string
+	if err := json.Unmarshal(trimmed, &s); err != nil {
+		return "", err
+	}
+	return s, nil
+}
+
 // decodeOutcome reads one line of a driver under the rules of a message, and
-// takes only the exact member names. encoding/json alone would repair broken
-// text, keep the last of two equal names and take a name in another letter
-// case for a field, and so hide what the driver wrote.
+// enforces exact per-outcome member names, types, and non-null required fields.
 func decodeOutcome(line []byte) (peer.DriverOutcome, error) {
 	var o peer.DriverOutcome
 	if err := wire.ValidateValueJSON(line); err != nil {
 		return o, err
 	}
+	trimmed := bytes.TrimSpace(line)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return o, errors.New("driver outcome line must be a JSON object")
+	}
 	var members map[string]json.RawMessage
-	if err := json.Unmarshal(line, &members); err != nil {
+	if err := json.Unmarshal(trimmed, &members); err != nil {
 		return o, err
 	}
-	for name, field := range map[string]any{
-		"id": &o.ID, "outcome": &o.Outcome, "result": &o.Result, "category": &o.Category, "status": &o.Status,
-		"code": &o.Code, "message": &o.Message, "details": &o.Details, "declared": &o.Declared,
-	} {
-		raw, ok := members[name]
-		if !ok {
-			continue
-		}
-		if err := json.Unmarshal(raw, field); err != nil {
-			return o, fmt.Errorf("%s: %w", name, err)
-		}
+	rawID, ok := members["id"]
+	if !ok {
+		return o, errors.New("missing required field \"id\"")
 	}
-	return o, nil
+	id, err := decodeStrictString(rawID)
+	if err != nil || strings.TrimSpace(id) == "" {
+		return o, errors.New("field \"id\" must be a non-empty JSON string")
+	}
+	o.ID = id
+
+	rawOutcome, ok := members["outcome"]
+	if !ok {
+		return o, errors.New("missing required field \"outcome\"")
+	}
+	outcomeStr, err := decodeStrictString(rawOutcome)
+	if err != nil {
+		return o, fmt.Errorf("outcome: %w", err)
+	}
+	o.Outcome = outcomeStr
+
+	switch outcomeStr {
+	case "ok":
+		rawRes, hasRes := members["result"]
+		if !hasRes {
+			return o, errors.New("ok outcome missing required field \"result\"")
+		}
+		if len(members) != 3 {
+			for k := range members {
+				if k != "id" && k != "outcome" && k != "result" {
+					return o, fmt.Errorf("unexpected field %q on ok outcome", k)
+				}
+			}
+		}
+		o.Result = rawRes
+		return o, nil
+
+	case "error":
+		for k := range members {
+			switch k {
+			case "id", "outcome", "category", "status", "code", "message", "details", "declared":
+			default:
+				return o, fmt.Errorf("unexpected field %q on error outcome", k)
+			}
+		}
+		rawCat, ok := members["category"]
+		if !ok {
+			return o, errors.New("error outcome missing required field \"category\"")
+		}
+		cat, err := decodeStrictString(rawCat)
+		if err != nil {
+			return o, fmt.Errorf("category: %w", err)
+		}
+		switch cat {
+		case "remote", "contract", "auth", "transport":
+		default:
+			return o, fmt.Errorf("invalid error category %q", cat)
+		}
+		o.Category = cat
+
+		rawStatus, ok := members["status"]
+		if !ok {
+			return o, errors.New("error outcome missing required field \"status\"")
+		}
+		stVal, err := wire.ParseSafeInt(rawStatus)
+		if err != nil {
+			return o, fmt.Errorf("status: must be a JSON integer: %w", err)
+		}
+		if stVal != 0 && (stVal < 100 || stVal > 599) {
+			return o, fmt.Errorf("status: out of HTTP range (%d)", stVal)
+		}
+		o.Status = int(stVal)
+
+		rawCode, ok := members["code"]
+		if !ok {
+			return o, errors.New("error outcome missing required field \"code\"")
+		}
+		code, err := decodeStrictString(rawCode)
+		if err != nil {
+			return o, fmt.Errorf("code: %w", err)
+		}
+		if cat == "remote" && code == "" {
+			return o, errors.New("remote error outcome requires non-empty \"code\"")
+		}
+		o.Code = code
+
+		rawMsg, ok := members["message"]
+		if !ok {
+			return o, errors.New("error outcome missing required field \"message\"")
+		}
+		msg, err := decodeStrictString(rawMsg)
+		if err != nil {
+			return o, fmt.Errorf("message: %w", err)
+		}
+		o.Message = msg
+
+		if rawDetails, hasDetails := members["details"]; hasDetails {
+			dTrim := bytes.TrimSpace(rawDetails)
+			if cat != "remote" && !bytes.Equal(dTrim, []byte("null")) {
+				return o, fmt.Errorf("non-null \"details\" is only permitted on remote errors, got category %q", cat)
+			}
+			o.Details = rawDetails
+		}
+
+		if rawDecl, hasDecl := members["declared"]; hasDecl {
+			if cat != "remote" {
+				return o, fmt.Errorf("\"declared\" is only permitted on remote errors, got category %q", cat)
+			}
+			dTrim := bytes.TrimSpace(rawDecl)
+			if !bytes.Equal(dTrim, []byte("true")) && !bytes.Equal(dTrim, []byte("false")) {
+				return o, errors.New("\"declared\" must be a JSON boolean")
+			}
+			b := bytes.Equal(dTrim, []byte("true"))
+			o.Declared = &b
+		}
+		return o, nil
+
+	default:
+		return o, fmt.Errorf("invalid outcome %q (expected \"ok\" or \"error\")", outcomeStr)
+	}
 }
 
 func parseDriverOutcomes(stdout []byte) ([]peer.DriverOutcome, error) {

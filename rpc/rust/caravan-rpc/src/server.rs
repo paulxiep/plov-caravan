@@ -52,7 +52,7 @@ use crate::codec::{
     CODE_PAYLOAD_TOO_LARGE, CODE_UNAUTHENTICATED, CODE_UNAVAILABLE, CODE_UNKNOWN_INTERFACE,
     CODE_UNKNOWN_METHOD, CODE_UNSUPPORTED_VERSION, EnvelopeError, HEADER_AUTHORIZATION,
     HEADER_INTERFACE, HEADER_TRACEPARENT, HEADER_TRACESTATE, HEADER_WIRE_VERSION, HEALTH_PATH,
-    PATH_PREFIX, WIRE_VERSION, decode_request_envelope, is_json_content_type,
+    PATH_PREFIX, WIRE_VERSION, decode_request_envelope, is_json_content_type_bytes,
 };
 use crate::errors::RpcRemoteError;
 use crate::interface::digest::sha256;
@@ -593,11 +593,11 @@ async fn check_and_serve(
         }
     };
 
-    let ct_hdr = parts
+    let ct_ok = parts
         .headers
         .get(axum::http::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok());
-    if !is_json_content_type(ct_hdr) {
+        .is_some_and(|v| is_json_content_type_bytes(v.as_bytes()));
+    if !ct_ok {
         return (
             wire_error(
                 StatusCode::BAD_REQUEST,
