@@ -9,8 +9,8 @@ import (
 	"github.com/paulxiep/caravan/wagons"
 )
 
-// ListWagons lists the wagons declared in the Python, Rust, TypeScript and
-// JavaScript source below opts.Dir of root, by the rules of wire/wagons.md. It
+// ListWagons lists the wagons declared in the Python, Rust, TypeScript,
+// JavaScript and Go source below opts.Dir of root, by the rules of wire/wagons.md. It
 // only reads files: it runs nothing, builds nothing and uses no network.
 //
 // Anything wrong with the tree, the starting directory included, is a

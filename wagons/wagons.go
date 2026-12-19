@@ -41,8 +41,8 @@ type List struct {
 type Wagon struct {
 	// Interface is the wagon's name.
 	Interface string
-	// Language is the language of the file: "python", "rust", "typescript" or
-	// "javascript".
+	// Language is the language of the file: "python", "rust", "typescript",
+	// "javascript" or "go".
 	Language string
 	// File is the file holding the marker, relative to Root.
 	File string

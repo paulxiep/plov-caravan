@@ -112,7 +112,7 @@ describe("the request", () => {
 
   test("a refusal is made once: one request each, never retried", async () => {
     const s = await raw(500, '{"ok":false,"error":{"code":"internal","message":"boom"}}');
-    await assert.rejects(connect(s.url)["clear"]!(), transport(500, /HTTP 500: boom/));
+    await assert.rejects(connect(s.url)["clear"]!(), transport(500, /^boom$/));
     await assert.rejects(connect(s.url)["clear"]!(), (e) => e instanceof RpcTransportError && e.code === "internal");
     assert.equal(s.requests.length, 2);
   });
@@ -239,7 +239,7 @@ describe("the answer", () => {
 
   test("401 is an auth error, even with a body that is no JSON", async () => {
     const s = await raw(401, "nope", {});
-    await assert.rejects(connect(s.url)["clear"]!(), (e) => e instanceof RpcAuthError && e.status === 401 && e.code === "unauthenticated" && e.message === "nope");
+    await assert.rejects(connect(s.url)["clear"]!(), (e) => e instanceof RpcAuthError && e.status === 401 && e.code === "" && e.message === "nope");
   });
 
   for (const status of [400, 404, 413]) {

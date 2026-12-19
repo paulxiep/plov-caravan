@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"wagons.source-malformed","column":1,"file":"broken.go","line":3,"message":"the file cannot be read as Go: a comment is not closed","severity":"error"}],"excluded":[],"format":"build.caravanserai.wagons","root":".","schemaVersion":"0.1.0","wagons":[]}

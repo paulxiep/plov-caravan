@@ -352,15 +352,24 @@ def test_an_error_deep_inside_is_reported_once(hint):
     assert len(message) < 4000
 
 
-def test_an_error_at_every_leaf_is_counted_not_listed():
-    raw = {"deep": objects(60), "leaves": [7] * 5000}
+@pytest.mark.parametrize("depth", [2, 60])
+def test_an_error_at_every_leaf_is_counted_not_listed(depth):
+    raw = {"deep": objects(depth), "leaves": [7] * 5000}
 
     class Wide(BaseModel):
         deep: Tree
         leaves: list[str]
 
-    with pytest.raises(BadArgumentError, match="^v: 5000 errors$"):
+    with pytest.raises(BadArgumentError) as refused:
         _codec.from_wire_json(raw, Wide, "v")
+    message = str(refused.value)
+    assert "5000 validation errors" in message, message
+    assert "showing first 5" in message, message
+    for idx in range(5):
+        assert f"v.leaves[{idx}]" in message, message
+    assert "v.leaves[5]" not in message, message
+    assert "and 4995 more" in message, message
+    assert len(message) < 2048, len(message)
 
 
 _tenant: contextvars.ContextVar[str] = contextvars.ContextVar("tenant", default="none")

@@ -1,5 +1,5 @@
 {
   "dir": ["."],
   "exclude": [],
-  "shows": "A Go folder adds nothing, and neither does a TypeScript file that does not name the generated-code package: a file is read only in a language the list reads, and a description only when a marker names it."
+  "shows": "A Java folder adds nothing and none of its files is opened; Go and TypeScript files that do not name a generated-code package are opened and add nothing; descriptions beside sources are never opened unless a marker names them."
 }

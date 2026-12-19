@@ -329,9 +329,21 @@ func (s *VersionSuite) checkAgainst(suite *peer.VectorSuite) error {
 		}
 	}
 	for _, set := range s.Callers {
+		seenRef := make(map[string]bool, len(set.Refs))
 		for _, id := range set.Refs {
 			if v, ok := byID[id]; !ok || v.Kind != "call" {
 				return fmt.Errorf("call set %s refers to %q, which is not a call vector of the bare suite", set.Caller, id)
+			}
+			if seenRef[id] {
+				return fmt.Errorf("call set %s refers to %q more than once", set.Caller, id)
+			}
+			seenRef[id] = true
+		}
+		if set.Caller == s.Provider {
+			for _, v := range suite.Vectors {
+				if v.Kind == "call" && !seenRef[v.ID] {
+					return fmt.Errorf("call set %s is missing bare call vector %q in refs", set.Caller, v.ID)
+				}
 			}
 		}
 		for _, v := range set.Vectors {

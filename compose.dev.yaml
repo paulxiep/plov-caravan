@@ -3,13 +3,44 @@
 # removes all containers, named volumes, and Compose-built service images cleanly.
 name: caravan-dev
 
+volumes:
+  go_sdk_offline:
+
 services:
+  verify-go-sdk-offline:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    network_mode: "none"
+    volumes:
+      - .:/src:ro
+      - go_sdk_offline:/out
+    command:
+      - sh
+      - -eu
+      - -c
+      - |
+        rm -rf /workspace && mkdir -p /workspace
+        if [ -d /src/.git ] || [ -f /src/.git ]; then
+          git -c safe.directory=/src -C /src ls-files -z --cached --others --exclude-standard \
+            | tar -C /src --null -T - -cf - \
+            | tar -C /workspace -xf -
+        else
+          cp -a /src/. /workspace/
+        fi
+        cd /workspace
+        sh conformance/consumers/go-sdk/scenario.sh /workspace /src /out
+
   verify:
     build:
       context: .
       dockerfile: Dockerfile.dev
+    depends_on:
+      verify-go-sdk-offline:
+        condition: service_completed_successfully
     volumes:
       - .:/src:ro
+      - go_sdk_offline:/go-sdk-offline:ro
     command:
       - sh
       - -eu
@@ -30,11 +61,45 @@ services:
         go -C conformance/wire vet ./...
         go -C conformance/wire test -race -v ./...
 
-        # 2. Verify independent_driver uses only Go stdlib (zero caravan/conformance imports).
+        # 2. Verify independent_driver uses only Go stdlib (zero caravan/conformance imports),
+        #    and peer/runner import zero rpc/go packages.
         if go -C conformance list -f '{{join .Deps "\n"}}' ./testdata/independent_driver | grep -q 'github.com/paulxiep/caravan'; then
           echo "FAIL: independent_driver imported a caravan package" >&2
           exit 1
         fi
+        for pkg in ./testdata/independent_driver ./peer ./runner; do
+          if go -C conformance list -f '{{join .Deps "\n"}}' "$$pkg" | grep -q 'github.com/paulxiep/caravan/rpc/go'; then
+            echo "FAIL: $$pkg imported rpc/go" >&2
+            exit 1
+          fi
+        done
+
+        # 2a. Verify rpc/go has zero committed replace directives, builds/vets/tests cleanly
+        #     against the working tree via an ephemeral modfile, and imports conformance/wire
+        #     with zero compiler/HCL/YAML/wagons packages.
+        if grep -nE '^[[:space:]]*replace[[:space:]]' rpc/go/go.mod; then
+          echo "FAIL: rpc/go/go.mod contains a replace directive" >&2
+          exit 1
+        fi
+        cp rpc/go/go.mod /tmp/rpc-go-local.mod && cp rpc/go/go.sum /tmp/rpc-go-local.sum
+        go mod edit -replace github.com/paulxiep/caravan/conformance/wire=/workspace/conformance/wire /tmp/rpc-go-local.mod
+        GOWORK=off go -C rpc/go vet -modfile=/tmp/rpc-go-local.mod ./...
+        GOWORK=off go -C rpc/go test -race -modfile=/tmp/rpc-go-local.mod ./...
+        GOWORK=off go -C rpc/go list -modfile=/tmp/rpc-go-local.mod -f '{{join .Deps "\n"}}' ./... > /tmp/rpc-go-deps.txt
+        grep -qx 'github.com/paulxiep/caravan/conformance/wire' /tmp/rpc-go-deps.txt || { echo "FAIL: rpc/go does not import conformance/wire" >&2; exit 1; }
+        if grep -E '(hcl|yaml|internal/wagons|internal/compiler)' /tmp/rpc-go-deps.txt; then
+          echo "FAIL: rpc/go imported forbidden compiler/wagons packages" >&2
+          exit 1
+        fi
+        GOWORK=off go -C rpc/go build -modfile=/tmp/rpc-go-local.mod -o /tmp/caravan-gen-go ./cmd/caravan-gen-go
+        cmp conformance/testdata/descriptions/conformance-1.2.0.interface.json conformance/drivers/go/provider/conformance-1.2.0.interface.json
+        (cd conformance/drivers/go/provider && /tmp/caravan-gen-go --check conformance-1.2.0.interface.json)
+        for v in 1.1.0 1.2.0 1.3.0; do
+          d=$$(printf '%s' "$$v" | tr '.' '_')
+          cmp "conformance/testdata/descriptions/conformance-$$v.interface.json" "conformance/drivers/go/callers/v$$d/conformance-$$v.interface.json"
+          (cd "conformance/drivers/go/callers/v$$d" && /tmp/caravan-gen-go --caller --check "conformance-$$v.interface.json")
+        done
+        (cd conformance/drivers/go/unprovided && /tmp/caravan-gen-go --package unprovided --check unprovided.interface.json)
 
         # 2b. Verify the SDK-free TypeScript caller: Node 26 from the pinned image, the pnpm its manifest names, frozen install, strict types, no runtime dependency.
         node --version | grep -Eq '^v26\.'
@@ -167,6 +232,33 @@ services:
         done
         echo "OK: a wrong identity fails the start-up process run"
 
+        # 3e. Build Go conformance drivers and run Go typed callers (1.2.0, 1.1.0, 1.3.0) against the reference fault
+        #     peer plus the SDK-free independent driver against the Go described provider.
+        go -C conformance build -o /tmp/conformance-go-client ./drivers/go/cmd/client
+        go -C conformance build -o /tmp/conformance-go-server ./drivers/go/cmd/server
+        go -C conformance build -o /tmp/conformance-go-startup ./drivers/go/cmd/startup_fixture
+        go -C conformance build -o /tmp/conformance-go-startup-caller ./drivers/go/cmd/startup_caller
+        for c in 1.2.0 1.1.0 1.3.0; do
+          /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --caller-description $$D/conformance-$$c.interface.json --typed-caller \
+            --client-cmd "/tmp/conformance-go-client --version $$c"
+        done
+        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json \
+          --pair "go:/tmp/independent-driver --description $$D/conformance-1.2.0.interface.json=go:/tmp/conformance-go-server"
+
+        # 3f. Described run with Go serving: the Go provider of Conformance at 1.2.0 answers the provider cases, every
+        #     start-up process case passes against the Go start-up fixture, and two wrong identities fail with interface-mismatch.
+        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --server-cmd "/tmp/conformance-go-server"
+        /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json \
+          --description $$D/conformance-1.2.0.interface.json --startup-cmd "/tmp/conformance-go-startup"
+        for d in $$D/conformance-1.3.0.interface.json /tmp/conformance-2.0.0.interface.json; do
+          if /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json --startup-wait 1s \
+            --description $$d --startup-cmd "/tmp/conformance-go-startup" > /tmp/wrong-identity.log 2>&1; then
+            echo "FAIL: the Go start-up cases passed with the identity of $$d" >&2; exit 1
+          fi
+          grep -q 'interface-mismatch' /tmp/wrong-identity.log
+        done
+        echo "OK: a wrong identity fails the Go start-up process run"
+
         # 4. Install Python SDK from checkout and run lint + unit/integration tests.
         pip install --no-deps --no-build-isolation ./rpc/python
         ruff check --target-version py312 --select E,F,W,B,UP --ignore E501 rpc/python conformance/drivers/python
@@ -182,8 +274,7 @@ services:
           --startup-cmd "/opt/venv/bin/python /workspace/conformance/drivers/python/startup_fixture.py"
 
         # 5c. Described run with Python: the described provider at 1.2.0 passes the provider cases; each generated caller
-        #     (built from its own description, identity built in) calls the Go peer as a typed caller, which runs the
-        #     declared-error and result-decoding calls for the first time; each calls the Python provider as a pair.
+        #     (built from its own description, identity built in) calls the Go peer as a typed caller, scripted faults included.
         DP=/workspace/conformance/drivers/python/described
         PY=/opt/venv/bin/python
         /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json \
@@ -191,8 +282,6 @@ services:
         for c in 1.2.0 1.1.0 1.3.0; do
           /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --caller-description $$D/conformance-$$c.interface.json --typed-caller \
             --client-cmd "$$PY $$DP/client_driver.py --caller-dir $$DP/callers/$$c"
-          /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --caller-description $$D/conformance-$$c.interface.json --typed-caller \
-            --pair "py:$$PY $$DP/client_driver.py --caller-dir $$DP/callers/$$c=py:$$PY $$DP/server.py"
         done
 
         # 5d. The generated callers: strict type check, and generating again from each description gives the committed bytes.
@@ -215,7 +304,7 @@ services:
         PMIN=$$(sed -n 's/^ *"pydantic>=\([0-9.]*\),.*/\1/p' rpc/python/pyproject.toml)
         pip install --quiet --target /tmp/pydantic-minimum "pydantic==$$PMIN"
         PYTHONPATH=/tmp/pydantic-minimum python -c "import sys, pydantic; got = [int(p) for p in pydantic.VERSION.split('.')]; want = [int(p) for p in sys.argv[1].split('.')]; want += [0] * (len(got) - len(want)); print('pydantic', pydantic.VERSION, 'from', pydantic.__file__); sys.exit(0 if got == want else 'imported pydantic ' + pydantic.VERSION + ', not ' + sys.argv[1])" "$$PMIN"
-        PYTHONPATH=/tmp/pydantic-minimum pytest -q -p no:cacheprovider rpc/python/tests/test_interface_depth.py rpc/python/tests/test_interface_depth_parity.py rpc/python/tests/test_json_text.py
+        PYTHONPATH=/tmp/pydantic-minimum pytest -q -p no:cacheprovider rpc/python/tests/test_interface_depth.py rpc/python/tests/test_interface_depth_parity.py rpc/python/tests/test_json_text.py rpc/python/tests/test_bounded_validation_errors.py
 
         # 6. Verify Rust SDK across feature combinations and run workspace tests (including trybuild).
         #    Every Rust build from here on is made without debug information or incremental compilation: the verifier
@@ -288,7 +377,7 @@ services:
         #     no SDK, run the provider cases against the Rust provider: the version rule, presence in arguments, Step 5
         #     before Step 6, and the bare suite re-headed. The SDK-free independent driver calls it from the published
         #     description alone. The Rust caller, typed, calls the Go peer (declared errors, presence in results, the
-        #     fault cases) and the Rust provider as a pair.
+        #     fault cases).
         RD=/workspace/conformance/drivers/rust/target/debug
         /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json \
           --server-cmd "$$RD/conformance-rust-described-server"
@@ -296,8 +385,6 @@ services:
           --pair "go:/tmp/independent-driver --description $$D/conformance-1.2.0.interface.json=rs:$$RD/conformance-rust-described-server"
         /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --typed-caller \
           --client-cmd "$$RD/conformance-rust-described-client"
-        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --typed-caller \
-          --pair "rs:$$RD/conformance-rust-described-client=rs:$$RD/conformance-rust-described-server"
 
         # 8d, export. The described Rust provider's trait exports the published description: its export example, built
         #     with CARAVAN_EXPORT set in the drivers' target directory (reusing step 7's dependencies), writes the file
@@ -321,55 +408,99 @@ services:
         test "sha256:$${SUM%% *}" = "$$KIT" || { echo "FAIL: the Rust export's SHA-256 sha256:$${SUM%% *} is not the kit's digest $$KIT" >&2; exit 1; }
         echo "OK: the Rust export of Conformance@1.2.0 is the published file byte for byte, digest $$KIT"
 
-        # 8e. Described pairings across the SDKs: the Python caller generated from 1.2.0 calls the Rust provider, and the
-        #     Rust caller calls the Python described provider.
-        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --typed-caller \
-          --pair "py:$$PY $$DP/client_driver.py --caller-dir $$DP/callers/1.2.0=rs:$$RD/conformance-rust-described-server"
-        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --typed-caller \
-          --pair "rs:$$RD/conformance-rust-described-client=py:$$PY $$DP/server.py"
-
-        # 8f. The version rule across separately built processes: the Rust provider at 1.2.0 and the Python callers
-        #     generated from 1.1.0 and from 1.3.0, each built from its own description and run in its own process. The
-        #     runner checks the header each caller actually sent. The 1.1.0 caller is served, and its fail_logical, which
-        #     cannot send with_details, gets the default the 1.2.0 description declares (no details). The 1.3.0 caller
-        #     is refused 400 interface-mismatch with Conformance@1.2.0 named once as a token. Then a raw TCP request with
-        #     the 1.3.0 header and a body announced but never sent is answered with that refusal, so the provider read no
-        #     byte of the body; the same request with the 1.1.0 header gets no answer until its body is sent.
-        for c in 1.1.0 1.3.0; do
-          /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --caller-description $$D/conformance-$$c.interface.json --typed-caller \
-            --pair "py:$$PY $$DP/client_driver.py --caller-dir $$DP/callers/$$c=rs:$$RD/conformance-rust-described-server"
+        # 8e. Data-driven 16-pair described matrix across all four SDKs ({go, py, rs, ts} x {go, py, rs, ts}), expanding
+        #     to 40 versioned runs (go/py/ts callers at 1.2.0, 1.1.0 and 1.3.0; rs caller at 1.2.0). The expanded pair and
+        #     run sets are machine-compared against the expected lists so no pair or version can be omitted or duplicated.
+        : > /tmp/described-pairs.actual
+        : > /tmp/described-runs.actual
+        for row in \
+          "go|go|1.2.0 1.1.0 1.3.0" \
+          "go|py|1.2.0 1.1.0 1.3.0" \
+          "go|rs|1.2.0 1.1.0 1.3.0" \
+          "go|ts|1.2.0 1.1.0 1.3.0" \
+          "py|go|1.2.0 1.1.0 1.3.0" \
+          "py|py|1.2.0 1.1.0 1.3.0" \
+          "py|rs|1.2.0 1.1.0 1.3.0" \
+          "py|ts|1.2.0 1.1.0 1.3.0" \
+          "rs|go|1.2.0" \
+          "rs|py|1.2.0" \
+          "rs|rs|1.2.0" \
+          "rs|ts|1.2.0" \
+          "ts|go|1.2.0 1.1.0 1.3.0" \
+          "ts|py|1.2.0 1.1.0 1.3.0" \
+          "ts|rs|1.2.0 1.1.0 1.3.0" \
+          "ts|ts|1.2.0 1.1.0 1.3.0"
+        do
+          old_ifs="$$IFS"; IFS='|'; set -- $$row; IFS="$$old_ifs"
+          client_lang="$$1"; server_lang="$$2"; versions="$$3"
+          printf '%s->%s\n' "$$client_lang" "$$server_lang" >> /tmp/described-pairs.actual
+          case "$$server_lang" in
+            go) server_cmd="/tmp/conformance-go-server" ;;
+            py) server_cmd="$$PY $$DP/server.py" ;;
+            rs) server_cmd="$$RD/conformance-rust-described-server" ;;
+            ts) server_cmd="/usr/local/bin/node $$TD/server.ts" ;;
+            *) echo "FAIL: unknown server language $$server_lang" >&2; exit 1 ;;
+          esac
+          for c in $$versions; do
+            printf '%s->%s@%s\n' "$$client_lang" "$$server_lang" "$$c" >> /tmp/described-runs.actual
+            case "$$client_lang" in
+              go) client_cmd="/tmp/conformance-go-client --version $$c" ;;
+              py) client_cmd="$$PY $$DP/client_driver.py --caller-dir $$DP/callers/$$c" ;;
+              rs) client_cmd="$$RD/conformance-rust-described-client" ;;
+              ts) client_cmd="/usr/local/bin/node $$TD/client_driver.ts --caller-dir $$TD/callers/$$c" ;;
+              *) echo "FAIL: unknown client language $$client_lang" >&2; exit 1 ;;
+            esac
+            if [ "$$client_lang" = "rs" ]; then
+              /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --typed-caller \
+                --pair "$$client_lang:$$client_cmd=$$server_lang:$$server_cmd"
+            else
+              /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --caller-description $$D/conformance-$$c.interface.json --typed-caller \
+                --pair "$$client_lang:$$client_cmd=$$server_lang:$$server_cmd"
+            fi
+          done
         done
+        printf '%s\n' \
+          'go->go' 'go->py' 'go->rs' 'go->ts' \
+          'py->go' 'py->py' 'py->rs' 'py->ts' \
+          'rs->go' 'rs->py' 'rs->rs' 'rs->ts' \
+          'ts->go' 'ts->py' 'ts->rs' 'ts->ts' \
+          | LC_ALL=C sort > /tmp/described-pairs.expected
+        LC_ALL=C sort /tmp/described-pairs.actual > /tmp/described-pairs.actual.sorted
+        cmp /tmp/described-pairs.expected /tmp/described-pairs.actual.sorted || { echo "FAIL: described 16-pair matrix mismatch" >&2; exit 1; }
+        test "$$(wc -l < /tmp/described-pairs.actual)" -eq 16
+        : > /tmp/described-runs.expected.raw
+        for cl in go py ts; do
+          for sl in go py rs ts; do
+            for c in 1.1.0 1.2.0 1.3.0; do
+              printf '%s->%s@%s\n' "$$cl" "$$sl" "$$c" >> /tmp/described-runs.expected.raw
+            done
+          done
+        done
+        for sl in go py rs ts; do
+          printf 'rs->%s@1.2.0\n' "$$sl" >> /tmp/described-runs.expected.raw
+        done
+        LC_ALL=C sort /tmp/described-runs.expected.raw > /tmp/described-runs.expected
+        LC_ALL=C sort /tmp/described-runs.actual > /tmp/described-runs.actual.sorted
+        cmp /tmp/described-runs.expected /tmp/described-runs.actual.sorted || { echo "FAIL: described 40-run versioned matrix mismatch" >&2; exit 1; }
+        test "$$(wc -l < /tmp/described-runs.actual)" -eq 40
+        echo "OK: all 16 directed described pairs and 40 versioned runs passed"
+
+        # 8f. Unsent-body Step 5 check across Rust, TypeScript and Go described providers, and the 2 x 4 described
+        #     start-up pair matrix ({go, ts} callers x {rs, py, ts, go} providers).
         $$RD/conformance-rust-unsent-body --server-cmd $$RD/conformance-rust-described-server \
           --identity Conformance@1.2.0 --refused Conformance@1.3.0 --served Conformance@1.1.0
-
-        # 8f, TypeScript. The caller and provider with the other two SDKs, as start-up needs them: the caller, holding only
-        #     its settings, reaches the described Rust, Python and TypeScript providers; and the TypeScript listener
-        #     answers a refused interface header with the body announced and never sent, as in 8f.
-        for p in "$$RD/conformance-rust-described-server" "$$PY $$DP/server.py" "/usr/local/bin/node $$TD/server.ts"; do
-          /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json \
-            --startup-provider-cmd "$$p" --startup-caller-cmd "/usr/local/bin/node $$TD/startup_caller.ts"
-        done
         printf '#!/bin/sh\nexec /usr/local/bin/node %s/server.ts\n' "$$TD" > /tmp/typescript-server
         chmod +x /tmp/typescript-server
         $$RD/conformance-rust-unsent-body --server-cmd /tmp/typescript-server \
           --identity Conformance@1.2.0 --refused Conformance@1.3.0 --served Conformance@1.1.0
-
-        # 8f, TypeScript, typed. Every described pairing with TypeScript on either side, each caller in its own process: the
-        #     callers generated from 1.2.0, 1.1.0 and 1.3.0 with each provider, as in 8e and 8f. The 1.1.0 caller is
-        #     served, and the 1.3.0 caller is refused with the provider's identity named once.
-        pairs_of() {
-          for c in 1.2.0 1.1.0 1.3.0; do
-            /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --caller-description $$D/conformance-$$c.interface.json --typed-caller \
-              --pair "$$1/$$c=$$2"
+        $$RD/conformance-rust-unsent-body --server-cmd /tmp/conformance-go-server \
+          --identity Conformance@1.2.0 --refused Conformance@1.3.0 --served Conformance@1.1.0
+        for caller in "/tmp/conformance-go-startup-caller" "/usr/local/bin/node $$TD/startup_caller.ts"; do
+          for p in "$$RD/conformance-rust-described-server" "$$PY $$DP/server.py" "/usr/local/bin/node $$TD/server.ts" "/tmp/conformance-go-server"; do
+            /tmp/conformance-runner --startup-vectors /workspace/conformance/vectors/startup.json \
+              --startup-provider-cmd "$$p" --startup-caller-cmd "$$caller"
           done
-        }
-        TS="ts:/usr/local/bin/node $$TD/client_driver.ts --caller-dir $$TD/callers"
-        pairs_of "$$TS" "rs:$$RD/conformance-rust-described-server"
-        pairs_of "$$TS" "py:$$PY $$DP/server.py"
-        pairs_of "$$TS" "ts:/usr/local/bin/node $$TD/server.ts"
-        pairs_of "py:$$PY $$DP/client_driver.py --caller-dir $$DP/callers" "ts:/usr/local/bin/node $$TD/server.ts"
-        /tmp/conformance-runner $$V --description $$D/conformance-1.2.0.interface.json --typed-caller \
-          --pair "rs:$$RD/conformance-rust-described-client=ts:/usr/local/bin/node $$TD/server.ts"
+        done
 
         # 8g. An SDK user's crate, built from a temporary directory outside both Cargo workspaces with the SDK as a path
         #     dependency: a hand-written described wagon whose types form cycles and a caller and provider generated from
@@ -419,9 +550,35 @@ services:
         GC=$$(mktemp -d)
         cp -R conformance/consumers/go/. "$$GC"
         (cd "$$GC" && go mod edit -require github.com/paulxiep/caravan@v0.0.0 -replace github.com/paulxiep/caravan=/workspace -replace github.com/paulxiep/caravan/conformance/wire=/workspace/conformance/wire && GOWORK=off go mod tidy && GOWORK=off go build -o /tmp/consumer .)
-        sh conformance/consumers/typescript/scenario.sh /workspace /tmp/caravan /tmp/consumer
+        sh conformance/consumers/typescript/scenario.sh /workspace /tmp/caravan /tmp/consumer /go-sdk-offline
 
         # 9b. Install the candidate with its declared dependencies. Go reads sibling
         #     modules from local Git history. Steps 9 and 9a exercise the current
         #     sources together, including any changes to conformance/wire.
         sh conformance/consumers/go/scenario.sh /workspace /src
+
+        # 9c. Verify the offline Go SDK consumer outputs handed off via go_sdk_offline:
+        #     checksums, caravan wagons CLI vs public Go API byte equality (1 go row for
+        #     Billing provider, 0 rows for Audit caller), and wagons.generated-stale on drift.
+        (cd /go-sdk-offline && sha256sum -c manifest.sha256)
+        (cd /go-sdk-offline && /tmp/caravan wagons --json orders) > /tmp/go-sdk-orders.cli.json
+        /tmp/consumer /go-sdk-offline orders > /tmp/go-sdk-orders.api.json
+        cmp -s /tmp/go-sdk-orders.cli.json /tmp/go-sdk-orders.api.json || { echo "FAIL: caravan wagons CLI and Go API bytes differ on /go-sdk-offline/orders" >&2; exit 1; }
+        grep -q '"interface":"Billing"' /tmp/go-sdk-orders.cli.json || { echo "FAIL: Billing provider row missing" >&2; exit 1; }
+        grep -q '"language":"go"' /tmp/go-sdk-orders.cli.json || { echo "FAIL: go language row missing" >&2; exit 1; }
+        if grep -q '"interface":"Audit"' /tmp/go-sdk-orders.cli.json; then
+          echo "FAIL: Audit caller unexpectedly listed as a provider row" >&2
+          exit 1
+        fi
+        (cd /go-sdk-offline && /tmp/caravan wagons --json caller) > /tmp/go-sdk-caller.cli.json
+        /tmp/consumer /go-sdk-offline caller > /tmp/go-sdk-caller.api.json
+        cmp -s /tmp/go-sdk-caller.cli.json /tmp/go-sdk-caller.api.json || { echo "FAIL: caravan wagons CLI and Go API bytes differ on /go-sdk-offline/caller" >&2; exit 1; }
+        if grep -q '"interface"' /tmp/go-sdk-caller.cli.json; then
+          echo "FAIL: caller-only module unexpectedly listed a provider row" >&2
+          exit 1
+        fi
+        if (cd /go-sdk-offline && /tmp/caravan wagons --json stale) > /tmp/go-sdk-stale.json 2>&1; then
+          echo "FAIL: stale Go description unexpectedly exited 0" >&2
+          exit 1
+        fi
+        grep -q '"code":"wagons.generated-stale"' /tmp/go-sdk-stale.json || { echo "FAIL: expected wagons.generated-stale; got $(cat /tmp/go-sdk-stale.json)" >&2; exit 1; }

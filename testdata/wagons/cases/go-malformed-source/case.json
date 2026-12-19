@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A Go file that names the generated-code package with an unclosed block comment in its head gives wagons.source-malformed."
+}

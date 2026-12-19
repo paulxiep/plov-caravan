@@ -72,10 +72,15 @@ type ContractError struct {
 	Status  int
 	Code    string
 	Message string
+	Cause   error
 }
 
 func (e *ContractError) Error() string {
 	return fmt.Sprintf("rpc contract error (HTTP %d %s): %s", e.Status, e.Code, e.Message)
+}
+
+func (e *ContractError) Unwrap() error {
+	return e.Cause
 }
 
 // AuthError represents an authentication failure (HTTP 401 unauthenticated).
@@ -83,10 +88,15 @@ type AuthError struct {
 	Status  int
 	Code    string
 	Message string
+	Cause   error
 }
 
 func (e *AuthError) Error() string {
 	return fmt.Sprintf("rpc auth error (HTTP %d %s): %s", e.Status, e.Code, e.Message)
+}
+
+func (e *AuthError) Unwrap() error {
+	return e.Cause
 }
 
 // TransportError represents a network, timeout, 5xx, or malformed-envelope failure.

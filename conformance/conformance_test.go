@@ -505,14 +505,22 @@ func runHelperBrokenDriver(args []string, sendOmitted, wrongCT bool) int {
 			continue
 		}
 		resp.Body.Close()
+		code := ""
+		if v.Expect.Code != nil {
+			code = *v.Expect.Code
+		}
+		msg := ""
+		if v.Expect.Message != nil {
+			msg = *v.Expect.Message
+		}
 		out := peer.DriverOutcome{
 			ID:       v.ID,
 			Outcome:  v.Expect.Outcome,
 			Result:   v.Expect.Result,
 			Category: v.Expect.Category,
 			Status:   v.Expect.Status,
-			Code:     v.Expect.Code,
-			Message:  v.Expect.Message,
+			Code:     code,
+			Message:  msg,
 			Details:  v.Expect.Details,
 		}
 		_ = enc.Encode(out)
@@ -544,14 +552,22 @@ func runHelperStdoutOnlyDriver(args []string) int {
 		if *skipForward && v.RequiresForwardPeer {
 			continue
 		}
+		code := ""
+		if v.Expect.Code != nil {
+			code = *v.Expect.Code
+		}
+		msg := ""
+		if v.Expect.Message != nil {
+			msg = *v.Expect.Message
+		}
 		_ = enc.Encode(peer.DriverOutcome{
 			ID:       v.ID,
 			Outcome:  v.Expect.Outcome,
 			Result:   v.Expect.Result,
 			Category: v.Expect.Category,
 			Status:   v.Expect.Status,
-			Code:     v.Expect.Code,
-			Message:  v.Expect.Message,
+			Code:     code,
+			Message:  msg,
 			Details:  v.Expect.Details,
 		})
 	}

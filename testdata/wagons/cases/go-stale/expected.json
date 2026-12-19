@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"wagons.generated-stale","column":1,"file":"caravan.sample.caravan.go","hint":"generate the module again","line":8,"message":"the module was generated from another version or other bytes of the description \"sample.interface.json\"","severity":"error"}],"excluded":[],"format":"build.caravanserai.wagons","root":".","schemaVersion":"0.1.0","wagons":[]}

@@ -19,7 +19,7 @@ use serde_json::{Map, Value};
 use crate::codec::{
     CODE_BAD_ARGUMENT, HEADER_AUTHORIZATION, HEADER_INTERFACE, HEADER_TRACEPARENT,
     HEADER_TRACESTATE, HEADER_WIRE_VERSION, ResponseEnvelope, WIRE_VERSION, encode_request_envelope,
-    is_json_content_type, parse_error_envelope, parse_response_envelope, path_for,
+    is_json_content_type_bytes, parse_error_envelope, parse_response_envelope, path_for,
 };
 use crate::errors::{
     CallFailure, RpcAuthError, RpcContractError, RpcError, RpcTransportError,
@@ -139,14 +139,48 @@ fn map_reqwest_error(e: reqwest::Error) -> RpcError {
     }
 }
 
+fn single_header_bytes<'a>(
+    headers: &'a reqwest::header::HeaderMap,
+    name: impl reqwest::header::AsHeaderName,
+) -> Option<&'a [u8]> {
+    let mut vals = headers.get_all(name).iter();
+    let first = vals.next()?;
+    if vals.next().is_some() {
+        return None;
+    }
+    Some(first.as_bytes())
+}
+
+fn single_header_str<'a>(
+    headers: &'a reqwest::header::HeaderMap,
+    name: impl reqwest::header::AsHeaderName,
+) -> Option<&'a str> {
+    let bytes = single_header_bytes(headers, name)?;
+    std::str::from_utf8(bytes).ok()
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    text.trim().chars().take(max_chars).collect()
+}
+
+fn map_non_200_status(status: u16, code: String, message: String) -> Reply {
+    match status {
+        401 => Err(RpcAuthError::new(401, code, message).into()),
+        400 | 404 | 413 => Err(RpcContractError::new(status, code, message).into()),
+        _ => Err(RpcTransportError::new(status, code, message).into()),
+    }
+}
+
 fn validate_and_map_response(
     status: u16,
     version_hdr: Option<&str>,
-    content_type_hdr: Option<&str>,
+    content_type_hdr: Option<&[u8]>,
     body: &[u8],
 ) -> Reply {
+    let trimmed_ver = version_hdr.map(|v| v.trim_matches([' ', '\t']));
+    let valid_ct = content_type_hdr.is_some_and(is_json_content_type_bytes);
     if status == 200 {
-        if version_hdr != Some(WIRE_VERSION) {
+        if trimmed_ver != Some(WIRE_VERSION) {
             return Err(RpcTransportError::new(
                 200,
                 "",
@@ -157,14 +191,14 @@ fn validate_and_map_response(
             )
             .into());
         }
-        if !is_json_content_type(content_type_hdr) {
+        if !valid_ct {
+            let ct_display = content_type_hdr
+                .map(|b| String::from_utf8_lossy(b).into_owned())
+                .unwrap_or_default();
             return Err(RpcTransportError::new(
                 200,
                 "",
-                format!(
-                    "missing or invalid Content-Type header (got {:?})",
-                    content_type_hdr.unwrap_or("")
-                ),
+                format!("missing or invalid Content-Type header (got {ct_display:?})"),
             )
             .into());
         }
@@ -175,13 +209,13 @@ fn validate_and_map_response(
         };
     }
 
-    let (code, message) = parse_error_envelope(body)
-        .unwrap_or_else(|| (String::new(), truncate_utf8_body(body, 512)));
-    match status {
-        401 => Err(RpcAuthError::new(401, code, message).into()),
-        400 | 404 | 413 => Err(RpcContractError::new(status, code, message).into()),
-        _ => Err(RpcTransportError::new(status, code, message).into()),
-    }
+    let (code, message) = if trimmed_ver == Some(WIRE_VERSION) && valid_ct {
+        parse_error_envelope(body)
+            .unwrap_or_else(|| (String::new(), truncate_utf8_body(body, 512)))
+    } else {
+        (String::new(), truncate_utf8_body(body, 512))
+    };
+    map_non_200_status(status, code, message)
 }
 
 /// The `X-Caravan-Rpc-Interface` value a caller of `interface` sends:
@@ -257,17 +291,22 @@ pub(crate) fn dispatch_sync_with_options(
         }
         let resp = req.send().map_err(map_reqwest_error)?;
         let status = resp.status().as_u16();
-        let ver_hdr = resp
-            .headers()
-            .get(HEADER_WIRE_VERSION)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
-        let ct_hdr = resp
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
-        let bytes = resp.bytes().map_err(map_reqwest_error)?;
+        let ver_hdr = single_header_str(resp.headers(), HEADER_WIRE_VERSION).map(str::to_owned);
+        let ct_hdr =
+            single_header_bytes(resp.headers(), reqwest::header::CONTENT_TYPE).map(<[u8]>::to_vec);
+        let bytes = match resp.bytes() {
+            Ok(b) => b,
+            Err(e) => {
+                if !e.is_timeout() && status != 200 {
+                    return map_non_200_status(
+                        status,
+                        String::new(),
+                        truncate_chars(&e.to_string(), 512),
+                    );
+                }
+                return Err(map_reqwest_error(e).into());
+            }
+        };
         validate_and_map_response(status, ver_hdr.as_deref(), ct_hdr.as_deref(), &bytes)
     };
 
@@ -327,17 +366,22 @@ pub(crate) async fn dispatch_async_with_options(
     let io_future = async move {
         let resp = req.send().await.map_err(map_reqwest_error)?;
         let status = resp.status().as_u16();
-        let ver_hdr = resp
-            .headers()
-            .get(HEADER_WIRE_VERSION)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
-        let ct_hdr = resp
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
-        let bytes = resp.bytes().await.map_err(map_reqwest_error)?;
+        let ver_hdr = single_header_str(resp.headers(), HEADER_WIRE_VERSION).map(str::to_owned);
+        let ct_hdr =
+            single_header_bytes(resp.headers(), reqwest::header::CONTENT_TYPE).map(<[u8]>::to_vec);
+        let bytes = match resp.bytes().await {
+            Ok(b) => b,
+            Err(e) => {
+                if !e.is_timeout() && status != 200 {
+                    return map_non_200_status(
+                        status,
+                        String::new(),
+                        truncate_chars(&e.to_string(), 512),
+                    );
+                }
+                return Err(map_reqwest_error(e).into());
+            }
+        };
         validate_and_map_response(status, ver_hdr.as_deref(), ct_hdr.as_deref(), &bytes)
     };
 
@@ -659,23 +703,25 @@ async fn execute_sigv4_call(
             }
         })?;
         let status = resp.status().as_u16();
-        let ver_hdr = resp
-            .headers()
-            .get(HEADER_WIRE_VERSION)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
-        let ct_hdr = resp
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
-        let bytes = resp.bytes().await.map_err(|e| {
-            if e.is_timeout() || tokio::time::Instant::now() >= deadline {
-                make_timeout_err_inner()
-            } else {
-                map_reqwest_error(e).into()
+        let ver_hdr = single_header_str(resp.headers(), HEADER_WIRE_VERSION).map(str::to_owned);
+        let ct_hdr =
+            single_header_bytes(resp.headers(), reqwest::header::CONTENT_TYPE).map(<[u8]>::to_vec);
+        let bytes = match resp.bytes().await {
+            Ok(b) => b,
+            Err(e) => {
+                if e.is_timeout() || tokio::time::Instant::now() >= deadline {
+                    return Err(make_timeout_err_inner());
+                }
+                if status != 200 {
+                    return map_non_200_status(
+                        status,
+                        String::new(),
+                        truncate_chars(&e.to_string(), 512),
+                    );
+                }
+                return Err(map_reqwest_error(e).into());
             }
-        })?;
+        };
         validate_and_map_response(status, ver_hdr.as_deref(), ct_hdr.as_deref(), &bytes)
     };
 
@@ -867,9 +913,13 @@ mod tests {
             let body = format!(
                 "{{\"ok\":false,\"error\":{{\"code\":\"E\",\"message\":\"m\",\"details\":{details}}}}}"
             );
-            let failure =
-                super::validate_and_map_response(200, Some("2"), Some("application/json"), body.as_bytes())
-                    .unwrap_err();
+            let failure = super::validate_and_map_response(
+                200,
+                Some("2"),
+                Some(b"application/json"),
+                body.as_bytes(),
+            )
+            .unwrap_err();
             let (error, text) = failure.into_parts();
             assert_eq!(text.as_deref(), Some(details));
             let RpcError::Remote(remote) = error else {
@@ -880,7 +930,7 @@ mod tests {
         let failure = super::validate_and_map_response(
             200,
             Some("2"),
-            Some("application/json"),
+            Some(b"application/json"),
             br#"{"ok":false,"error":{"code":"E","message":"m"}}"#,
         )
         .unwrap_err();
@@ -895,7 +945,7 @@ mod tests {
             content_type: Option<&str>,
             body: &[u8],
         ) -> Result<Box<str>, RpcError> {
-            super::validate_and_map_response(status, version, content_type, body)
+            super::validate_and_map_response(status, version, content_type.map(str::as_bytes), body)
                 .map_err(CallFailure::into_error)
         }
         let ok_res = validate_and_map_response(

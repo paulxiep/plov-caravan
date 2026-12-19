@@ -113,6 +113,10 @@ class StructBinding:
     ctor_params: tuple[CtorParamSpec, ...]
 
 
+_DC_FIELD_HINTS_CACHE: dict[tuple[type[Any], tuple[Any, ...]], tuple[tuple[str, str, Any], ...]] = {}
+_MODEL_FIELD_HINTS_CACHE: dict[type[Any], tuple[tuple[str, str, Any], ...]] = {}
+
+
 def _resolve_struct_hints(cls: type[Any]) -> dict[str, Any]:
     """Resolve PEP 563 and ``Annotated`` hints on a struct class."""
     module = inspect.getmodule(cls)
@@ -526,6 +530,7 @@ class DataclassAdapter:
         substitute_type_params: SubstituteParamsFn,
         read_field: Callable[[Any, str], Any],
         exact: bool,
+        type_args_key: Callable[[tuple[Any, ...]], Any] | None = None,
     ) -> list[WireMember]:
         """The declared wire-visible fields of ``target_cls`` in a dataclass instance."""
         binding = cls.bind(target_cls)
@@ -537,21 +542,41 @@ class DataclassAdapter:
             raise BadArgumentError(
                 f"{path}: {type(value).__name__} is not an exact match for {target_cls.__name__}"
             )
-        resolved = resolve_hints(target_cls)
-        mapping: dict[Any, Any] = {}
-        if type_args:
-            params = getattr(target_cls, "__type_params__", ()) or getattr(
-                target_cls, "__parameters__", ()
-            )
-            mapping = dict(zip(params, type_args, strict=False))
+        if not type_args:
+            cache_key: Any = target_cls
+        elif type_args_key is not None:
+            ak = type_args_key(type_args)
+            cache_key = None if ak is None else (target_cls, ak)
+        else:
+            try:
+                hash(type_args)
+            except TypeError:
+                cache_key = None
+            else:
+                cache_key = (target_cls, type_args)
+        field_specs = _DC_FIELD_HINTS_CACHE.get(cache_key) if cache_key is not None else None
+        if field_specs is None:
+            resolved = resolve_hints(target_cls)
+            mapping: dict[Any, Any] = {}
+            if type_args:
+                params = getattr(target_cls, "__type_params__", ()) or getattr(
+                    target_cls, "__parameters__", ()
+                )
+                mapping = dict(zip(params, type_args, strict=False))
+            built: list[tuple[str, str, Any]] = []
+            for wf in binding.wire_fields:
+                fhint = resolved.get(wf.py_name, Any)
+                if mapping:
+                    fhint = substitute_type_params(fhint, mapping)
+                built.append((wf.wire_name, wf.py_name, fhint))
+            field_specs = tuple(built)
+            if cache_key is not None:
+                _DC_FIELD_HINTS_CACHE[cache_key] = field_specs
 
-        members: list[WireMember] = []
-        for wf in binding.wire_fields:
-            fhint = resolved.get(wf.py_name, Any)
-            if mapping:
-                fhint = substitute_type_params(fhint, mapping)
-            members.append((wf.wire_name, read_field(value, wf.py_name), f"{path}.{wf.wire_name}", fhint))
-        return members
+        return [
+            (wire_name, read_field(value, py_name), f"{path}.{wire_name}", fhint)
+            for wire_name, py_name, fhint in field_specs
+        ]
 
     @classmethod
     def build_constructor(
@@ -854,13 +879,25 @@ class PydanticModelAdapter:
             raise BadArgumentError(
                 f"{path}: {type(value).__name__} is not an exact match for {target_cls.__name__}"
             )
-        resolved = resolve_hints(target_cls)
-        members: list[WireMember] = []
-        for wf in binding.wire_fields:
-            finfo = target_cls.model_fields[wf.py_name]
-            fhint = cls.model_field_hint(target_cls, wf.py_name, finfo, resolved)
-            members.append((wf.wire_name, read_field(value, wf.py_name), f"{path}.{wf.wire_name}", fhint))
-        return members
+        field_specs = _MODEL_FIELD_HINTS_CACHE.get(target_cls)
+        if field_specs is None:
+            resolved = resolve_hints(target_cls)
+            field_specs = tuple(
+                (
+                    wf.wire_name,
+                    wf.py_name,
+                    cls.model_field_hint(
+                        target_cls, wf.py_name, target_cls.model_fields[wf.py_name], resolved
+                    ),
+                )
+                for wf in binding.wire_fields
+            )
+            if getattr(target_cls, "__pydantic_complete__", True):
+                _MODEL_FIELD_HINTS_CACHE[target_cls] = field_specs
+        return [
+            (wire_name, read_field(value, py_name), f"{path}.{wire_name}", fhint)
+            for wire_name, py_name, fhint in field_specs
+        ]
 
     @classmethod
     def build_constructor(

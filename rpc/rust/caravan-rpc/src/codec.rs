@@ -106,42 +106,80 @@ pub fn is_interface_identifier(s: &str) -> bool {
     bytes.all(|b| b.is_ascii_alphanumeric())
 }
 
-/// Return `true` iff `ct` has media type `application/json` (case-insensitive,
-/// optional `; key=value` parameters allowed).
+/// Return `true` iff `ct` has media type `application/json` (ASCII
+/// case-insensitive, optional non-repeating RFC 9110 `; name=value` parameters
+/// allowed, including `obs-text` bytes `0x80..=0xFF` in quoted strings).
 pub fn is_json_content_type(ct: Option<&str>) -> bool {
-    let Some(raw) = ct else {
-        return false;
-    };
-    let (media_type, mut rest) = raw.split_at(raw.find(';').unwrap_or(raw.len()));
-    if !media_type.trim_matches([' ', '\t']).eq_ignore_ascii_case("application/json") {
+    ct.is_some_and(|raw| is_json_content_type_bytes(raw.as_bytes()))
+}
+
+/// Byte-level version of [`is_json_content_type`] for raw HTTP header values
+/// that may contain RFC 9110 `obs-text` bytes (`0x80..=0xFF`) in quoted
+/// parameter values.
+pub fn is_json_content_type_bytes(raw: &[u8]) -> bool {
+    let raw = trim_ows_bytes(raw);
+    let split = raw.iter().position(|&b| b == b';').unwrap_or(raw.len());
+    let (media_type, mut rest) = raw.split_at(split);
+    if !trim_ows_bytes(media_type).eq_ignore_ascii_case(b"application/json") {
         return false;
     }
+    let mut seen: Vec<&[u8]> = Vec::new();
     while !rest.is_empty() {
-        let Some(param) = rest.strip_prefix(';') else {
+        let Some(param) = rest.strip_prefix(b";") else {
             return false;
         };
-        let Some((name, value)) = param.trim_start_matches([' ', '\t']).split_once('=') else {
+        let param = trim_start_ows_bytes(param);
+        let Some(eq) = param.iter().position(|&b| b == b'=') else {
             return false;
         };
-        if name.is_empty() || !name.bytes().all(is_http_token_byte) {
+        let name = &param[..eq];
+        let value = &param[eq + 1..];
+        if name.is_empty() || !name.iter().copied().all(is_http_token_byte) {
             return false;
         }
-        let Some(tail) = after_parameter_value(value) else {
+        if seen.iter().any(|prev| prev.eq_ignore_ascii_case(name)) {
+            return false;
+        }
+        seen.push(name);
+        let Some(tail) = after_parameter_value_bytes(value) else {
             return false;
         };
-        rest = tail.trim_start_matches([' ', '\t']);
+        rest = trim_start_ows_bytes(tail);
     }
     true
 }
 
+fn trim_start_ows_bytes(mut bytes: &[u8]) -> &[u8] {
+    while let Some((&first, rest)) = bytes.split_first() {
+        if first == b' ' || first == b'\t' {
+            bytes = rest;
+        } else {
+            break;
+        }
+    }
+    bytes
+}
+
+fn trim_ows_bytes(mut bytes: &[u8]) -> &[u8] {
+    bytes = trim_start_ows_bytes(bytes);
+    while let Some((&last, rest)) = bytes.split_last() {
+        if last == b' ' || last == b'\t' {
+            bytes = rest;
+        } else {
+            break;
+        }
+    }
+    bytes
+}
+
 // HTTP parameter-value = token / quoted-string (RFC 9110 section 5.6.6).
-fn after_parameter_value(value: &str) -> Option<&str> {
-    if let Some(quoted) = value.strip_prefix('"') {
-        let mut bytes = quoted.bytes().enumerate();
-        while let Some((index, byte)) = bytes.next() {
+fn after_parameter_value_bytes(value: &[u8]) -> Option<&[u8]> {
+    if let Some(quoted) = value.strip_prefix(b"\"") {
+        let mut iter = quoted.iter().copied().enumerate();
+        while let Some((index, byte)) = iter.next() {
             let ch = match byte {
                 b'"' => return Some(&quoted[index + 1..]),
-                b'\\' => bytes.next()?.1,
+                b'\\' => iter.next()?.1,
                 other => other,
             };
             if (ch < b' ' && ch != b'\t') || ch == 0x7f {
@@ -150,7 +188,7 @@ fn after_parameter_value(value: &str) -> Option<&str> {
         }
         return None;
     }
-    let len = value.bytes().take_while(|&b| is_http_token_byte(b)).count();
+    let len = value.iter().copied().take_while(|&b| is_http_token_byte(b)).count();
     (len > 0).then(|| &value[len..])
 }
 
@@ -2384,6 +2422,11 @@ mod tests {
         assert!(!is_json_content_type(Some(r#"application/json; profile="a;b"junk"#)));
         assert!(!is_json_content_type(Some("text/plain")));
         assert!(!is_json_content_type(None));
+        assert!(is_json_content_type(Some("application/json; note=\"cafe\"")));
+        assert!(is_json_content_type(Some("application/json; note=\"caf\u{00e9}\"")));
+        assert!(is_json_content_type_bytes(b"application/json; note=\"caf\xe9\""));
+        assert!(!is_json_content_type(Some("application/j\u{017f}on")));
+        assert!(!is_json_content_type_bytes("application/j\u{017f}on".as_bytes()));
     }
 
     /// Writes these keys, each with its value where it has one.

@@ -2563,7 +2563,8 @@
       "expect": {
         "outcome": "error",
         "category": "contract",
-        "status": 400
+        "status": 400,
+        "code": ""
       }
     },
     {
@@ -2580,7 +2581,8 @@
       "expect": {
         "outcome": "error",
         "category": "contract",
-        "status": 400
+        "status": 400,
+        "code": ""
       }
     },
     {
@@ -2597,7 +2599,8 @@
       "expect": {
         "outcome": "error",
         "category": "auth",
-        "status": 401
+        "status": 401,
+        "code": ""
       }
     },
     {
@@ -2614,7 +2617,8 @@
       "expect": {
         "outcome": "error",
         "category": "transport",
-        "status": 302
+        "status": 302,
+        "code": ""
       }
     },
     {
@@ -2631,7 +2635,8 @@
       "expect": {
         "outcome": "error",
         "category": "transport",
-        "status": 303
+        "status": 303,
+        "code": ""
       }
     },
     {
@@ -2651,7 +2656,895 @@
       "expect": {
         "outcome": "error",
         "category": "transport",
-        "status": 307
+        "status": 307,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-401-valid-control",
+      "kind": "call",
+      "description": "Valid 401 Wire error envelope with both headers extracts error.code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"unauthenticated\",\"message\":\"missing token\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401,
+        "code": "unauthenticated"
+      }
+    },
+    {
+      "id": "fault-client-non200-404-valid-control",
+      "kind": "call",
+      "description": "Valid 404 Wire error envelope with both headers extracts error.code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 404,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"unknown-method\",\"message\":\"no such method\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 404,
+        "code": "unknown-method"
+      }
+    },
+    {
+      "id": "fault-client-non200-400-charset-param",
+      "kind": "call",
+      "description": "Valid 400 Wire error envelope with Content-Type charset parameter extracts error.code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "headers": [
+          {"name": "Content-Type", "value": "application/json; charset=utf-8"}
+        ],
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"bad-request\",\"message\":\"bad envelope\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400,
+        "code": "bad-request"
+      }
+    },
+    {
+      "id": "fault-client-non200-421-valid-envelope",
+      "kind": "call",
+      "description": "HTTP 421 Misdirected Request is never replayed and extracts code from valid Wire envelope",
+      "method": "async_echo",
+      "args": {"text": "no-replay-421", "delay_ms": 0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 421,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"misdirected\",\"message\":\"wrong host\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 421,
+        "code": "misdirected"
+      }
+    },
+    {
+      "id": "fault-client-non200-307-live-redirect-valid-envelope",
+      "kind": "call",
+      "description": "HTTP 307 with live Location and valid Wire error envelope is never followed and extracts code",
+      "method": "async_echo",
+      "args": {"text": "redir-env", "delay_ms": 0},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 307,
+        "location": "{redirect_url}",
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"moved\",\"message\":\"elsewhere\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 307,
+        "code": "moved"
+      }
+    },
+    {
+      "id": "fault-client-non200-302-live-redirect-empty",
+      "kind": "call",
+      "description": "HTTP 302 with live Location and empty body is never followed and yields empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "redirect",
+        "status": 302,
+        "location": "{redirect_url}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 302,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-401-empty-body",
+      "kind": "call",
+      "description": "HTTP 401 with empty body and no Wire headers yields auth with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "omit_headers": ["Content-Type", "X-Caravan-Rpc-Version"],
+        "raw_body": ""
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-401-malformed-json",
+      "kind": "call",
+      "description": "HTTP 401 with malformed JSON yields auth with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "raw_body": "{\"ok\":false,"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-404-missing-ok",
+      "kind": "call",
+      "description": "HTTP 404 missing outer ok member yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 404,
+        "raw_body": "{\"error\":{\"code\":\"Odd\",\"message\":\"k\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 404,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-400-ok-true",
+      "kind": "call",
+      "description": "HTTP 400 with ok:true yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "raw_body": "{\"ok\":true,\"error\":{\"code\":\"Odd\",\"message\":\"k\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-400-ok-string",
+      "kind": "call",
+      "description": "HTTP 400 with string ok member yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "raw_body": "{\"ok\":\"false\",\"error\":{\"code\":\"Odd\",\"message\":\"k\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-400-missing-message",
+      "kind": "call",
+      "description": "HTTP 400 missing error.message yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-400-null-message",
+      "kind": "call",
+      "description": "HTTP 400 with null error.message yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":null}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-400-empty-code",
+      "kind": "call",
+      "description": "HTTP 400 with empty error.code yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"\",\"message\":\"k\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-400-nonstring-code",
+      "kind": "call",
+      "description": "HTTP 400 with non-string error.code yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":123,\"message\":\"k\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-400-extra-outer-key",
+      "kind": "call",
+      "description": "HTTP 400 with extra outer member yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"k\"},\"extra\":1}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-400-extra-inner-key",
+      "kind": "call",
+      "description": "HTTP 400 with extra error member yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"k\",\"extra\":1}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-400-duplicate-escaped-key",
+      "kind": "call",
+      "description": "HTTP 400 with repeated member name after escape yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"\\u0063ode\":\"Two\",\"message\":\"k\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-401-lone-surrogate",
+      "kind": "call",
+      "description": "HTTP 401 with unpaired surrogate in message yields auth with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"\\uD800\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-400-invalid-utf8-bytes",
+      "kind": "call",
+      "description": "HTTP 400 with invalid UTF-8 byte in message yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "raw_body_base64": "eyJvayI6ZmFsc2UsImVycm9yIjp7ImNvZGUiOiJPZGQiLCJtZXNzYWdlIjoi/yJ9fQ=="
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-400-details-depth-256",
+      "kind": "call",
+      "description": "HTTP 400 with valid Wire error envelope nested 256 levels deep extracts code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"bad-argument\",\"message\":\"deep\",\"details\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400,
+        "code": "bad-argument"
+      }
+    },
+    {
+      "id": "fault-client-non200-400-details-depth-257",
+      "kind": "call",
+      "description": "HTTP 400 with details nested 257 levels deep yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"bad-argument\",\"message\":\"too-deep\",\"details\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-400-details-1e400",
+      "kind": "call",
+      "description": "HTTP 400 with non-finite number 1e400 in details yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"k\",\"details\":1e400}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-404-missing-both-headers",
+      "kind": "call",
+      "description": "Valid 404 envelope without either Wire response header yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 404,
+        "omit_headers": ["Content-Type", "X-Caravan-Rpc-Version"],
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"unknown-method\",\"message\":\"k\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 404,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-404-missing-content-type",
+      "kind": "call",
+      "description": "Valid 404 envelope missing Content-Type yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 404,
+        "omit_headers": ["Content-Type"],
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"unknown-method\",\"message\":\"k\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 404,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-404-missing-version-header",
+      "kind": "call",
+      "description": "Valid 404 envelope missing X-Caravan-Rpc-Version yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 404,
+        "omit_headers": ["X-Caravan-Rpc-Version"],
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"unknown-method\",\"message\":\"k\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 404,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-404-wrong-content-type",
+      "kind": "call",
+      "description": "Valid 404 envelope with text/plain Content-Type yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 404,
+        "headers": [
+          {"name": "Content-Type", "value": "text/plain"}
+        ],
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"unknown-method\",\"message\":\"k\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 404,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-404-wrong-version-header",
+      "kind": "call",
+      "description": "Valid 404 envelope with wrong X-Caravan-Rpc-Version yields contract with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 404,
+        "headers": [
+          {"name": "X-Caravan-Rpc-Version", "value": "3"}
+        ],
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"unknown-method\",\"message\":\"k\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 404,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-401-conflicting-version-2-3",
+      "kind": "call",
+      "description": "Valid 401 envelope with repeated X-Caravan-Rpc-Version 2 then 3 yields auth with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "headers": [
+          {"name": "X-Caravan-Rpc-Version", "value": "2"},
+          {"name": "X-Caravan-Rpc-Version", "value": "3"}
+        ],
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"k\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-401-conflicting-version-3-2",
+      "kind": "call",
+      "description": "Valid 401 envelope with repeated X-Caravan-Rpc-Version 3 then 2 yields auth with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "headers": [
+          {"name": "X-Caravan-Rpc-Version", "value": "3"},
+          {"name": "X-Caravan-Rpc-Version", "value": "2"}
+        ],
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"k\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-404-conflicting-content-type-json-first",
+      "kind": "call",
+      "description": "Valid 404 envelope with repeated Content-Type application/json then text/plain yields empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 404,
+        "headers": [
+          {"name": "Content-Type", "value": "application/json; charset=utf-8"},
+          {"name": "Content-Type", "value": "text/plain"}
+        ],
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"unknown-method\",\"message\":\"k\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 404,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-404-conflicting-content-type-text-first",
+      "kind": "call",
+      "description": "Valid 404 envelope with repeated Content-Type text/plain then application/json yields empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 404,
+        "headers": [
+          {"name": "Content-Type", "value": "text/plain"},
+          {"name": "Content-Type", "value": "application/json"}
+        ],
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"unknown-method\",\"message\":\"k\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 404,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-401-truncated-partial-json",
+      "kind": "call",
+      "description": "Truncated partial JSON body on HTTP 401 keeps auth category and status 401 with empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "declared_content_length": 64,
+        "raw_body": "{\"ok\":false,"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-401-short-transfer-complete-json",
+      "kind": "call",
+      "description": "Short HTTP transfer whose received prefix is syntactically complete 401 JSON keeps auth and empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "declared_content_length": 65,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"unauthenticated\",\"message\":\"nope\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-400-short-transfer-complete-json",
+      "kind": "call",
+      "description": "Short HTTP transfer whose received prefix is syntactically complete 400 JSON keeps contract and empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 400,
+        "declared_content_length": 61,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"bad-request\",\"message\":\"nope\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "contract",
+        "status": 400,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-503-short-transfer-complete-json",
+      "kind": "call",
+      "description": "Short HTTP transfer whose received prefix is syntactically complete 503 JSON keeps transport and empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 503,
+        "declared_content_length": 61,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"unavailable\",\"message\":\"busy\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 503,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-302-malformed-location-valid-envelope",
+      "kind": "call",
+      "description": "HTTP 302 with malformed Location escape and valid Wire 2 error envelope keeps status 302, code, and message",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 302,
+        "location": "/example%",
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 302,
+        "code": "Odd",
+        "message": "m"
+      }
+    },
+    {
+      "id": "fault-client-non200-401-version-trailing-space",
+      "kind": "call",
+      "description": "HTTP 401 with trailing ASCII space on X-Caravan-Rpc-Version extracts code and message",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "headers": [
+          {"name": "X-Caravan-Rpc-Version", "value": "2 "}
+        ],
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401,
+        "code": "Odd",
+        "message": "m"
+      }
+    },
+    {
+      "id": "fault-client-non200-401-duplicate-charset-params",
+      "kind": "call",
+      "description": "HTTP 401 with conflicting repeated Content-Type charset parameters yields empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "headers": [
+          {"name": "Content-Type", "value": "application/json; charset=utf-8; charset=ascii"}
+        ],
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-401-param-equals-whitespace",
+      "kind": "call",
+      "description": "HTTP 401 with whitespace around '=' in Content-Type parameter yields empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "headers": [
+          {"name": "Content-Type", "value": "application/json; charset = utf-8"}
+        ],
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-503-valid-message-preserved",
+      "kind": "call",
+      "description": "HTTP 503 with valid Wire 2 error envelope preserves wire message without adding display prefix",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 503,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 503,
+        "code": "Odd",
+        "message": "m"
+      }
+    },
+    {
+      "id": "fault-client-non200-401-valid-empty-message",
+      "kind": "call",
+      "description": "HTTP 401 with valid Wire 2 error envelope and empty message preserves empty string instead of HTTP reason phrase",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401,
+        "code": "Odd",
+        "message": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-503-oversized-fallback-capped",
+      "kind": "call",
+      "description": "HTTP 503 with 650-character plain-text body yields empty code and fallback diagnostic capped at 512 characters",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 503,
+        "headers": [
+          {"name": "Content-Type", "value": "text/plain"}
+        ],
+        "raw_body": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "transport",
+        "status": 503,
+        "code": ""
+      }
+    },
+    {
+      "id": "fault-client-non200-401-whitespace-code",
+      "kind": "call",
+      "description": "HTTP 401 with valid Wire 2 error envelope carrying single-space code preserves that code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\" \",\"message\":\"m\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401,
+        "code": " ",
+        "message": "m"
+      }
+    },
+    {
+      "id": "fault-client-non200-content-type-quoted-utf8",
+      "kind": "call",
+      "description": "HTTP 401 with application/json Content-Type carrying UTF-8 obs-text bytes in a quoted parameter preserves the Wire 2 error envelope",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "headers": [
+          {"name": "Content-Type", "value": "application/json; note=\"caf\u00e9\""}
+        ],
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401,
+        "code": "Odd",
+        "message": "m"
+      }
+    },
+    {
+      "id": "fault-client-non200-content-type-unicode-long-s",
+      "kind": "call",
+      "description": "HTTP 401 with Content-Type using Unicode long-s U+017F instead of ASCII 's' is rejected as non-JSON and yields empty code",
+      "method": "ping",
+      "args": {},
+      "peer_fault": {
+        "type": "raw_response",
+        "status": 401,
+        "headers": [
+          {"name": "Content-Type", "value": "application/j\u017fon"}
+        ],
+        "raw_body": "{\"ok\":false,\"error\":{\"code\":\"Odd\",\"message\":\"m\"}}"
+      },
+      "expect": {
+        "outcome": "error",
+        "category": "auth",
+        "status": 401,
+        "code": ""
       }
     }
   ]

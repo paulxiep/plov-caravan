@@ -87,9 +87,27 @@ def _reject_json_constant(constant: str) -> Any:
     raise ValueError(f"non-finite JSON constant {constant!r} is not allowed")
 
 
+_HTTP_PARAM_RE = re.compile(
+    rf"[ \t]*;[ \t]*({_HTTP_TOKEN})=(?:{_HTTP_TOKEN}|{_HTTP_QUOTED_STRING})",
+    re.ASCII,
+)
+
+
 def is_json_content_type(header_val: str | None) -> bool:
-    """Return True iff ``header_val`` has media type ``application/json``."""
-    return header_val is not None and _JSON_CONTENT_TYPE.fullmatch(header_val.strip(" \t")) is not None
+    """Return True iff ``header_val`` has media type ``application/json`` with
+    optional non-repeating RFC 9110 ``name=value`` parameters."""
+    if header_val is None:
+        return False
+    trimmed = header_val.strip(" \t")
+    if _JSON_CONTENT_TYPE.fullmatch(trimmed) is None:
+        return False
+    seen: set[str] = set()
+    for match in _HTTP_PARAM_RE.finditer(trimmed, len("application/json")):
+        pname = match.group(1).lower()
+        if pname in seen:
+            return False
+        seen.add(pname)
+    return True
 
 
 def parse_json_strict(raw_bytes: bytes) -> _jsontext.Message:
@@ -302,13 +320,19 @@ def _make_response(status: int, payload: dict[str, Any]) -> WireResponse:
     )
 
 
+_MAX_ERROR_MESSAGE_CHARS = 16384
+
+
 def _error_response(status: int, code: str, message: str) -> WireResponse:
     """A refusal or failure the server itself reports.
 
     ``message`` may quote what an implementation raised, which can be any text:
-    half of a surrogate pair in it is spelled as its escape.
+    half of a surrogate pair in it is spelled as its escape, and the text is
+    bounded so a single malformed request cannot produce an unbounded reply.
     """
     whole = message.encode("utf-8", "backslashreplace").decode("utf-8")
+    if len(whole) > _MAX_ERROR_MESSAGE_CHARS:
+        whole = whole[: _MAX_ERROR_MESSAGE_CHARS - 3] + "..."
     return _make_response(status, {"ok": False, "error": {"code": code, "message": whole}})
 
 

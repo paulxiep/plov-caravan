@@ -5,6 +5,7 @@ package peer
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -538,23 +539,31 @@ type Vector struct {
 	Expect              Expectation                `json:"expect"`
 }
 
+type HeaderField struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 type PeerFault struct {
-	Type        string   `json:"type"` // "http_error" | "malformed_json" | "raw_response" | "redirect" | "hang_ms"
-	Status      int      `json:"status,omitempty"`
-	Code        string   `json:"code,omitempty"`
-	Message     string   `json:"message,omitempty"`
-	RawBody     string   `json:"raw_body,omitempty"`
-	OmitHeaders []string `json:"omit_headers,omitempty"` // raw_response only
-	Location    string   `json:"location,omitempty"`
-	MS          int      `json:"ms,omitempty"`
+	Type                  string        `json:"type"` // "http_error" | "malformed_json" | "raw_response" | "redirect" | "hang_ms"
+	Status                int           `json:"status,omitempty"`
+	Code                  string        `json:"code,omitempty"`
+	Message               string        `json:"message,omitempty"`
+	RawBody               string        `json:"raw_body,omitempty"`
+	RawBodyBase64         *string       `json:"raw_body_base64,omitempty"`
+	OmitHeaders           []string      `json:"omit_headers,omitempty"`            // raw_response only
+	Headers               []HeaderField `json:"headers,omitempty"`                 // raw_response only
+	DeclaredContentLength *int          `json:"declared_content_length,omitempty"` // raw_response only
+	Location              string        `json:"location,omitempty"`
+	MS                    int           `json:"ms,omitempty"`
 }
 
 type Expectation struct {
 	Outcome  string          `json:"outcome"`            // "ok" | "error"
 	Status   int             `json:"status,omitempty"`   // expected HTTP status for server-raw/health/contract/auth/transport
 	Category string          `json:"category,omitempty"` // "remote" | "contract" | "auth" | "transport"
-	Code     string          `json:"code,omitempty"`
-	Message  string          `json:"message,omitempty"`
+	Code     *string         `json:"code,omitempty"`
+	Message  *string         `json:"message,omitempty"`
 	Timeout  bool            `json:"timeout,omitempty"` // true for client-side deadline expiry expectations
 	Result   json.RawMessage `json:"result,omitempty"`
 	Details  json.RawMessage `json:"details,omitempty"`
@@ -576,6 +585,45 @@ type DriverOutcome struct {
 	Declared *bool `json:"declared,omitempty"`
 }
 
+// MarshalJSON encodes DriverOutcome with all required per-outcome keys present
+// (never omitting "result": null on ok or "status": 0 / "code": "" / "message": "" on error).
+func (d DriverOutcome) MarshalJSON() ([]byte, error) {
+	if d.Outcome == "ok" {
+		res := d.Result
+		if len(res) == 0 {
+			res = json.RawMessage("null")
+		}
+		return json.Marshal(struct {
+			ID      string          `json:"id"`
+			Outcome string          `json:"outcome"`
+			Result  json.RawMessage `json:"result"`
+		}{
+			ID:      d.ID,
+			Outcome: "ok",
+			Result:  res,
+		})
+	}
+	return json.Marshal(struct {
+		ID       string          `json:"id"`
+		Outcome  string          `json:"outcome"`
+		Category string          `json:"category"`
+		Status   int             `json:"status"`
+		Code     string          `json:"code"`
+		Message  string          `json:"message"`
+		Details  json.RawMessage `json:"details,omitempty"`
+		Declared *bool           `json:"declared,omitempty"`
+	}{
+		ID:       d.ID,
+		Outcome:  d.Outcome,
+		Category: d.Category,
+		Status:   d.Status,
+		Code:     d.Code,
+		Message:  d.Message,
+		Details:  d.Details,
+		Declared: d.Declared,
+	})
+}
+
 // RecordedRequest captures one HTTP request seen by FaultPeer or RequestRecorder.
 type RecordedRequest struct {
 	VectorID       string
@@ -594,11 +642,12 @@ type RecordedRequest struct {
 type FaultPeer struct {
 	inner *wire.Server
 
-	wg       sync.WaitGroup
-	mu       sync.Mutex
-	vectors  []Vector
-	cursor   int
-	recorded []RecordedRequest
+	wg                sync.WaitGroup
+	mu                sync.Mutex
+	vectors           []Vector
+	cursor            int
+	recorded          []RecordedRequest
+	redirectTargetURL string
 }
 
 func NewFaultPeer(inner *wire.Server, callVectors []Vector) *FaultPeer {
@@ -608,6 +657,14 @@ func NewFaultPeer(inner *wire.Server, callVectors []Vector) *FaultPeer {
 		inner:   inner,
 		vectors: cp,
 	}
+}
+
+// SetRedirectTargetURL configures the live loopback destination substituted for
+// "{redirect_url}" in scripted redirect and 3xx raw_response Location headers.
+func (fp *FaultPeer) SetRedirectTargetURL(rawURL string) {
+	fp.mu.Lock()
+	fp.redirectTargetURL = rawURL
+	fp.mu.Unlock()
 }
 
 func (fp *FaultPeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -640,10 +697,11 @@ func (fp *FaultPeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	fp.recorded = append(fp.recorded, rec)
 	slot := len(fp.recorded) - 1
+	redirectTarget := fp.redirectTargetURL
 	fp.mu.Unlock()
 
 	if active != nil && active.PeerFault != nil {
-		serveFault(w, r, active.PeerFault)
+		serveFault(w, r, active.PeerFault, redirectTarget)
 	} else {
 		fp.inner.ServeHTTP(w, r)
 	}
@@ -665,7 +723,21 @@ func (fp *FaultPeer) Recorded() []RecordedRequest {
 	return out
 }
 
-func serveFault(w http.ResponseWriter, r *http.Request, f *PeerFault) {
+func expandLocation(loc, redirectTarget string) string {
+	if redirectTarget == "" {
+		return loc
+	}
+	return strings.ReplaceAll(loc, "{redirect_url}", redirectTarget)
+}
+
+func rawFaultBodyBytes(f *PeerFault) ([]byte, error) {
+	if f.RawBodyBase64 != nil {
+		return base64.StdEncoding.Strict().DecodeString(*f.RawBodyBase64)
+	}
+	return []byte(f.RawBody), nil
+}
+
+func serveFault(w http.ResponseWriter, r *http.Request, f *PeerFault, redirectTarget string) {
 	switch f.Type {
 	case "http_error":
 		w.Header().Set("Content-Type", "application/json")
@@ -688,21 +760,83 @@ func serveFault(w http.ResponseWriter, r *http.Request, f *PeerFault) {
 		if status == 0 {
 			status = http.StatusOK
 		}
+		bodyBytes, err := rawFaultBodyBytes(f)
+		if err != nil {
+			bodyBytes = nil
+		}
+		loc := expandLocation(f.Location, redirectTarget)
+		if len(f.Headers) > 0 || f.DeclaredContentLength != nil {
+			rc := http.NewResponseController(w)
+			conn, bufrw, err := rc.Hijack()
+			if err == nil {
+				defer conn.Close()
+				omitCT := false
+				omitVer := false
+				for _, name := range f.OmitHeaders {
+					if strings.EqualFold(name, "Content-Type") {
+						omitCT = true
+					}
+					if strings.EqualFold(name, wire.HeaderWireVersion) {
+						omitVer = true
+					}
+				}
+				overrideCT := false
+				overrideVer := false
+				for _, hf := range f.Headers {
+					if strings.EqualFold(hf.Name, "Content-Type") {
+						overrideCT = true
+					}
+					if strings.EqualFold(hf.Name, wire.HeaderWireVersion) {
+						overrideVer = true
+					}
+				}
+				statusText := http.StatusText(status)
+				if statusText == "" {
+					statusText = "Status"
+				}
+				_, _ = fmt.Fprintf(bufrw, "HTTP/1.1 %d %s\r\n", status, statusText)
+				if !omitCT && !overrideCT {
+					_, _ = fmt.Fprintf(bufrw, "Content-Type: application/json\r\n")
+				}
+				if !omitVer && !overrideVer {
+					_, _ = fmt.Fprintf(bufrw, "%s: %s\r\n", wire.HeaderWireVersion, wire.Version)
+				}
+				for _, hf := range f.Headers {
+					_, _ = fmt.Fprintf(bufrw, "%s: %s\r\n", hf.Name, hf.Value)
+				}
+				if loc != "" {
+					_, _ = fmt.Fprintf(bufrw, "Location: %s\r\n", loc)
+				}
+				cl := len(bodyBytes)
+				if f.DeclaredContentLength != nil {
+					cl = *f.DeclaredContentLength
+				}
+				_, _ = fmt.Fprintf(bufrw, "Content-Length: %d\r\nConnection: close\r\n\r\n", cl)
+				if len(bodyBytes) > 0 {
+					_, _ = bufrw.Write(bodyBytes)
+				}
+				_ = bufrw.Flush()
+				return
+			}
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set(wire.HeaderWireVersion, wire.Version)
 		for _, name := range f.OmitHeaders {
 			// A present nil slice also suppresses net/http's automatic Content-Type.
 			w.Header()[http.CanonicalHeaderKey(name)] = nil
 		}
+		if loc != "" {
+			w.Header().Set("Location", loc)
+		}
 		w.WriteHeader(status)
-		_, _ = w.Write([]byte(f.RawBody))
+		_, _ = w.Write(bodyBytes)
 	case "redirect":
 		status := f.Status
 		if status == 0 {
 			status = http.StatusTemporaryRedirect
 		}
 		if f.Location != "" {
-			w.Header().Set("Location", f.Location)
+			w.Header().Set("Location", expandLocation(f.Location, redirectTarget))
 		}
 		w.Header().Set(wire.HeaderWireVersion, wire.Version)
 		w.WriteHeader(status)
@@ -956,6 +1090,26 @@ func ParseVectorSuite(raw []byte) (*VectorSuite, error) {
 		if outVal, ok := rawExpect["outcome"]; !ok || isNullJSON(outVal) {
 			return nil, fmt.Errorf("vectors[%d]: expect missing required field \"outcome\"", i)
 		}
+		for _, nonNullKey := range []string{"code", "message", "category", "status", "timeout"} {
+			if rawVal, present := rawExpect[nonNullKey]; present && isNullJSON(rawVal) {
+				return nil, fmt.Errorf("vectors[%d]: expect.%s must not be null", i, nonNullKey)
+			}
+		}
+		if pfRaw, hasPF := rawVec["peer_fault"]; hasPF && !isNullJSON(pfRaw) {
+			var rawPF map[string]json.RawMessage
+			if err := json.Unmarshal(pfRaw, &rawPF); err == nil && rawPF != nil {
+				for _, nonNullKey := range []string{"raw_body", "raw_body_base64", "headers", "omit_headers", "declared_content_length", "location"} {
+					if rawVal, present := rawPF[nonNullKey]; present && isNullJSON(rawVal) {
+						return nil, fmt.Errorf("vectors[%d]: peer_fault.%s must not be null", i, nonNullKey)
+					}
+				}
+				if _, hasRaw := rawPF["raw_body"]; hasRaw {
+					if _, hasB64 := rawPF["raw_body_base64"]; hasB64 {
+						return nil, fmt.Errorf("vectors[%d]: peer_fault raw_body and raw_body_base64 are mutually exclusive", i)
+					}
+				}
+			}
+		}
 		if kind == "call" {
 			argsRaw, ok := rawVec["args"]
 			if !ok || isNullJSON(argsRaw) {
@@ -1035,7 +1189,7 @@ func ValidateVectorSuite(suite *VectorSuite) error {
 				if v.Expect.Status != http.StatusOK {
 					return fmt.Errorf("vector %q (health): ok outcome requires status 200", v.ID)
 				}
-				if v.Expect.Code != "" || v.Expect.Message != "" || len(v.Expect.Result) > 0 || len(v.Expect.Details) > 0 {
+				if v.Expect.Code != nil || v.Expect.Message != nil || len(v.Expect.Result) > 0 || len(v.Expect.Details) > 0 {
 					return fmt.Errorf("vector %q (health): error or result expectation fields are not valid when outcome is ok", v.ID)
 				}
 			}
@@ -1046,7 +1200,7 @@ func ValidateVectorSuite(suite *VectorSuite) error {
 				if len(v.Expect.Result) > 0 {
 					return fmt.Errorf("vector %q (health): expect.result is not valid when outcome is error", v.ID)
 				}
-				if strings.TrimSpace(v.Expect.Code) == "" {
+				if v.Expect.Code == nil || strings.TrimSpace(*v.Expect.Code) == "" {
 					return fmt.Errorf("vector %q (health): expect.code is required for error outcome", v.ID)
 				}
 			}
@@ -1073,14 +1227,14 @@ func ValidateVectorSuite(suite *VectorSuite) error {
 				if v.Expect.Status != http.StatusOK {
 					return fmt.Errorf("vector %q (server-raw): ok outcome requires status 200", v.ID)
 				}
-				if v.Expect.Code != "" || v.Expect.Message != "" || len(v.Expect.Details) > 0 {
+				if v.Expect.Code != nil || v.Expect.Message != nil || len(v.Expect.Details) > 0 {
 					return fmt.Errorf("vector %q (server-raw): error expectation fields are not valid when outcome is ok", v.ID)
 				}
 			} else {
 				if len(v.Expect.Result) > 0 {
 					return fmt.Errorf("vector %q (server-raw): expect.result is not valid when outcome is error", v.ID)
 				}
-				if strings.TrimSpace(v.Expect.Code) == "" {
+				if v.Expect.Code == nil || strings.TrimSpace(*v.Expect.Code) == "" {
 					return fmt.Errorf("vector %q (server-raw): expect.code is required for error outcome", v.ID)
 				}
 			}
@@ -1104,7 +1258,7 @@ func ValidateVectorSuite(suite *VectorSuite) error {
 				if len(v.Expect.Result) == 0 {
 					return fmt.Errorf("vector %q (call): expect.result is required when outcome is ok", v.ID)
 				}
-				if v.Expect.Category != "" || v.Expect.Code != "" || v.Expect.Message != "" || v.Expect.Status != 0 || v.Expect.Timeout || len(v.Expect.Details) > 0 {
+				if v.Expect.Category != "" || v.Expect.Code != nil || v.Expect.Message != nil || v.Expect.Status != 0 || v.Expect.Timeout || len(v.Expect.Details) > 0 {
 					return fmt.Errorf("vector %q (call): error expectation fields are not valid when outcome is ok", v.ID)
 				}
 			} else {
@@ -1113,7 +1267,7 @@ func ValidateVectorSuite(suite *VectorSuite) error {
 				}
 				switch v.Expect.Category {
 				case "remote":
-					if strings.TrimSpace(v.Expect.Code) == "" {
+					if v.Expect.Code == nil || strings.TrimSpace(*v.Expect.Code) == "" {
 						return fmt.Errorf("vector %q (call): remote error requires expect.code", v.ID)
 					}
 					if v.Expect.Status != 0 && v.Expect.Status != http.StatusOK {
@@ -1150,9 +1304,39 @@ func ValidateVectorSuite(suite *VectorSuite) error {
 				}
 			}
 			if v.PeerFault != nil {
+				omitted := map[string]bool{}
 				for _, name := range v.PeerFault.OmitHeaders {
 					if v.PeerFault.Type != "raw_response" || (!strings.EqualFold(name, "Content-Type") && !strings.EqualFold(name, wire.HeaderWireVersion)) {
 						return fmt.Errorf("vector %q: omit_headers only accepts Wire 2 response headers on raw_response faults", v.ID)
+					}
+					omitted[strings.ToLower(name)] = true
+				}
+				for _, hf := range v.PeerFault.Headers {
+					if v.PeerFault.Type != "raw_response" || (!strings.EqualFold(hf.Name, "Content-Type") && !strings.EqualFold(hf.Name, wire.HeaderWireVersion)) {
+						return fmt.Errorf("vector %q: headers only accepts Wire 2 response headers on raw_response faults", v.ID)
+					}
+					if strings.ContainsAny(hf.Name+hf.Value, "\r\n") {
+						return fmt.Errorf("vector %q: header name and value must not contain CR or LF", v.ID)
+					}
+					if omitted[strings.ToLower(hf.Name)] {
+						return fmt.Errorf("vector %q: header %q cannot appear in both headers and omit_headers", v.ID, hf.Name)
+					}
+				}
+				if v.PeerFault.RawBodyBase64 != nil {
+					if v.PeerFault.Type != "raw_response" {
+						return fmt.Errorf("vector %q: raw_body_base64 is only valid on raw_response faults", v.ID)
+					}
+					if _, err := base64.StdEncoding.Strict().DecodeString(*v.PeerFault.RawBodyBase64); err != nil {
+						return fmt.Errorf("vector %q: invalid peer_fault.raw_body_base64: %w", v.ID, err)
+					}
+				}
+				if v.PeerFault.DeclaredContentLength != nil {
+					if v.PeerFault.Type != "raw_response" {
+						return fmt.Errorf("vector %q: declared_content_length is only valid on raw_response faults", v.ID)
+					}
+					bodyBytes, _ := rawFaultBodyBytes(v.PeerFault)
+					if *v.PeerFault.DeclaredContentLength <= len(bodyBytes) {
+						return fmt.Errorf("vector %q: declared_content_length (%d) must be greater than body length (%d)", v.ID, *v.PeerFault.DeclaredContentLength, len(bodyBytes))
 					}
 				}
 				switch v.PeerFault.Type {
@@ -1160,8 +1344,12 @@ func ValidateVectorSuite(suite *VectorSuite) error {
 					if v.PeerFault.Status <= 0 {
 						return fmt.Errorf("vector %q: peer_fault http_error requires positive status", v.ID)
 					}
-				case "malformed_json", "raw_response":
+				case "malformed_json":
 					// valid
+				case "raw_response":
+					if v.PeerFault.Location != "" && (v.PeerFault.Status < 300 || v.PeerFault.Status >= 400) {
+						return fmt.Errorf("vector %q: peer_fault raw_response location requires 3xx status", v.ID)
+					}
 				case "redirect":
 					if v.PeerFault.Status < 300 || v.PeerFault.Status >= 400 || v.PeerFault.Location == "" {
 						return fmt.Errorf("vector %q: peer_fault redirect requires 3xx status and location", v.ID)

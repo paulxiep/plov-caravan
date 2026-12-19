@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A standard generated Go provider gives one go row at the line of its var declaration."
+}

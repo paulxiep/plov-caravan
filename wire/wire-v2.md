@@ -101,11 +101,11 @@ Many JSON libraries follow none of the three by default: they keep the last of t
 | Arguments a caller cannot encode under the rules | The caller refuses the call with its contract error (status `0`, `bad-argument`) before anything is sent |
 | A result, or an error's code, message or details, that a provider cannot encode | `500 internal`, a complete envelope, and a report on the serving side |
 | A `200` answer, in its `details` too | `transport` (§5): never a remote error, and never part of a result |
-| The body of any other status | The status decides the category (§5). The whole body is then no error envelope: it gives no `code`, and nothing in it is repaired to make one |
+| The body of any other status | The HTTP status alone decides the category (§5). A caller takes `error.code` and `error.message` **only** when both Wire 2 response headers are unambiguously present (`Content-Type` media type `application/json`, parameters such as `; charset=utf-8` permitted, and single `X-Caravan-Rpc-Version: 2`, rejecting missing or conflicting repeated values), the HTTP transfer completes without truncation, and the whole body is a valid Wire 2 error envelope (`ok: false`, exact keys, non-empty string `code`, string `message`, optional `details`) keeping every rule here including finite IEEE-754 numbers. Otherwise `code` is `""` and nothing is repaired |
 
 When a request has several faults, the earliest step wins: a repeated argument in a text that also nests too deep is `400 bad-request`.
 
-Numbers have no limit of their own here: an integer of any length is valid JSON. One that its declared type cannot hold is `400 bad-argument` in a request and `transport` in a `200` answer.
+Numbers have no limit of their own here: an integer of any length is valid JSON. One that its declared type cannot hold is `400 bad-argument` in a request and `transport` in a `200` answer. A number outside the finite IEEE-754 double range (such as `1e400`) inside `"details"` invalidates a `200` error envelope (`transport`) and invalidates a non-`200` error envelope (`code: ""`).
 
 The shared cases (§7) show the rules on what an implementation reads. What it must show by its own tests: that it writes nothing that breaks a rule, that a body of another status that breaks one gives no `code`, and that a typed value (a type that contains itself) is read and written 256 levels deep.
 
@@ -127,6 +127,7 @@ The shared cases (§7) show the rules on what an implementation reads. What it m
   ```json
   {"ok": false, "error": {"code": "<code>", "message": "<string>"}}
   ```
+  Servers omit `"details"` on standard infrastructure refusals; callers validating non-`200` replies accept an optional `"details"` member (subject to §3 JSON text and finite-number rules) as part of the single Wire 2 error envelope grammar.
 
 | HTTP status | `error.code` | Meaning |
 |---:|---|---|
@@ -162,24 +163,33 @@ Every Wire 2 server **must** execute the following 8 checks in exact order. No r
 
 ## 5. Client Error Mapping and Retry Policy
 
-Clients **must not** retry any call automatically, and **must not** follow HTTP `3xx` redirects automatically (a `3xx` response must terminate the call after a single outbound request and map to `transport`, never replaying or converting the `POST`). The default client timeout is `30s` (overridable per call or per client).
+Clients **must not** retry any call automatically (the `POST` request body must not be replayable by the HTTP transport, including on HTTP `421`), **must not** follow HTTP `3xx` redirects automatically, **must not** fall back locally on a remote failure, and **must not** construct a declared or `remote` error from any non-`200` response. Every call makes at most one outbound HTTP request. The default client timeout is `30s` (overridable per call or per client).
 
-On HTTP `200`, clients must verify `Content-Type` media type `application/json`, `X-Caravan-Rpc-Version: 2`, and a strict JSON object envelope:
+On HTTP `200`, clients must verify unambiguous Wire 2 response headers:
+- Exactly one `X-Caravan-Rpc-Version` header field whose value, after trimming leading and trailing HTTP optional whitespace (`SP` `0x20` and `HTAB` `0x09` only), equals `"2"`.
+- Exactly one `Content-Type` header field whose media type is `application/json` (ASCII case-insensitive only; Unicode case-folding such as U+017F `ſ` is rejected), optionally followed by `; name=value` parameters under RFC 9110 §5.6.6 (`SP`/`HTAB` allowed at the field boundaries and around `;`, no whitespace around `=`, `name` an HTTP token, `value` an HTTP token or HTTP quoted-string accepting RFC 9110 §5.6.4 `obs-text` bytes `0x80–0xFF` including UTF-8 bytes, and no parameter name repeated ignoring ASCII case).
+- Duplicate or conflicting header fields are rejected.
+
+And a strict JSON object envelope:
 - `"ok"` must be present and must be a JSON boolean (`true` or `false`, never `null`, a number, or a string).
 - When `"ok"` is `true`, `"result"` must be present and no extra top-level keys are allowed.
 - When `"ok"` is `false`, `"error"` must be a JSON object containing a non-empty string `"code"`, a string `"message"`, an optional `"details"` value, and no unknown keys.
-- The body must follow the rules of §3, "JSON text", inside `"result"` and `"details"` too.
+- The body must follow the rules of §3, "JSON text" (including finite IEEE-754 numbers), inside `"result"` and `"details"` too.
 - Any violation on HTTP `200` maps to `transport`, never `remote`.
+
+On any HTTP status other than `200` (including `2xx != 200`, `3xx`, `4xx`, and `5xx`):
+- **Status sets category:** `401` maps to `auth`, `400`/`404`/`413` map to `contract`, and every other non-`200` status maps to `transport`, retaining the actual HTTP status. Never synthesize `"unauthenticated"` at `401` when the body does not supply a code.
+- **Headers, transfer, and whole envelope set `code` and `message`:** A caller extracts `error.code` and `error.message` verbatim (including an empty `""` `error.message` or a whitespace-only non-empty `error.code`, without adding display context to the wire message) **only** when the response carries both unambiguous Wire 2 response headers under the HTTP `200` header rule above, the HTTP body transfer completes without truncation or short read, and the complete body is a valid §3 Wire 2 error envelope (`ok: false`, exact outer keys `{"ok", "error"}`, exact inner keys subset of `{"code", "message", "details"}`, non-empty string `"code"`, string `"message"`, finite IEEE-754 numbers).
+- **Truncated / short-transfer non-`200` body:** If reading the body fails after non-`200` response headers arrive (for example EOF or reset before declared `Content-Length`, even when the received prefix is syntactically complete JSON) and the client deadline has not expired, preserve the known HTTP status and its status-determined category with `code: ""` and never parse partial bytes.
+- **Fallback diagnostic:** Whenever headers, transfer, or envelope validation fails on a non-`200` response, set `code: ""` and use a bounded diagnostic whose final message is at most `512` characters (dropping invalid UTF-8 without U+FFFD replacement). Display context (URL, method, or HTTP status prefix) must be kept separate from the wire message and must not push a fallback diagnostic past `512` characters.
 
 | Client observes | Error category | Retried automatically? |
 |---|---|---|
 | `200`, `ok: true` with `"result"` | None (returns decoded result) | — |
 | `200`, `ok: false` with valid `"error"` | `remote` (`code`, `message`, optional `details`) | Never |
-| `401` | `auth` (`status: 401`, `code`, `message`) | Never |
-| `400`, `404`, `413` | `contract` (`status`, `code`, `message`) | Never |
-| `3xx`, `5xx`, connection refused, timeout, malformed `200` JSON, missing `200` headers, or invalid `200` envelope | `transport` (`status` if HTTP, `code`, `message`) | Never |
-
-On `400`, `401`, `404`, or `413`, the HTTP status determines the category even if the response body cannot be parsed.
+| `401` | `auth` (`status: 401`, `code` from valid envelope else `""`, `message`) | Never |
+| `400`, `404`, `413` | `contract` (`status`, `code` from valid envelope else `""`, `message`) | Never |
+| Any other non-`200` (`2xx != 200`, `3xx`, `421`, other `4xx`, `5xx`), connection refused, timeout, malformed `200` JSON, missing/conflicting `200` headers, or invalid `200` envelope | `transport` (`status` if HTTP else `0`, `code` from valid non-`200` envelope else `""`, `message`) | Never |
 
 ---
 
@@ -241,9 +251,9 @@ A conformance vector suite is a JSON object with no unknown fields:
     - `raw_body` supplies literal UTF-8 text. Optional integer `pad_body_to_bytes` appends ASCII spaces up to the specified total byte length, which must be at least the UTF-8 byte length of `raw_body`.
     - `raw_body_base64` supplies the exact request bytes encoded using the standard padded base64 form in §3.
     - `repeat_body_bytes` is a nonnegative integer. A positive value `N` builds the JSON envelope `{"args":{"pad":"..."}}` with exactly `N` ASCII `a` bytes as the value of `pad`. A value of zero sends an empty body.
-  - `"call"`: typed RPC invocation on `Conformance` (`method`, required JSON object `args`, optional `omit_args`, optional `token`, optional `timeout_ms`, optional `trace`, optional `requires_forward_peer: true` for 2-hop trace forwarding, optional `peer_fault`, and `expect`). When `expect.outcome` is `"ok"`, `expect.result` is required (may be `null`). When `expect.outcome` is `"error"`, `expect.category` is required (`"remote"`, `"contract"`, `"auth"`, or `"transport"`), `"remote"` requires non-empty `expect.code`, optional `expect.details` asserts exact JSON equality when non-null or asserts that `error.details` is omitted on the wire (and omitted or `null` in driver JSONL output) when set to `null`, and optional `expect.timeout: true` (valid only with `category: "transport"`, `timeout_ms > 0`, and no `expect.status`) asserts a client-side deadline expiry with no completed HTTP response.
+  - `"call"`: typed RPC invocation on `Conformance` (`method`, required JSON object `args`, optional `omit_args`, optional `token`, optional `timeout_ms`, optional `trace`, optional `requires_forward_peer: true` for 2-hop trace forwarding, optional `peer_fault`, and `expect`). When `expect.outcome` is `"ok"`, `expect.result` is required (may be `null`). When `expect.outcome` is `"error"`, `expect.category` is required (`"remote"`, `"contract"`, `"auth"`, or `"transport"`), `"remote"` requires non-empty non-whitespace `expect.code`, and on `"auth"`/`"contract"`/`"transport"` `expect.code` is tri-state: omitted skips code comparison, `""` requires `got.code == ""`, any non-empty string (including whitespace-only) requires exact match, and `null` is invalid. Similarly `expect.message` is tri-state: omitted skips message comparison, any string (including `""`) requires exact match, and `null` is invalid. Optional `expect.details` asserts exact JSON equality when non-null or asserts that `error.details` is omitted on the wire (and omitted or `null` in driver JSONL output) when set to `null`, and optional `expect.timeout: true` (valid only with `category: "transport"`, `timeout_ms > 0`, and no `expect.status`) asserts a client-side deadline expiry with no completed HTTP response.
 - `peer_fault` (optional, on `"call"` vectors only): scripted reference-peer behavior for client-driver testing; `type` is one of `"http_error"`, `"malformed_json"`, `"raw_response"`, `"redirect"`, or `"hang_ms"`.
-  A `raw_response` sends `raw_body` with both Wire 2 headers by default. Its optional `omit_headers` array lists which of `Content-Type` and `X-Caravan-Rpc-Version` to leave out.
+  A `raw_response` sends `raw_body` (or exact bytes decoded from standard padded base64 `raw_body_base64`, mutually exclusive with `raw_body`) with both Wire 2 headers by default. Its optional `omit_headers` array lists which of `Content-Type` and `X-Caravan-Rpc-Version` to leave out; optional `headers` (`[{"name": ..., "value": ...}]`, restricted to `Content-Type` and `X-Caravan-Rpc-Version` and mutually exclusive with `omit_headers` for the same header) overrides those headers with exact ordered wire values (including conflicting repeated headers); optional `location` (on `3xx` `raw_response` as well as `redirect`) sets the `Location` header, expanding `{redirect_url}` to a live recorded redirect target that must receive `0` requests; optional `declared_content_length` (integer strictly greater than the body byte length) writes a short HTTP transfer with that `Content-Length` and closes the connection after sending the body bytes.
 
 Suites that are empty, omit required fields, carry an unsupported `format` or `wireVersion`, contain duplicate `id`s, contain unknown fields, or use an unrecognized `kind` are rejected.
 
@@ -262,12 +272,12 @@ Suites that are empty, omit required fields, carry an unsupported `format` or `w
    - Configure the client under test with `--target-url`, bearer token (`vector.token` if set, else suite `"sharedToken"`), and timeout (`vector.timeout_ms` if > 0, else default `30000` ms).
    - If `vector.trace` is present, bind `traceparent` and `tracestate` in the client's ambient trace context for the call.
    - Invoke the typed `Conformance` method named in `vector.method` using `vector.args`, omitting any optional parameter listed in `vector.omit_args`.
-3. Write **one single-line JSON object** (JSONL, terminated by `\n`) to `stdout` per executed vector, under the rules of §3, "JSON text", with the member names spelled exactly as below:
-   - On success:
+3. Write **one single-line JSON object** (JSONL, terminated by `\n`) to `stdout` per executed vector, under the rules of §3, "JSON text", with exact lower-case member names and no unknown keys (`null` is forbidden for `"id"`, `"outcome"`, `"category"`, `"status"`, `"code"`, `"message"`, and `"declared"`):
+   - On success (exact keys `{"id", "outcome", "result"}`; `"result"` required even when `null`):
      ```json
      {"id":"<vector-id>","outcome":"ok","result":<json-value>}
      ```
-   - On error:
+   - On error (required keys `{"id", "outcome", "category", "status", "code", "message"}` — `"status"` integer required even when `0`, `"code"` and `"message"` strings required even when `""` — plus optional `"details"` (omitted or `null` outside `"remote"`) and optional boolean `"declared"` on `"remote"` only):
      ```json
      {"id":"<vector-id>","outcome":"error","category":"remote|contract|auth|transport","status":<http-status-or-0>,"code":"<error-code-or-empty>","message":"<string>","details":<json-value-or-null>}
      ```

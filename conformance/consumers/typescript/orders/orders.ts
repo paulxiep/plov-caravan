@@ -39,8 +39,13 @@ async function answer(request: IncomingMessage, billing: Billing): Promise<Answe
       currency: searchParams.get("currency") ?? undefined,
       signature: await buffer(request),
     });
-    // The receipt as Billing gave it, but for its bytes, which JSON does not have.
-    return { status: 200, body: { ...receipt, document: receipt.document && receipt.document.toBase64() } };
+    // The receipt as Billing gave it, but for its bytes, which JSON does not have,
+    // and omittable null fields from Wire 2.
+    const { document, note, ...rest } = receipt;
+    return {
+      status: 200,
+      body: { ...rest, ...(document != null ? { document: document.toBase64() } : {}), ...(note != null ? { note } : {}) },
+    };
   }
   if (request.method === "POST" && pathname === "/refunds") {
     const receiptId = searchParams.get("receipt") ?? "";

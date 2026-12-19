@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -27,11 +26,42 @@ type Client struct {
 	baseURL    string
 	token      string
 	timeout    time.Duration
-	httpClient *http.Client
+	httpClient http.Client
 }
 
-func disableRedirect(*http.Request, []*http.Request) error {
-	return http.ErrUseLastResponse
+type noRedirectTransport struct {
+	base http.RoundTripper
+}
+
+func (t noRedirectTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.base.RoundTrip(req)
+	if err != nil || resp == nil {
+		return resp, err
+	}
+	hasLocation := false
+	for k := range resp.Header {
+		if asciiEqualFold(k, "Location") {
+			hasLocation = true
+			break
+		}
+	}
+	if resp.Body != nil && !hasLocation {
+		return resp, nil
+	}
+	cp := *resp
+	if cp.Body == nil {
+		cp.Body = http.NoBody
+	}
+	if hasLocation && cp.Header != nil {
+		hdr := cp.Header.Clone()
+		for k := range hdr {
+			if asciiEqualFold(k, "Location") {
+				delete(hdr, k)
+			}
+		}
+		cp.Header = hdr
+	}
+	return &cp, nil
 }
 
 // NewClient creates a Wire 2 client with a 30s default timeout when Timeout <= 0
@@ -45,12 +75,19 @@ func NewClient(cfg ClientConfig) *Client {
 	if cfg.HTTPClient != nil {
 		hc = *cfg.HTTPClient
 	}
-	hc.CheckRedirect = disableRedirect
+	baseTransport := hc.Transport
+	if baseTransport == nil {
+		baseTransport = http.DefaultTransport
+	}
+	hc.Transport = noRedirectTransport{base: baseTransport}
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
 	return &Client{
 		baseURL:    strings.TrimRight(cfg.BaseURL, "/"),
 		token:      cfg.Token,
 		timeout:    timeout,
-		httpClient: &hc,
+		httpClient: hc,
 	}
 }
 
@@ -94,12 +131,19 @@ func (c *Client) Call(
 		callCtx, cancel = context.WithTimeout(ctx, c.timeout)
 		defer cancel()
 	}
+	if c.httpClient.Timeout > 0 {
+		var cancelClient context.CancelFunc
+		callCtx, cancelClient = context.WithTimeout(callCtx, c.httpClient.Timeout)
+		defer cancelClient()
+	}
 
 	url := fmt.Sprintf("%s%s%s/%s", c.baseURL, PathPrefix, iface, method)
-	req, err := http.NewRequestWithContext(callCtx, http.MethodPost, url, bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(callCtx, http.MethodPost, url, io.NopCloser(bytes.NewReader(bodyBytes)))
 	if err != nil {
 		return &TransportError{Message: "build request", Cause: err}
 	}
+	req.ContentLength = int64(len(bodyBytes))
+	req.GetBody = nil
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(HeaderWireVersion, Version)
 	req.Header.Set(HeaderInterface, ifaceHeader)
@@ -119,40 +163,174 @@ func (c *Client) Call(
 	if err != nil {
 		return &TransportError{Message: "http request failed", Cause: err}
 	}
-	defer resp.Body.Close()
-
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return &TransportError{Status: resp.StatusCode, Message: "read response body", Cause: err}
+	if resp.Body != nil {
+		defer resp.Body.Close()
 	}
 
+	var respBody []byte
+	var readErr error
+	if resp.Body != nil {
+		respBody, readErr = io.ReadAll(resp.Body)
+	}
 	if resp.StatusCode == http.StatusOK {
+		if readErr != nil {
+			if callCtx.Err() != nil {
+				return &TransportError{Status: 0, Message: "read response body", Cause: readErr}
+			}
+			return &TransportError{Status: resp.StatusCode, Message: "read response body", Cause: readErr}
+		}
 		if err := ValidateResponseHeaders(resp.Header); err != nil {
 			return &TransportError{Status: http.StatusOK, Message: err.Error()}
 		}
 		return parseOKResponse(respBody, resultOut)
 	}
 
-	code, msg := parseErrorEnvelope(respBody)
+	if readErr != nil && callCtx.Err() != nil {
+		return &TransportError{Status: 0, Message: "read response body", Cause: readErr}
+	}
+
+	var code, msg string
+	if readErr != nil {
+		msg = capDiagnosticRunes(fmt.Sprintf("read response body: %v", readErr))
+	} else if ValidateResponseHeaders(resp.Header) == nil {
+		code, msg = parseErrorEnvelope(respBody)
+	} else {
+		msg = sanitizePlainTextMessage(respBody)
+	}
 	switch resp.StatusCode {
 	case http.StatusUnauthorized:
-		return &AuthError{Status: resp.StatusCode, Code: code, Message: msg}
+		return &AuthError{Status: resp.StatusCode, Code: code, Message: msg, Cause: readErr}
 	case http.StatusBadRequest, http.StatusNotFound, http.StatusRequestEntityTooLarge:
-		return &ContractError{Status: resp.StatusCode, Code: code, Message: msg}
+		return &ContractError{Status: resp.StatusCode, Code: code, Message: msg, Cause: readErr}
 	default:
-		return &TransportError{Status: resp.StatusCode, Code: code, Message: msg}
+		return &TransportError{Status: resp.StatusCode, Code: code, Message: msg, Cause: readErr}
 	}
+}
+
+func trimOWS(s string) string {
+	return strings.Trim(s, " \t")
+}
+
+func asciiEqualFold(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		ca := a[i]
+		cb := b[i]
+		if ca >= 'A' && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if cb >= 'A' && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			return false
+		}
+	}
+	return true
+}
+
+func isHTTPTokenByte(b byte) bool {
+	if (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') {
+		return true
+	}
+	switch b {
+	case '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~':
+		return true
+	}
+	return false
+}
+
+// IsJSONContentType reports whether raw is an RFC 9110 application/json
+// Content-Type header value with optional non-repeating token/quoted-string
+// parameters and no whitespace around '='.
+func IsJSONContentType(raw string) bool {
+	raw = trimOWS(raw)
+	mediaType := raw
+	rest := ""
+	if semi := strings.IndexByte(raw, ';'); semi >= 0 {
+		mediaType = raw[:semi]
+		rest = raw[semi:]
+	}
+	if !asciiEqualFold(trimOWS(mediaType), "application/json") {
+		return false
+	}
+	var seen []string
+	for len(rest) > 0 {
+		if rest[0] != ';' {
+			return false
+		}
+		rest = strings.TrimLeft(rest[1:], " \t")
+		eq := strings.IndexByte(rest, '=')
+		if eq <= 0 {
+			return false
+		}
+		name := rest[:eq]
+		for i := 0; i < len(name); i++ {
+			if !isHTTPTokenByte(name[i]) {
+				return false
+			}
+		}
+		for _, prev := range seen {
+			if asciiEqualFold(prev, name) {
+				return false
+			}
+		}
+		seen = append(seen, name)
+		val := rest[eq+1:]
+		if len(val) == 0 {
+			return false
+		}
+		if val[0] == '"' {
+			i := 1
+			closed := false
+			for i < len(val) {
+				b := val[i]
+				if b == '"' {
+					i++
+					closed = true
+					break
+				}
+				if b == '\\' {
+					i++
+					if i >= len(val) {
+						return false
+					}
+					b = val[i]
+				}
+				if (b < ' ' && b != '\t') || b == 0x7f {
+					return false
+				}
+				i++
+			}
+			if !closed {
+				return false
+			}
+			rest = strings.TrimLeft(val[i:], " \t")
+		} else {
+			i := 0
+			for i < len(val) && isHTTPTokenByte(val[i]) {
+				i++
+			}
+			if i == 0 {
+				return false
+			}
+			rest = strings.TrimLeft(val[i:], " \t")
+		}
+	}
+	return true
 }
 
 // ValidateResponseHeaders verifies the required Wire 2 response headers.
 func ValidateResponseHeaders(h http.Header) error {
-	if h.Get(HeaderWireVersion) != Version {
+	verVals := h.Values(HeaderWireVersion)
+	if len(verVals) != 1 || trimOWS(verVals[0]) != Version {
 		return fmt.Errorf("missing or invalid %s header (got %q)", HeaderWireVersion, h.Get(HeaderWireVersion))
 	}
-	ct := h.Get("Content-Type")
-	mediaType, _, err := mime.ParseMediaType(ct)
-	if err != nil || mediaType != "application/json" {
-		return fmt.Errorf("missing or invalid Content-Type header (got %q)", ct)
+	ctVals := h.Values("Content-Type")
+	if len(ctVals) != 1 || !IsJSONContentType(ctVals[0]) {
+		return fmt.Errorf("missing or invalid Content-Type header (got %q)", h.Get("Content-Type"))
 	}
 	return nil
 }
@@ -328,15 +506,34 @@ func parseOKResponse(raw []byte, resultOut any) error {
 	}
 }
 
+const maxPlainTextRunes = 512
+
+func capDiagnosticRunes(s string) string {
+	if !utf8.ValidString(s) {
+		return ""
+	}
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) <= maxPlainTextRunes {
+		return s
+	}
+	runes := []rune(s)
+	return string(runes[:maxPlainTextRunes])
+}
+
+func sanitizePlainTextMessage(raw []byte) string {
+	if !utf8.Valid(raw) {
+		return ""
+	}
+	return capDiagnosticRunes(string(raw))
+}
+
 // parseErrorEnvelope reads the body of a status other than 200, which alone
-// decides the category. A body that is no error envelope is kept whole as the
-// message, or dropped when it is not text.
+// decides the category. A body that is no error envelope gives no code and
+// keeps the beginning of its UTF-8 text as the message, or nothing when it is
+// not valid UTF-8.
 func parseErrorEnvelope(raw []byte) (string, string) {
 	if code, msg, _, err := ValidateErrorEnvelope(raw); err == nil {
 		return code, msg
 	}
-	if !utf8.Valid(raw) {
-		return "", ""
-	}
-	return "", strings.TrimSpace(string(raw))
+	return "", sanitizePlainTextMessage(raw)
 }

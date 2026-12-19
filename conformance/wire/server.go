@@ -9,11 +9,12 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/paulxiep/caravan/conformance/wire/description"
 )
@@ -148,16 +149,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveRPC(w, r)
 		return
 	}
-	s.answerError(w, r, http.StatusNotFound, CodeUnknownInterface, "unknown rpc endpoint")
+	s.answerEarlyError(w, r, http.StatusNotFound, CodeUnknownInterface, "unknown rpc endpoint")
 }
 
 func (s *Server) serveHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		s.answerError(w, r, http.StatusMethodNotAllowed, CodeBadRequest, "health endpoint requires GET")
+		s.answerEarlyError(w, r, http.StatusMethodNotAllowed, CodeBadRequest, "health endpoint requires GET")
 		return
 	}
 	if !s.IsReady() {
-		s.answerError(w, r, http.StatusServiceUnavailable, CodeUnavailable, "server is unavailable")
+		s.answerEarlyError(w, r, http.StatusServiceUnavailable, CodeUnavailable, "server is unavailable")
 		return
 	}
 	s.answer(w, r, http.StatusOK, map[string]any{"ok": true})
@@ -176,7 +177,7 @@ func (s *Server) serveRPC(w http.ResponseWriter, r *http.Request) {
 
 	// Step 1: Wire version (body unread).
 	if r.Header.Get(HeaderWireVersion) != Version {
-		s.answerError(w, r, http.StatusBadRequest, CodeUnsupportedVersion,
+		s.answerEarlyError(w, r, http.StatusBadRequest, CodeUnsupportedVersion,
 			fmt.Sprintf("expected %s: %s", HeaderWireVersion, Version))
 		return
 	}
@@ -204,62 +205,66 @@ func (s *Server) serveRPC(w http.ResponseWriter, r *http.Request) {
 			expectedToken = s.sharedToken
 			hasExpected = true
 		}
-		if !checkBearerToken(r.Header.Get(HeaderAuthorization), expectedToken, hasExpected) {
-			s.answerError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "missing or invalid bearer token")
+		vals := r.Header.Values(HeaderAuthorization)
+		authHeader := ""
+		if len(vals) == 1 {
+			authHeader = vals[0]
+		}
+		if !checkBearerToken(authHeader, expectedToken, hasExpected) {
+			s.answerEarlyError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "missing or invalid bearer token")
 			return
 		}
 	default:
-		s.answerError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "invalid authentication mode")
+		s.answerEarlyError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "invalid authentication mode")
 		return
 	}
 
 	// Step 3: Readiness / drain (body unread; no interface or method names in body).
 	if !s.IsReady() {
-		s.answerError(w, r, http.StatusServiceUnavailable, CodeUnavailable, "server is unavailable")
+		s.answerEarlyError(w, r, http.StatusServiceUnavailable, CodeUnavailable, "server is unavailable")
 		return
 	}
 
 	// Step 4: Interface and method lookup (body unread).
 	if !validRoute || ifaceSpec == nil {
-		s.answerError(w, r, http.StatusNotFound, CodeUnknownInterface, "unknown interface")
+		s.answerEarlyError(w, r, http.StatusNotFound, CodeUnknownInterface, "unknown interface")
 		return
 	}
 	if r.Method != http.MethodPost {
-		s.answerError(w, r, http.StatusMethodNotAllowed, CodeBadRequest, "rpc endpoint requires POST")
+		s.answerEarlyError(w, r, http.StatusMethodNotAllowed, CodeBadRequest, "rpc endpoint requires POST")
 		return
 	}
 	handler, ok := ifaceSpec.Methods[methodName]
 	if !ok {
-		s.answerError(w, r, http.StatusNotFound, CodeUnknownMethod, "unknown method")
+		s.answerEarlyError(w, r, http.StatusNotFound, CodeUnknownMethod, "unknown method")
 		return
 	}
 
 	// Step 5: Interface version header (body unread).
 	if err := checkInterfaceHeader(r.Header.Get(HeaderInterface), ifaceSpec.Name, ifaceSpec.Version); err != nil {
-		s.answerError(w, r, http.StatusBadRequest, CodeInterfaceMismatch, err.Error())
+		s.answerEarlyError(w, r, http.StatusBadRequest, CodeInterfaceMismatch, err.Error())
 		return
 	}
 
 	// Step 6: Bounded body read (413) and envelope syntax (400 bad-request).
 	if r.ContentLength > s.maxBodyBytes {
-		s.answerError(w, r, http.StatusRequestEntityTooLarge, CodePayloadTooLarge,
+		s.answerEarlyError(w, r, http.StatusRequestEntityTooLarge, CodePayloadTooLarge,
 			fmt.Sprintf("request body exceeds limit of %d bytes", s.maxBodyBytes))
 		return
 	}
 	rawBody, err := io.ReadAll(io.LimitReader(r.Body, s.maxBodyBytes+1))
 	if err != nil {
-		s.answerError(w, r, http.StatusBadRequest, CodeBadRequest, "failed to read request body")
+		s.answerEarlyError(w, r, http.StatusBadRequest, CodeBadRequest, "failed to read request body")
 		return
 	}
 	if int64(len(rawBody)) > s.maxBodyBytes {
-		s.answerError(w, r, http.StatusRequestEntityTooLarge, CodePayloadTooLarge,
+		s.answerEarlyError(w, r, http.StatusRequestEntityTooLarge, CodePayloadTooLarge,
 			fmt.Sprintf("request body exceeds limit of %d bytes", s.maxBodyBytes))
 		return
 	}
 
 	ct := r.Header.Get("Content-Type")
-	mediaType, _, err := mime.ParseMediaType(ct)
-	if err != nil || mediaType != "application/json" {
+	if !IsJSONContentType(ct) {
 		s.answerError(w, r, http.StatusBadRequest, CodeBadRequest, "Content-Type must be application/json")
 		return
 	}
@@ -447,6 +452,56 @@ func (s *Server) answerError(w http.ResponseWriter, r *http.Request, status int,
 			Message: message,
 		},
 	})
+}
+
+// answerEarlyError writes a refusal before r.Body has reached EOF, flushes it
+// immediately with Connection: close so keep-alive clients receive the refusal
+// without waiting on a withheld body, and then best-effort discards bounded
+// incoming body bytes (unless Expect: 100-continue was sent) so a streaming
+// uploader does not hit a premature TCP RST.
+func (s *Server) answerEarlyError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
+	raw, err := encodeSafely(map[string]any{
+		"ok": false,
+		"error": ErrorBody{
+			Code:    code,
+			Message: message,
+		},
+	})
+	if err != nil {
+		logf := log.Printf
+		if s.errorLog != nil {
+			logf = s.errorLog.Printf
+		}
+		logf("caravan rpc: %q: the answer cannot be encoded, sending 500 internal: %v", r.URL.Path, err)
+		status = http.StatusInternalServerError
+		raw = []byte(`{"ok":false,"error":{"code":"internal","message":"failed to encode the answer"}}`)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(HeaderWireVersion, Version)
+	w.Header().Set("Content-Length", strconv.Itoa(len(raw)))
+	w.Header().Set("Connection", "close")
+	w.WriteHeader(status)
+	_, _ = w.Write(raw)
+
+	rc := http.NewResponseController(w)
+	_ = rc.Flush()
+
+	if r.Body != nil && r.Body != http.NoBody && (r.ContentLength > 0 || len(r.TransferEncoding) > 0) && !hasExpect100Continue(r) {
+		if err := rc.SetReadDeadline(time.Now().Add(2 * time.Second)); err == nil {
+			_, _ = io.CopyN(io.Discard, r.Body, 16<<20)
+		}
+	}
+}
+
+func hasExpect100Continue(r *http.Request) bool {
+	for _, v := range r.Header.Values("Expect") {
+		for _, part := range strings.Split(v, ",") {
+			if asciiEqualFold(trimOWS(part), "100-continue") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // answer sends one whole message. A message that cannot be encoded is reported

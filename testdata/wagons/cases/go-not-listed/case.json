@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Go files that name the generated-code package in a comment, under another import alias, or with a newline after the blank identifier give wagons.marker-not-listed."
+}

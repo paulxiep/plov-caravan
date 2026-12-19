@@ -68,8 +68,8 @@ func TestCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 54 {
-		t.Errorf("found %d cases, want 54", len(entries))
+	if len(entries) != 63 {
+		t.Errorf("found %d cases, want 63", len(entries))
 	}
 	plain := func(r *recorder) fs.FS { return r }
 	for _, e := range entries {
@@ -96,16 +96,67 @@ func TestCases(t *testing.T) {
 	}
 }
 
-// TestOtherLanguagesOpenNothing: the Go folder gives no row and none of its
-// files is opened, the descriptions beside the sources included; the one
-// TypeScript file is opened, because TypeScript is read, and gives nothing.
+// TestOtherLanguagesOpenNothing: the Java folder gives no row and none of its
+// files is opened, the descriptions beside the sources included; the Go and
+// TypeScript files are opened, because those languages are read, and give nothing.
 func TestOtherLanguagesOpenNothing(t *testing.T) {
 	c, _ := readCase(t, "other-languages")
 	_, recs := scanCase(t, os.DirFS(filepath.Join(casesDir, "other-languages", "tree")), c, func(r *recorder) fs.FS { return r })
 	for _, r := range recs {
-		if len(r.opened) != 1 || r.opened["web/src/client.ts"] != 1 {
-			t.Errorf("opened %v, want only web/src/client.ts", r.opened)
+		if len(r.opened) != 2 || r.opened["svc/main.go"] != 1 || r.opened["web/src/client.ts"] != 1 {
+			t.Errorf("opened %v, want only svc/main.go and web/src/client.ts", r.opened)
 		}
+	}
+}
+
+// TestGoCallerReferences verifies that a generated Go caller yields no row and
+// records one "go" reference in Result.References.
+func TestGoCallerReferences(t *testing.T) {
+	tree := os.DirFS(filepath.Join(casesDir, "go-caller", "tree"))
+	res, _, err := Scan(context.Background(), tree, wagons.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.List.Wagons) != 0 || len(res.List.Diagnostics) != 0 {
+		t.Fatalf("got %d wagons, %d diagnostics; want 0, 0", len(res.List.Wagons), len(res.List.Diagnostics))
+	}
+	if len(res.References) != 1 || res.References[0].Language != "go" || res.References[0].Name != "Sample" {
+		t.Fatalf("got references %+v, want 1 go reference to Sample", res.References)
+	}
+}
+
+// TestGoIgnoredFilesOpenNothing verifies that *_test.go, _*.go and .*.go files
+// are never opened by the walk.
+func TestGoIgnoredFilesOpenNothing(t *testing.T) {
+	c, _ := readCase(t, "go-ignored-files")
+	_, recs := scanCase(t, os.DirFS(filepath.Join(casesDir, "go-ignored-files", "tree")), c, func(r *recorder) fs.FS { return r })
+	for _, r := range recs {
+		if len(r.opened) != 0 {
+			t.Errorf("opened %v, want none", r.opened)
+		}
+	}
+}
+
+// TestNonWagonDescriptionsScanClean verifies that scanning the repository's
+// non-wagon interface description fixtures yields 0 wagon rows and 0 references.
+func TestNonWagonDescriptionsScanClean(t *testing.T) {
+	for _, dir := range []string{
+		"../../testdata/interface",
+		"../../conformance/testdata",
+		"../../conformance/wire/testdata",
+	} {
+		t.Run(dir, func(t *testing.T) {
+			res, _, err := Scan(context.Background(), os.DirFS(dir), wagons.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.List.Wagons) != 0 {
+				t.Errorf("%s: got %d wagons, want 0", dir, len(res.List.Wagons))
+			}
+			if len(res.References) != 0 {
+				t.Errorf("%s: got %d references, want 0", dir, len(res.References))
+			}
+		})
 	}
 }
 

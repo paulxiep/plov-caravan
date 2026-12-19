@@ -909,7 +909,7 @@ def test_e2e_deadline_enforced_across_resolver_and_multiple_addresses():
     assert connect_timeouts[1] is not None and connect_timeouts[1] < 0.12
 
 
-def test_e2e_connection_reset_during_400_error_body_raises_transport_error():
+def test_e2e_connection_reset_during_400_error_body_preserves_contract_status():
     # 1. Mocked HTTPError(400) whose body read raises ConnectionResetError.
     class _ResetBody:
         def read(self) -> bytes:
@@ -924,9 +924,10 @@ def test_e2e_connection_reset_during_400_error_body_raises_transport_error():
         )
 
     with patch("caravan_rpc._proxy._open_request", side_effect=_raise_400_reset):
-        with pytest.raises(RpcTransportError) as exc_mock:
+        with pytest.raises(RpcContractError) as exc_mock:
             client(IntSeam, url="http://127.0.0.1:1", timeout=1.0).answer()
-    assert exc_mock.value.status == 0
+    assert exc_mock.value.status == 400
+    assert exc_mock.value.code == ""
 
     # 2. Real loopback TCP server sending 400 headers with Content-Length: 100 then RST.
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -938,13 +939,31 @@ def test_e2e_connection_reset_during_400_error_body_raises_transport_error():
     def _rst_400_server() -> None:
         conn, _ = listener.accept()
         try:
-            conn.recv(4096)
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    return
+                buf += chunk
+            head, body = buf.split(b"\r\n\r\n", 1)
+            cl = 0
+            for line in head.split(b"\r\n")[1:]:
+                if line.lower().startswith(b"content-length:"):
+                    cl = int(line.split(b":", 1)[1].strip())
+                    break
+            while len(body) < cl:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    break
+                body += chunk
             conn.sendall(
                 b"HTTP/1.1 400 Bad Request\r\n"
                 b"Content-Type: application/json\r\n"
+                b"X-Caravan-Rpc-Version: 2\r\n"
                 b"Content-Length: 100\r\n\r\n"
                 b'{"ok":false,'
             )
+            time.sleep(0.05)
             conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
         except OSError:
             return
@@ -954,9 +973,10 @@ def test_e2e_connection_reset_during_400_error_body_raises_transport_error():
     th = threading.Thread(target=_rst_400_server, daemon=True)
     th.start()
     try:
-        with pytest.raises(RpcTransportError) as exc_rst:
+        with pytest.raises(RpcContractError) as exc_rst:
             client(IntSeam, url=f"http://127.0.0.1:{port}", timeout=2.0).answer()
-        assert exc_rst.value.status == 0
+        assert exc_rst.value.status == 400
+        assert exc_rst.value.code == ""
     finally:
         listener.close()
         th.join(timeout=2)

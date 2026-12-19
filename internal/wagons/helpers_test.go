@@ -135,7 +135,8 @@ func interfaces(l *wagons.List) []string {
 //     is set (a file system without Lstat), the root's leading components may
 //     be listed too.
 //   - Opening: a regular file with a writable name in a directory that may be
-//     listed, not excluded, named *.py, *.rs, *.ts, *.js or *.mjs but not *.d.ts, or
+//     listed, not excluded, named *.py, *.rs, *.ts, *.js, *.mjs (not *.d.ts),
+//     or *.go (not *_test.go and base name not starting with "_" or "."), or
 //     named *.interface.json and mentioned by name in the text of some such
 //     source file that may be opened.
 //   - Each directory is listed at most once and each file opened at most once.
@@ -260,12 +261,16 @@ func (r *recorder) mayRead(p string) bool {
 	return ok && mode.IsRegular() && writableName(name) && !r.excluded(p) && r.mayList(dir)
 }
 
-// isSource is the rule on which files a scan may open as source: the five
-// languages' extensions, and never a declaration file.
+// isSource is the rule on which files a scan may open as source: the
+// languages' extensions, respecting suffix and prefix exclusions.
 func isSource(p string) bool {
+	base := p[strings.LastIndexByte(p, '/')+1:]
+	if strings.HasSuffix(base, ".go") {
+		return !strings.HasSuffix(base, "_test.go") && !strings.HasPrefix(base, "_") && !strings.HasPrefix(base, ".")
+	}
 	for _, ext := range []string{".py", ".rs", ".ts", ".js", ".mjs"} {
-		if strings.HasSuffix(p, ext) {
-			return !strings.HasSuffix(p, ".d.ts")
+		if strings.HasSuffix(base, ext) {
+			return !strings.HasSuffix(base, ".d.ts")
 		}
 	}
 	return false

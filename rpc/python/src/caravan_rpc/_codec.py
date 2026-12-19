@@ -27,12 +27,14 @@ from __future__ import annotations
 import base64
 import binascii
 import collections
+import contextvars
 import copy
 import dataclasses
 import enum
 import inspect
 import itertools
 import math
+import reprlib
 import re
 import sys
 import threading
@@ -357,6 +359,9 @@ def _wire_check_dict(v: Any) -> dict[Any, Any]:
     return v
 
 
+_wire_check_dict._caravan_identity_gate = True  # type: ignore[attr-defined]
+
+
 def _make_wire_key_gate(
     struct_name: str, allowed_wire_keys: frozenset[str]
 ) -> Callable[[Any], dict[Any, Any]]:
@@ -365,9 +370,10 @@ def _make_wire_key_gate(
             raise ValueError(f"expected object for {struct_name}, got {type(v).__name__}")
         for k in v:
             if type(k) is not str or k not in allowed_wire_keys:
-                raise ValueError(f"unknown field {k!r} for {struct_name}")
+                raise ValueError(f"unknown field {_short_repr(k)} for {struct_name}")
         return v
 
+    _check._caravan_identity_gate = True  # type: ignore[attr-defined]
     return _check
 
 
@@ -375,6 +381,9 @@ def _wire_check_list(v: Any) -> list[Any]:
     if type(v) is not list:
         raise ValueError(f"expected array, got {type(v).__name__}")
     return v
+
+
+_wire_check_list._caravan_identity_gate = True  # type: ignore[attr-defined]
 
 
 def _wire_check_tuple(v: Any) -> tuple[Any, ...]:
@@ -422,6 +431,9 @@ def _unwrap_default_box(v: Any) -> Any:
     return v.value
 
 
+_unwrap_default_box._caravan_internal_before = True  # type: ignore[attr-defined]
+
+
 def _make_default_box_factory(default: Any) -> Callable[[], _DefaultBox]:
     def _factory() -> _DefaultBox:
         return _DefaultBox(copy.deepcopy(default))
@@ -456,7 +468,12 @@ def _wrap_before(
 ) -> dict[str, Any]:
     """Wrap ``schema`` in a before-validator, hoisting any ``ref`` onto the wrapper."""
     hoisted_ref = ref if ref is not None else schema.pop("ref", None)
-    return core_schema.no_info_before_validator_function(fn, schema, ref=hoisted_ref)
+    return core_schema.no_info_before_validator_function(
+        fn,
+        schema,
+        ref=hoisted_ref,
+        metadata={"caravan_internal_before": True},
+    )
 
 
 def _extract_str_config(cfg: dict[str, Any]) -> dict[str, Any] | None:
@@ -510,6 +527,606 @@ def _collect_referenced_defs(
     return found
 
 
+_VALIDATOR_CONFIG = core_schema.CoreConfig(hide_input_in_errors=True)
+_DICT_CHUNK_SIZE = 32
+
+
+def _probe_dict_fail_fast() -> bool:
+    try:
+        probe = core_schema.dict_schema(
+            core_schema.str_schema(), core_schema.int_schema(), fail_fast=True
+        )
+        SchemaValidator(probe).validate_python({"a": "x", "b": "y"})
+    except TypeError:
+        return False
+    except ValidationError as exc:
+        return exc.error_count() == 1
+    return False
+
+
+_HAS_NATIVE_DICT_FAIL_FAST = _probe_dict_fail_fast()
+
+
+def _make_fail_fast_dict_schema(
+    base_dict_schema: dict[str, Any],
+    *,
+    check_wire_dict: bool,
+    ref: str | None = None,
+) -> dict[str, Any]:
+    """Return a fail-fast (or chunked-bounded on older pydantic-core) dict schema."""
+    inner = dict(base_dict_schema)
+    inner_ref = ref if ref is not None else inner.pop("ref", None)
+    if _HAS_NATIVE_DICT_FAIL_FAST:
+        inner["fail_fast"] = True
+        if check_wire_dict:
+            return _wrap_before(_wire_check_dict, inner, ref=inner_ref)
+        if inner_ref is not None:
+            inner["ref"] = inner_ref
+        return inner
+
+    inner.pop("fail_fast", None)
+    min_len = inner.pop("min_length", None)
+    max_len = inner.pop("max_length", None)
+    len_validator: SchemaValidator | None = None
+    if min_len is not None or max_len is not None:
+        len_schema: dict[str, Any] = {
+            "type": "dict",
+            "keys_schema": core_schema.any_schema(),
+            "values_schema": core_schema.any_schema(),
+        }
+        if min_len is not None:
+            len_schema["min_length"] = min_len
+        if max_len is not None:
+            len_schema["max_length"] = max_len
+        len_validator = _make_schema_validator(len_schema)
+
+    def _chunk_wrap(v: Any, handler: Callable[[Any], Any]) -> Any:
+        if check_wire_dict:
+            if type(v) is not dict:
+                raise ValueError(f"expected object, got {type(v).__name__}")
+        elif not isinstance(v, dict):
+            return handler(v)
+        if len_validator is not None:
+            n = len(v)
+            if (min_len is not None and n < min_len) or (max_len is not None and n > max_len):
+                len_validator.validate_python(v)
+        if len(v) <= _DICT_CHUNK_SIZE:
+            return handler(v)
+        out_dict: dict[Any, Any] = {}
+        it = iter(v.items())
+        while chunk := dict(itertools.islice(it, _DICT_CHUNK_SIZE)):
+            out_dict.update(handler(chunk))
+        return out_dict
+
+    _chunk_wrap._caravan_chunked_dict = True  # type: ignore[attr-defined]
+    _chunk_wrap._caravan_min_length = min_len  # type: ignore[attr-defined]
+    _chunk_wrap._caravan_max_length = max_len  # type: ignore[attr-defined]
+    return core_schema.no_info_wrap_validator_function(_chunk_wrap, inner, ref=inner_ref)
+
+# Bounded validation error reporting for ordinary and deep values alike.
+_MAX_LISTED_ERRORS = 5
+_MAX_LOCATION_CHARS = 2048
+_MAX_REASON_CHARS = 256
+_MAX_ERROR_MESSAGE_CHARS = 16384
+
+
+def _make_schema_validator(schema: dict[str, Any]) -> SchemaValidator:
+    return SchemaValidator(schema, config=_VALIDATOR_CONFIG)
+
+
+def _cap_text(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    return text[: max(limit - 3, 0)] + "..."
+
+
+_SHORT_REPR = reprlib.Repr()
+_SHORT_REPR.maxlevel = 2
+_SHORT_REPR.maxstring = 120
+_SHORT_REPR.maxother = 120
+_SHORT_REPR.maxlist = 4
+_SHORT_REPR.maxtuple = 4
+_SHORT_REPR.maxdict = 4
+_SHORT_REPR.maxset = 4
+_SHORT_REPR.maxfrozenset = 4
+
+
+def _short_repr(value: Any, limit: int = 120) -> str:
+    if isinstance(value, str) and len(value) > limit:
+        return repr(value[:limit]) + "..."
+    if isinstance(value, (bytes, bytearray)) and len(value) > limit:
+        return repr(bytes(value[:limit])) + "..."
+    r = _SHORT_REPR.repr(value)
+    return r if len(r) <= limit else r[:limit] + "..."
+
+
+def _clean_reason(reason: str) -> str:
+    if reason.startswith("Value error, "):
+        reason = reason[len("Value error, ") :]
+    if "\n" in reason:
+        reason = " ".join(part.strip() for part in reason.splitlines() if part.strip())
+    return _cap_text(reason, _MAX_REASON_CHARS)
+
+
+class _FaultReport:
+    """Bounded validation error collector: keeps the first ``limit`` faults and exact total."""
+
+    __slots__ = ("items", "limit", "total")
+
+    def __init__(self, limit: int = _MAX_LISTED_ERRORS) -> None:
+        self.limit = limit
+        self.items: list[tuple[tuple[int | str, ...], str]] = []
+        self.total = 0
+
+    @property
+    def needs_detail(self) -> bool:
+        return len(self.items) < self.limit
+
+    def add(self, steps: tuple[int | str, ...], reason: str) -> None:
+        self.total += 1
+        if len(self.items) < self.limit:
+            self.items.append((steps, _clean_reason(reason)))
+
+
+def _flatten_nested_error(
+    nested: _NestedError,
+    prefix: tuple[int | str, ...],
+    out: list[tuple[tuple[int | str, ...], str]],
+) -> None:
+    if nested.entries:
+        for sub_steps, sub_item in nested.entries:
+            if isinstance(sub_item, _NestedError):
+                _flatten_nested_error(sub_item, (*prefix, *sub_steps), out)
+            else:
+                out.append(((*prefix, *sub_steps), sub_item))
+    else:
+        out.append(((*prefix, *nested.steps), str(nested)))
+
+
+def _extract_error_faults(
+    exc: ValidationError, prefix: tuple[int | str, ...] = ()
+) -> list[tuple[tuple[int | str, ...], str]]:
+    out: list[tuple[tuple[int | str, ...], str]] = []
+    for error in exc.errors(include_url=False, include_input=False):
+        inside = error.get("ctx", {}).get("error")
+        if isinstance(inside, ValidationError):
+            _flatten_nested_error(_nested_error(inside), (*prefix, *error["loc"]), out)
+        elif isinstance(inside, _NestedError):
+            _flatten_nested_error(inside, (*prefix, *error["loc"]), out)
+        else:
+            out.append(((*prefix, *error["loc"]), error["msg"]))
+    return out
+
+
+_LEAF_SCHEMA_TYPES = frozenset(
+    {
+        "none",
+        "bool",
+        "int",
+        "float",
+        "str",
+        "bytes",
+        "literal",
+        "enum",
+        "any",
+        "date",
+        "time",
+        "datetime",
+        "timedelta",
+        "decimal",
+        "uuid",
+        "url",
+        "multi-host-url",
+    }
+)
+
+
+def _is_leaf_schema(node: dict[str, Any]) -> bool:
+    st = node.get("type")
+    if st in _LEAF_SCHEMA_TYPES:
+        return True
+    if st in ("nullable", "default", "custom-error", "function-before", "function-after"):
+        inner = node.get("schema")
+        return isinstance(inner, dict) and _is_leaf_schema(inner)
+    return False
+
+
+_FAIL_FAST_CONTAINER_TYPES = frozenset({"list", "tuple", "set", "frozenset", "deque", "dict"})
+
+_TAP_ID_COUNTER = itertools.count(1)
+
+
+class _DiagnosticTap:
+    """Per-validation capture of inner inputs for failing tapped user callbacks.
+
+    Empty on every valid decode (zero per-element allocations). When a failing
+    user ``BeforeValidator``, ``WrapValidator``, or custom ``BaseModel.__init__``
+    feeds an inner schema that contains a fail-fast container, the inner input
+    is recorded on ``ValidationError`` unwind so Phase 2 diagnoses the remaining
+    container elements without re-invoking the user callback.
+    """
+
+    __slots__ = ("_by_id", "log")
+
+    def __init__(self) -> None:
+        self.log: list[tuple[int, Any]] = []
+        self._by_id: dict[int, collections.deque[Any]] | None = None
+
+    def record(self, tap_id: int, value: Any) -> None:
+        self.log.append((tap_id, value))
+
+    def _index(self) -> dict[int, collections.deque[Any]]:
+        by_id = self._by_id
+        if by_id is None:
+            by_id = {}
+            for tap_id, value in self.log:
+                by_id.setdefault(tap_id, collections.deque()).append(value)
+            self._by_id = by_id
+        return by_id
+
+    def has(self, tap_id: int) -> bool:
+        q = self._index().get(tap_id)
+        return bool(q)
+
+    def pop(self, tap_id: int) -> Any:
+        return self._index()[tap_id].popleft()
+
+
+_ACTIVE_TAP: contextvars.ContextVar[_DiagnosticTap | None] = contextvars.ContextVar(
+    "_caravan_diagnostic_tap", default=None
+)
+
+
+def _make_tap_inner_wrap(tap_id: int) -> Callable[[Any, Callable[[Any], Any]], Any]:
+    def _tap_inner(v2: Any, handler: Callable[[Any], Any]) -> Any:
+        tap = _ACTIVE_TAP.get()
+        if tap is None:
+            return handler(v2)
+        mark = len(tap.log)
+        tap.record(tap_id, v2)
+        res = handler(v2)
+        del tap.log[mark:]
+        return res
+
+    _tap_inner._caravan_transparent_wrap = True  # type: ignore[attr-defined]
+    return _tap_inner
+
+
+def _make_user_wrap_interceptor(
+    user_fn: Callable[..., Any], tap_id: int
+) -> Callable[..., Any]:
+    """Intercept a user ``WrapValidator`` so only the inner input of the
+    escaping ``ValidationError`` / ``_NestedError`` remains in the active tap.
+
+    Handles retries, fallbacks, re-raising an earlier attempt's error, and
+    non-validation exceptions without re-invoking the user callback in Phase 2.
+    """
+
+    def _intercepted(*args: Any, **kwargs: Any) -> Any:
+        tap = _ACTIVE_TAP.get()
+        if tap is None or len(args) < 2:
+            return user_fn(*args, **kwargs)
+        orig_handler = args[1]
+        base_mark = len(tap.log)
+        attempts: list[tuple[BaseException, list[tuple[int, Any]]]] = []
+
+        def _tracked_handler(
+            input_value: Any, outer_location: str | int | None = None
+        ) -> Any:
+            del tap.log[base_mark:]
+            tap.record(tap_id, (input_value, outer_location))
+            try:
+                res = orig_handler(input_value, outer_location)
+            except BaseException as exc:
+                attempts.append((exc, tap.log[base_mark:]))
+                del tap.log[base_mark:]
+                raise
+            del tap.log[base_mark:]
+            return res
+
+        try:
+            res = user_fn(args[0], _tracked_handler, *args[2:], **kwargs)
+        except BaseException as escaped:
+            del tap.log[base_mark:]
+            for prev_exc, saved_slice in reversed(attempts):
+                if prev_exc is escaped:
+                    tap.log.extend(saved_slice)
+                    break
+            raise
+        del tap.log[base_mark:]
+        return res
+
+    return _intercepted
+
+
+def _rollback_tap_on_success(v: Any, handler: Callable[[Any], Any]) -> Any:
+    tap = _ACTIVE_TAP.get()
+    if tap is None:
+        return handler(v)
+    mark = len(tap.log)
+    res = handler(v)
+    del tap.log[mark:]
+    return res
+
+
+_rollback_tap_on_success._caravan_transparent_wrap = True  # type: ignore[attr-defined]
+
+
+def _rollback_tap_outer_wrap(v: Any, handler: Callable[[Any], Any]) -> Any:
+    tap = _ACTIVE_TAP.get()
+    if tap is None:
+        return handler(v)
+    mark = len(tap.log)
+    try:
+        res = handler(v)
+    except (ValidationError, _NestedError):
+        raise
+    except Exception:
+        del tap.log[mark:]
+        raise
+    del tap.log[mark:]
+    return res
+
+
+_rollback_tap_outer_wrap._caravan_transparent_wrap = True  # type: ignore[attr-defined]
+
+
+def _merged_defs_for_fail_fast(
+    defs: dict[str, dict[str, Any]],
+    extra_defs: dict[str, dict[str, Any] | None] | None,
+) -> tuple[dict[str, dict[str, Any]], frozenset[str]]:
+    if not extra_defs:
+        return defs, frozenset()
+    merged = dict(defs)
+    pending: set[str] = set()
+    for k, v in extra_defs.items():
+        if isinstance(v, dict):
+            merged[k] = v
+        elif v is None:
+            pending.add(k)
+    return merged, frozenset(pending)
+
+
+def _schema_has_fail_fast_container(
+    schema: dict[str, Any],
+    defs: dict[str, dict[str, Any]] | None = None,
+    *,
+    pending_refs: frozenset[str] = frozenset(),
+) -> bool:
+    seen: set[int] = set()
+    seen_refs: set[str] = set()
+    stack: list[Any] = [schema]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, dict):
+            obj_id = id(cur)
+            if obj_id in seen:
+                continue
+            seen.add(obj_id)
+            st = cur.get("type")
+            if st in _FAIL_FAST_CONTAINER_TYPES:
+                return True
+            if st == "definition-ref":
+                ref = cur.get("schema_ref")
+                if isinstance(ref, str):
+                    if ref in pending_refs:
+                        return True
+                    if defs and ref not in seen_refs:
+                        seen_refs.add(ref)
+                        target = defs.get(ref)
+                        if isinstance(target, dict):
+                            stack.append(target)
+                continue
+            if st == "function-plain":
+                fn_spec = cur.get("function")
+                if isinstance(fn_spec, dict) and fn_spec.get("type") == "no-info":
+                    fn = fn_spec.get("function")
+                    if getattr(fn, "_caravan_has_fail_fast", False):
+                        return True
+                    field_schemas = getattr(fn, "_caravan_field_schemas", None)
+                    if isinstance(field_schemas, dict):
+                        for fs in field_schemas.values():
+                            if isinstance(fs, (dict, list, tuple)):
+                                stack.append(fs)
+                    inner_s = getattr(fn, "_caravan_inner_schema", None)
+                    if isinstance(inner_s, dict):
+                        stack.append(inner_s)
+                    check_s = getattr(fn, "_caravan_check_only_schema", None)
+                    if isinstance(check_s, dict):
+                        stack.append(check_s)
+            for val in cur.values():
+                if isinstance(val, (dict, list, tuple)):
+                    stack.append(val)
+        elif isinstance(cur, (list, tuple)):
+            for item in cur:
+                if isinstance(item, (dict, list, tuple)):
+                    stack.append(item)
+    return False
+
+
+def _choice_base_label(schema: dict[str, Any], depth: int = 0) -> str:
+    if depth > 4:
+        return str(schema.get("type") or "choice")
+    st = schema.get("type")
+    if st in ("model", "dataclass", "typed-dict", "named-tuple", "enum"):
+        cls = schema.get("cls")
+        if isinstance(cls, type):
+            return cls.__name__
+    if st in ("list", "set", "frozenset", "deque"):
+        item = schema.get("items_schema")
+        if isinstance(item, dict):
+            return f"{st}[{_choice_base_label(item, depth + 1)}]"
+        return str(st)
+    if st == "dict":
+        ks = schema.get("keys_schema")
+        vs = schema.get("values_schema")
+        kl = _choice_base_label(ks, depth + 1) if isinstance(ks, dict) else "any"
+        vl = _choice_base_label(vs, depth + 1) if isinstance(vs, dict) else "any"
+        return f"dict[{kl},{vl}]"
+    if st == "tuple":
+        items = schema.get("items_schema", ())
+        if items:
+            parts = ",".join(
+                _choice_base_label(s, depth + 1) if isinstance(s, dict) else "any"
+                for s in items[:4]
+            )
+            return f"tuple[{parts}]"
+        return "tuple"
+    if st == "nullable":
+        inner = schema.get("schema")
+        return f"optional[{_choice_base_label(inner, depth + 1)}]" if isinstance(inner, dict) else "nullable"
+    if st in ("default", "custom-error", "function-before", "function-after", "function-wrap"):
+        inner = schema.get("schema")
+        if isinstance(inner, dict):
+            return _choice_base_label(inner, depth + 1)
+    if st == "chain":
+        steps = schema.get("steps", ())
+        if steps and isinstance(steps[-1], dict):
+            return _choice_base_label(steps[-1], depth + 1)
+    if st == "function-plain":
+        fn_spec = schema.get("function")
+        if isinstance(fn_spec, dict):
+            fn = fn_spec.get("function")
+            model_name = getattr(fn, "_caravan_model_name", None)
+            if isinstance(model_name, str):
+                return model_name
+    if st == "definition-ref":
+        ref = schema.get("schema_ref")
+        if isinstance(ref, str):
+            return ref.split(":", 1)[0]
+    if st == "definitions":
+        inner = schema.get("schema")
+        if isinstance(inner, dict):
+            return _choice_base_label(inner, depth + 1)
+    return str(st or "choice")
+
+
+def _label_union_choices(choices: list[Any]) -> list[tuple[dict[str, Any], str]]:
+    """Assign pairwise-distinct labels to every choice of a union schema."""
+    raw: list[tuple[dict[str, Any], str]] = []
+    counts: dict[str, int] = {}
+    for ch in choices:
+        if isinstance(ch, tuple):
+            ch_s, lbl = ch[0], str(ch[1])
+        else:
+            ch_s = ch
+            lbl = _choice_base_label(ch_s) if isinstance(ch_s, dict) else "choice"
+        raw.append((ch_s, lbl))
+        counts[lbl] = counts.get(lbl, 0) + 1
+    if len(counts) == len(raw):
+        return raw
+    used: set[str] = set()
+    labeled: list[tuple[dict[str, Any], str]] = []
+    for idx, (ch_s, lbl) in enumerate(raw):
+        if counts[lbl] > 1 or lbl in used:
+            cand = f"{lbl}#{idx}"
+            while cand in used:
+                cand = f"{cand}_"
+            lbl = cand
+        used.add(lbl)
+        labeled.append((ch_s, lbl))
+    return labeled
+
+
+def _wrap_union_for_tap(
+    union_schema: dict[str, Any],
+    defs: dict[str, dict[str, Any]],
+    extra_defs: dict[str, dict[str, Any] | None] | None = None,
+) -> dict[str, Any]:
+    merged, pending = _merged_defs_for_fail_fast(defs, extra_defs)
+    if not _schema_has_fail_fast_container(union_schema, merged, pending_refs=pending):
+        return union_schema
+    ref = union_schema.pop("ref", None)
+    return core_schema.no_info_wrap_validator_function(
+        _rollback_tap_on_success, union_schema, ref=ref
+    )
+
+
+def _node_tap_id(node: dict[str, Any]) -> int | None:
+    meta = node.get("metadata")
+    if isinstance(meta, dict):
+        tid = meta.get("caravan_tap_id")
+        if isinstance(tid, int):
+            return tid
+    st = node.get("type")
+    if st == "function-wrap":
+        fn_spec = node.get("function")
+        if isinstance(fn_spec, dict) and getattr(
+            fn_spec.get("function"), "_caravan_transparent_wrap", False
+        ):
+            inner = node.get("schema")
+            if isinstance(inner, dict):
+                return _node_tap_id(inner)
+    if st == "function-plain":
+        fn_spec = node.get("function")
+        if isinstance(fn_spec, dict):
+            tid = getattr(fn_spec.get("function"), "_caravan_tap_id", None)
+            if isinstance(tid, int):
+                return tid
+    return None
+
+
+def _is_internal_before_node(node: dict[str, Any]) -> bool:
+    meta = node.get("metadata")
+    if isinstance(meta, dict) and meta.get("caravan_internal_before"):
+        return True
+    fn_spec = node.get("function")
+    if isinstance(fn_spec, dict):
+        fn = fn_spec.get("function")
+        if getattr(fn, "_caravan_internal_before", False) or getattr(
+            fn, "_caravan_identity_gate", False
+        ):
+            return True
+    return False
+
+
+def _attach_callback_tap(
+    node: dict[str, Any],
+    raw_inner: dict[str, Any],
+    defs: dict[str, dict[str, Any]],
+    extra_defs: dict[str, dict[str, Any] | None] | None = None,
+) -> dict[str, Any]:
+    """Instrument a user ``function-before`` or ``function-wrap`` node when its
+    inner schema contains a fail-fast container so Phase 2 reuses the inner
+    input instead of re-invoking the user callback."""
+    st = node.get("type")
+    if st == "function-before" and _is_internal_before_node(node):
+        return node
+    if st == "function-wrap":
+        fn_spec = node.get("function")
+        if isinstance(fn_spec, dict):
+            fn = fn_spec.get("function")
+            if getattr(fn, "_caravan_chunked_dict", False) or getattr(
+                fn, "_caravan_transparent_wrap", False
+            ):
+                return node
+    inner = node.get("schema")
+    if not isinstance(inner, dict):
+        return node
+    merged, pending = _merged_defs_for_fail_fast(defs, extra_defs)
+    if not (
+        _schema_has_fail_fast_container(raw_inner, defs)
+        or _schema_has_fail_fast_container(inner, merged, pending_refs=pending)
+    ):
+        return node
+    tap_id = next(_TAP_ID_COUNTER)
+    node["metadata"] = {**dict(node.get("metadata") or {}), "caravan_tap_id": tap_id}
+    if st == "function-wrap":
+        fn_spec = node.get("function")
+        if not isinstance(fn_spec, dict) or not callable(fn_spec.get("function")):
+            return node
+        node["function"] = {
+            **fn_spec,
+            "function": _make_user_wrap_interceptor(fn_spec["function"], tap_id),
+        }
+        return node
+    inner_ref = inner.pop("ref", None)
+    node["schema"] = core_schema.no_info_wrap_validator_function(
+        _make_tap_inner_wrap(tap_id), inner, ref=inner_ref
+    )
+    return node
+
+
 class _Validator:
     """A compiled schema, in two forms.
 
@@ -521,21 +1138,107 @@ class _Validator:
     the value.
     """
 
-    __slots__ = ("_by_definition", "_ordinary", "_schema")
+    __slots__ = (
+        "_by_definition",
+        "_defs_count",
+        "_full_schema",
+        "_has_fail_fast",
+        "_ordinary",
+        "_schema",
+        "_sub_lock",
+        "_sub_validators",
+    )
 
     def __init__(self, schema: dict[str, Any]) -> None:
-        self._ordinary = SchemaValidator(schema)
+        self._ordinary = _make_schema_validator(schema)
+        self._full_schema = schema
+        self._has_fail_fast = _schema_has_fail_fast_container(schema)
         self._schema = schema if schema.get("type") == "definitions" else None
+        self._defs_count = len(schema.get("definitions", ())) if self._schema is not None else 0
         self._by_definition: SchemaValidator | None = None
+        self._sub_validators: dict[int, _Validator] = {}
+        self._sub_lock = threading.Lock()
+
+    @property
+    def has_fail_fast_container(self) -> bool:
+        return self._has_fail_fast
 
     @property
     def current(self) -> SchemaValidator:
         """The form for the value this thread is decoding."""
         if self._schema is None or not _stack.in_deep_value():
             return self._ordinary
+        max_rem = _stack.max_remaining()
+        if (
+            _stack.at_thread_start()
+            and max_rem is not None
+            and max_rem * max(self._defs_count, 1) <= _stack._STEPS + _stack.ORDINARY_NESTING
+        ):
+            return self._ordinary
         if self._by_definition is None:
-            self._by_definition = _compile_by_definition(self._schema)
+            with self._sub_lock:
+                if self._by_definition is None:
+                    self._by_definition = _compile_by_definition(self._schema)
         return self._by_definition
+
+    def sub_validator(self, node: dict[str, Any], defs: dict[str, dict[str, Any]]) -> SchemaValidator:
+        key = id(node)
+        with self._sub_lock:
+            cached = self._sub_validators.get(key)
+        if cached is None:
+            if defs and node.get("type") != "definitions":
+                needed = _collect_referenced_defs(node, defs)
+                if needed:
+                    wrapped: dict[str, Any] = core_schema.definitions_schema(
+                        node, [defs[r] for r in needed]
+                    )
+                else:
+                    wrapped = node
+            else:
+                wrapped = node
+            cached = _Validator(wrapped)
+            with self._sub_lock:
+                self._sub_validators.setdefault(key, cached)
+                cached = self._sub_validators[key]
+        return cached.current
+
+
+def _rewrite_def_refs(node: Any, ref_map: dict[str, str]) -> Any:
+    if isinstance(node, dict):
+        if node.get("type") == "definition-ref":
+            target = ref_map.get(node.get("schema_ref", ""))
+            if target is not None:
+                out = dict(node)
+                out["schema_ref"] = target
+                return out
+            return node
+        changed = False
+        out_d: dict[str, Any] = {}
+        for k, v in node.items():
+            nv = _rewrite_def_refs(v, ref_map)
+            if nv is not v:
+                changed = True
+            out_d[k] = nv
+        return out_d if changed else node
+    if isinstance(node, list):
+        changed = False
+        out_l: list[Any] = []
+        for item in node:
+            ni = _rewrite_def_refs(item, ref_map)
+            if ni is not item:
+                changed = True
+            out_l.append(ni)
+        return out_l if changed else node
+    if isinstance(node, tuple):
+        changed = False
+        out_t: list[Any] = []
+        for item in node:
+            ni = _rewrite_def_refs(item, ref_map)
+            if ni is not item:
+                changed = True
+            out_t.append(ni)
+        return tuple(out_t) if changed else node
+    return node
 
 
 def _compile_by_definition(schema: dict[str, Any]) -> SchemaValidator:
@@ -545,14 +1248,45 @@ def _compile_by_definition(schema: dict[str, Any]) -> SchemaValidator:
     }
 
     def compiler(inner: dict[str, Any], definitions: list[Any]) -> Callable[[], SchemaValidator]:
-        return lambda: SchemaValidator(core_schema.definitions_schema(inner, definitions))
+        return lambda: _make_schema_validator(core_schema.definitions_schema(inner, definitions))
 
+    stride = max(1, _stack._STEPS // max(len(bodies), 1))
     entrances: list[Any] = []
-    for ref, body in bodies.items():
+    if stride == 1:
+        for ref, body in bodies.items():
+            ordinary = core_schema.definition_reference_schema(ref)
+            enter = _entrance(
+                compiler(body, entrances),
+                compiler(ordinary, schema["definitions"]),
+                stride=1,
+            )
+            entrances.append(core_schema.no_info_plain_validator_function(enter, ref=ref))
+        return compiler(schema["schema"], entrances)()
+
+    # Unroll ``stride`` recursive levels with distinct definition refs so each
+    # thread runs ``stride`` levels natively in Rust before crossing Python.
+    unrolled_defs: list[Any] = []
+    stage_maps = [
+        {ref: (f"{ref}#s{k}" if k > 0 else ref) for ref in bodies} for k in range(stride)
+    ]
+    enter_map = {ref: f"{ref}#enter" for ref in bodies}
+    for k in range(stride):
+        next_map = stage_maps[k + 1] if k + 1 < stride else enter_map
+        for ref, body in bodies.items():
+            rewritten = dict(_rewrite_def_refs(body, next_map))
+            rewritten["ref"] = stage_maps[k][ref]
+            unrolled_defs.append(rewritten)
+    for ref in bodies:
         ordinary = core_schema.definition_reference_schema(ref)
-        enter = _entrance(compiler(body, entrances), compiler(ordinary, schema["definitions"]))
-        entrances.append(core_schema.no_info_plain_validator_function(enter, ref=ref))
-    return compiler(schema["schema"], entrances)()
+        enter = _entrance(
+            compiler(core_schema.definition_reference_schema(ref), unrolled_defs),
+            compiler(ordinary, schema["definitions"]),
+            stride=stride,
+        )
+        unrolled_defs.append(
+            core_schema.no_info_plain_validator_function(enter, ref=enter_map[ref])
+        )
+    return compiler(schema["schema"], unrolled_defs)()
 
 
 class _NestedError(ValueError):
@@ -560,13 +1294,18 @@ class _NestedError(ValueError):
     entry to it. Each entry reports one error: quoting the whole report of the
     entry inside it would repeat the innermost one at every level."""
 
-    def __init__(self, steps: tuple[int | str, ...], reason: str) -> None:
+    def __init__(
+        self,
+        steps: tuple[int | str, ...],
+        reason: str,
+        entries: list[tuple[tuple[int | str, ...], str | _NestedError]] | None = None,
+    ) -> None:
         super().__init__(reason)
         self.steps = steps
+        self.entries = entries
 
 
-# Past this many errors only their number is given: Pydantic lists all or none,
-# and the list takes many times the memory of the value.
+# Past this many errors only their number is given inside an inner step.
 _MAX_ERRORS = 1000
 
 
@@ -574,33 +1313,952 @@ def _nested_error(exc: ValidationError) -> _NestedError:
     if exc.error_count() > _MAX_ERRORS:
         return _NestedError((), f"{exc.error_count()} errors")
     errors = exc.errors(include_url=False, include_input=False)
+    entries: list[tuple[tuple[int | str, ...], str | _NestedError]] = []
+    first_steps: tuple[int | str, ...] = ()
+    first_reason = ""
     for error in errors:
+        loc = tuple(error["loc"])
         inside = error.get("ctx", {}).get("error")
         if isinstance(inside, ValidationError):
             inside = _nested_error(inside)
         if isinstance(inside, _NestedError):
-            return _NestedError((*error["loc"], *inside.steps), str(inside))
-    return _NestedError(tuple(errors[0]["loc"]), errors[0]["msg"])
+            entries.append((loc, inside))
+            if not first_reason:
+                first_steps = (*loc, *inside.steps)
+                first_reason = str(inside)
+        else:
+            reason = _clean_reason(error["msg"])
+            entries.append((loc, reason))
+            if not first_reason:
+                first_steps = loc
+                first_reason = reason
+    return _NestedError(first_steps, first_reason, entries=entries)
+
+
+def _format_fault_report(path: str, report: _FaultReport) -> str:
+    if report.total == 1 and len(report.items) == 1:
+        loc, reason = report.items[0]
+        full_loc = _cap_text(_jsontext.place(path, loc), _MAX_LOCATION_CHARS)
+        return _cap_text(f"{full_loc}: {reason}", _MAX_ERROR_MESSAGE_CHARS)
+    base = _cap_text(path, _MAX_LOCATION_CHARS)
+    parts = [
+        f"{_cap_text(_jsontext.place(path, loc), _MAX_LOCATION_CHARS)}: {reason}"
+        for loc, reason in report.items
+    ]
+    if report.total <= len(report.items):
+        msg = f"{base}: {report.total} validation errors: {'; '.join(parts)}"
+    else:
+        shown = len(report.items)
+        rem = report.total - shown
+        msg = (
+            f"{base}: {report.total} validation errors (showing first {shown}): "
+            f"{'; '.join(parts)}; and {rem} more"
+        )
+    return _cap_text(msg, _MAX_ERROR_MESSAGE_CHARS)
+
+
+def _diagnose_validation_failure(
+    validator_obj: _Validator,
+    value: Any,
+    path: str,
+    orig_exc: ValidationError,
+    tap: _DiagnosticTap | None = None,
+) -> str:
+    """Walk ``validator_obj``'s schema against ``value`` to collect the first
+    ``_MAX_LISTED_ERRORS`` faults and count the exact total in bounded memory.
+
+    Preserves the single-run guarantee for user constructors and validators:
+    every node already evaluated in Phase 1 is skipped (when it passed),
+    reused from ``orig_exc`` (when it has no fail-fast container), or resumed
+    from the inner input captured in ``tap`` (when a user callback fed a
+    fail-fast container). Every unvisited node is evaluated at most once.
+    """
+    report = _FaultReport(_MAX_LISTED_ERRORS)
+    orig_faults = _extract_error_faults(orig_exc)
+
+    # Fast path: when the schema has no fail-fast container, Phase 1 already
+    # collected every fault completely. Never re-run validators or __init__.
+    if not validator_obj.has_fail_fast_container:
+        for loc, msg in orig_faults:
+            report.add(loc, msg)
+        return _format_fault_report(path, report)
+
+    after_skeleton_cache: dict[int, dict[str, Any]] = {}
+    fields_skeleton_cache: dict[int, dict[str, Any]] = {}
+
+    def _any_or_default(fs: dict[str, Any], is_present: bool) -> dict[str, Any]:
+        if fs.get("type") == "default":
+            if not is_present and fs.get("validate_default"):
+                return fs
+            out_d = dict(fs)
+            out_d["schema"] = core_schema.any_schema()
+            out_d["validate_default"] = False
+            out_d.pop("ref", None)
+            return out_d
+        return core_schema.any_schema()
+
+    def _make_fields_skeleton(
+        fnode: dict[str, Any], present_keys: set[str]
+    ) -> dict[str, Any]:
+        kind = fnode.get("type")
+        has_absent_validate_default = False
+        if kind == "dataclass-args":
+            for fdef in fnode.get("fields", ()):
+                alias = fdef.get("validation_alias")
+                wk = alias if isinstance(alias, str) else fdef["name"]
+                fs = fdef.get("schema", {})
+                if wk not in present_keys and fs.get("type") == "default" and fs.get("validate_default"):
+                    has_absent_validate_default = True
+                    break
+        else:
+            for fname, fdef in fnode.get("fields", {}).items():
+                alias = fdef.get("validation_alias")
+                wk = alias if isinstance(alias, str) else fname
+                fs = fdef.get("schema", {})
+                if wk not in present_keys and fs.get("type") == "default" and fs.get("validate_default"):
+                    has_absent_validate_default = True
+                    break
+        if not has_absent_validate_default:
+            cached = fields_skeleton_cache.get(id(fnode))
+            if cached is not None:
+                return cached
+        skel = dict(fnode)
+        skel.pop("ref", None)
+        if kind == "dataclass-args":
+            new_list: list[dict[str, Any]] = []
+            for fdef in fnode.get("fields", ()):
+                alias = fdef.get("validation_alias")
+                wk = alias if isinstance(alias, str) else fdef["name"]
+                fcopy = dict(fdef)
+                fcopy["schema"] = _any_or_default(fdef["schema"], wk in present_keys)
+                new_list.append(fcopy)
+            skel["fields"] = new_list
+        else:
+            new_map: dict[str, dict[str, Any]] = {}
+            for fname, fdef in fnode.get("fields", {}).items():
+                alias = fdef.get("validation_alias")
+                wk = alias if isinstance(alias, str) else fname
+                fcopy = dict(fdef)
+                fcopy["schema"] = _any_or_default(fdef["schema"], wk in present_keys)
+                new_map[fname] = fcopy
+            skel["fields"] = new_map
+        if not has_absent_validate_default:
+            fields_skeleton_cache[id(fnode)] = skel
+        return skel
+
+    def _index_faults(
+        faults: list[tuple[tuple[int | str, ...], str]],
+    ) -> tuple[
+        dict[tuple[int | str, ...], list[tuple[tuple[int | str, ...], str]]],
+        dict[tuple[int | str, ...], list[tuple[tuple[int | str, ...], str]]],
+    ]:
+        exact: dict[tuple[int | str, ...], list[tuple[tuple[int | str, ...], str]]] = {}
+        subtree: dict[tuple[int | str, ...], list[tuple[tuple[int | str, ...], str]]] = {}
+        for loc, msg in faults:
+            exact.setdefault(loc, []).append((loc, msg))
+            for k in range(len(loc) + 1):
+                subtree.setdefault(loc[:k], []).append((loc, msg))
+        return exact, subtree
+
+    def _run_validator_once(
+        node: dict[str, Any],
+        defs: dict[str, dict[str, Any]],
+        v: Any,
+        steps: tuple[int | str, ...],
+        *,
+        need_value: bool,
+    ) -> tuple[bool, Any]:
+        sub = validator_obj.sub_validator(node, defs)
+        if not report.needs_detail and not need_value and _is_leaf_schema(node):
+            if not sub.isinstance_python(v):
+                report.total += 1
+                return False, None
+            return True, None
+        try:
+            res = sub.validate_python(v)
+            return True, res
+        except ValidationError as exc:
+            if report.needs_detail:
+                for loc, msg in _extract_error_faults(exc, steps):
+                    report.add(loc, msg)
+            else:
+                report.total += exc.error_count()
+            return False, None
+        except ValueError as exc:
+            report.add(steps, str(exc))
+            return False, None
+
+    def _check_len_bounds(
+        node: dict[str, Any],
+        defs: dict[str, dict[str, Any]],
+        v: Any,
+        steps: tuple[int | str, ...],
+        min_len: int | None,
+        max_len: int | None,
+    ) -> bool:
+        n = len(v)
+        if (min_len is not None and n < min_len) or (max_len is not None and n > max_len):
+            st_kind = node.get("type")
+            if st_kind == "dict":
+                skel: dict[str, Any] = {
+                    "type": "dict",
+                    "keys_schema": core_schema.any_schema(),
+                    "values_schema": core_schema.any_schema(),
+                }
+            else:
+                skel = {
+                    "type": "list",
+                    "items_schema": core_schema.any_schema(),
+                }
+            if min_len is not None:
+                skel["min_length"] = min_len
+            if max_len is not None:
+                skel["max_length"] = max_len
+            _run_validator_once(skel, defs, v, steps, need_value=False)
+            return False
+        return True
+
+    def _run_tapped_unvisited(
+        node: dict[str, Any],
+        defs: dict[str, dict[str, Any]],
+        v: Any,
+        steps: tuple[int | str, ...],
+        *,
+        need_value: bool,
+    ) -> tuple[bool, Any]:
+        sub = validator_obj.sub_validator(node, defs)
+        child_tap = _DiagnosticTap()
+        tok = _ACTIVE_TAP.set(child_tap)
+        try:
+            res = sub.validate_python(v)
+            return True, res
+        except ValidationError as exc:
+            _ACTIVE_TAP.reset(tok)
+            tok = None  # type: ignore[assignment]
+            sub_faults = _extract_error_faults(exc, steps)
+            sub_exact, sub_subtree = _index_faults(sub_faults)
+            before = report.total
+            _walk(
+                node,
+                defs,
+                v,
+                steps,
+                visited=True,
+                need_value=False,
+                orig_exact=sub_exact,
+                orig_subtree=sub_subtree,
+                active_tap=child_tap,
+            )
+            if report.total == before:
+                for loc, msg in sub_faults:
+                    report.add(loc, msg)
+            return False, None
+        except ValueError as exc:
+            report.add(steps, str(exc))
+            return False, None
+        finally:
+            if tok is not None:
+                _ACTIVE_TAP.reset(tok)
+
+    orig_exact_root, orig_subtree_root = _index_faults(orig_faults)
+
+    def _walk(
+        node: dict[str, Any],
+        defs: dict[str, dict[str, Any]],
+        v: Any,
+        steps: tuple[int | str, ...],
+        *,
+        visited: bool,
+        need_value: bool = False,
+        orig_exact: dict[tuple[int | str, ...], list[tuple[tuple[int | str, ...], str]]] = orig_exact_root,
+        orig_subtree: dict[tuple[int | str, ...], list[tuple[tuple[int | str, ...], str]]] = orig_subtree_root,
+        active_tap: _DiagnosticTap | None = tap,
+    ) -> tuple[bool, Any]:
+        nonlocal report
+        # Universal Phase-1 short-circuits:
+        # 1. If Phase 1 visited this node and produced zero faults under it,
+        #    it succeeded completely (even a fail-fast container emits >= 1 fault
+        #    on failure). Skip without re-running any user callback.
+        if visited and steps not in orig_subtree:
+            return True, None
+        # 2. If Phase 1 visited this node, it failed, and the node contains no
+        #    fail-fast container, Phase 1 already collected all of its faults.
+        if visited and not _schema_has_fail_fast_container(node, defs):
+            for loc, msg in orig_subtree[steps]:
+                report.add(loc, msg)
+            return False, None
+        # 3. If Phase 1 did not visit this node and it contains no fail-fast
+        #    container, validate it once directly (single pass, no double run).
+        if not visited and not _schema_has_fail_fast_container(node, defs):
+            return _run_validator_once(node, defs, v, steps, need_value=need_value)
+
+        st = node.get("type")
+
+        def _recurse(
+            sub_node: dict[str, Any],
+            sub_defs: dict[str, dict[str, Any]],
+            sub_v: Any,
+            sub_steps: tuple[int | str, ...],
+            *,
+            visited: bool,
+            need_value: bool = False,
+        ) -> tuple[bool, Any]:
+            return _walk(
+                sub_node,
+                sub_defs,
+                sub_v,
+                sub_steps,
+                visited=visited,
+                need_value=need_value,
+                orig_exact=orig_exact,
+                orig_subtree=orig_subtree,
+                active_tap=active_tap,
+            )
+
+        if st == "definitions":
+            merged = {
+                **defs,
+                **{
+                    d["ref"]: d
+                    for d in node.get("definitions", ())
+                    if isinstance(d, dict) and "ref" in d
+                },
+            }
+            return _recurse(node["schema"], merged, v, steps, visited=visited, need_value=need_value)
+
+        if st == "definition-ref":
+            target = defs.get(node["schema_ref"])
+            if target is None:
+                return _run_validator_once(node, defs, v, steps, need_value=need_value)
+            if _stack.nearly_full():
+                return _stack.on_fresh_stack(
+                    lambda: _recurse(
+                        target, defs, v, steps, visited=visited, need_value=need_value
+                    )
+                )
+            return _recurse(target, defs, v, steps, visited=visited, need_value=need_value)
+
+        if st == "nullable":
+            if v is None:
+                return True, None
+            return _recurse(node["schema"], defs, v, steps, visited=visited, need_value=need_value)
+
+        if st in ("default", "custom-error"):
+            if "schema" in node:
+                return _recurse(node["schema"], defs, v, steps, visited=visited, need_value=need_value)
+
+        if st == "lax-or-strict":
+            inner = (
+                node.get("strict_schema") or node.get("lax_schema")
+                if node.get("strict")
+                else node.get("lax_schema") or node.get("strict_schema")
+            )
+            if isinstance(inner, dict):
+                return _recurse(inner, defs, v, steps, visited=visited, need_value=need_value)
+
+        if st == "json-or-python":
+            inner = node.get("python_schema")
+            if isinstance(inner, dict):
+                return _recurse(inner, defs, v, steps, visited=visited, need_value=need_value)
+
+        if st == "function-wrap":
+            fn_spec = node.get("function", {})
+            fn = fn_spec.get("function") if fn_spec.get("type") == "no-info" else None
+            inner = node.get("schema")
+            if getattr(fn, "_caravan_transparent_wrap", False) and isinstance(inner, dict):
+                return _recurse(inner, defs, v, steps, visited=visited, need_value=need_value)
+            if getattr(fn, "_caravan_chunked_dict", False) and isinstance(inner, dict):
+                if visited and steps in orig_exact:
+                    for loc, msg in orig_exact[steps]:
+                        report.add(loc, msg)
+                    return False, None
+                if not visited:
+                    if type(v) is not dict and not isinstance(v, dict):
+                        return _run_validator_once(node, defs, v, steps, need_value=need_value)
+                    min_l = getattr(fn, "_caravan_min_length", None)
+                    max_l = getattr(fn, "_caravan_max_length", None)
+                    if not _check_len_bounds(inner, defs, v, steps, min_l, max_l):
+                        return False, None
+                return _recurse(inner, defs, v, steps, visited=visited, need_value=need_value)
+            if visited:
+                tap_id = _node_tap_id(node)
+                if (
+                    tap_id is not None
+                    and active_tap is not None
+                    and active_tap.has(tap_id)
+                    and isinstance(inner, dict)
+                ):
+                    v2, location = active_tap.pop(tap_id)
+                    inner_steps = steps if location is None else (*steps, location)
+                    return _recurse(inner, defs, v2, inner_steps, visited=True, need_value=False)
+                if steps in orig_exact:
+                    for loc, msg in orig_exact[steps]:
+                        report.add(loc, msg)
+                    return False, None
+                if steps in orig_subtree:
+                    for loc, msg in orig_subtree[steps]:
+                        report.add(loc, msg)
+                    return False, None
+                return True, None
+            return _run_tapped_unvisited(node, defs, v, steps, need_value=need_value)
+
+        if st in ("list", "set", "frozenset", "deque"):
+            if not isinstance(v, (list, set, frozenset, collections.deque)):
+                return _run_validator_once(node, defs, v, steps, need_value=need_value)
+            if visited and steps in orig_exact:
+                for loc, msg in orig_exact[steps]:
+                    report.add(loc, msg)
+                return False, None
+            if not visited:
+                if not _check_len_bounds(
+                    node, defs, v, steps, node.get("min_length"), node.get("max_length")
+                ):
+                    return False, None
+            before = report.total
+            item_node = node.get("items_schema") or core_schema.any_schema()
+            first_fail_idx = -1
+            if visited:
+                step_len = len(steps)
+                fail_indices = [
+                    loc[step_len]
+                    for loc, _ in orig_subtree[steps]
+                    if len(loc) > step_len and isinstance(loc[step_len], int)
+                ]
+                if fail_indices:
+                    first_fail_idx = min(fail_indices)
+            out_items: list[Any] = []
+            for i, item in enumerate(v):
+                if visited and first_fail_idx >= 0 and i < first_fail_idx:
+                    continue
+                elem_visited = visited and (first_fail_idx < 0 or i == first_fail_idx)
+                want = need_value and not visited and report.total == before
+                ok, val_out = _recurse(
+                    item_node,
+                    defs,
+                    item,
+                    (*steps, i),
+                    visited=elem_visited,
+                    need_value=want,
+                )
+                if want and ok:
+                    out_items.append(val_out)
+            if report.total > before:
+                return False, None
+            if need_value and not visited:
+                if st == "set":
+                    return True, set(out_items)
+                if st == "frozenset":
+                    return True, frozenset(out_items)
+                if st == "deque":
+                    return True, collections.deque(out_items)
+                return True, out_items
+            return True, None
+
+        if st == "tuple":
+            if not isinstance(v, (list, tuple)):
+                return _run_validator_once(node, defs, v, steps, need_value=need_value)
+            if visited and steps in orig_exact:
+                for loc, msg in orig_exact[steps]:
+                    report.add(loc, msg)
+                return False, None
+            items_list = node.get("items_schema", ())
+            var_idx = node.get("variadic_item_index")
+            before = report.total
+            first_fail_idx = -1
+            if visited:
+                step_len = len(steps)
+                fail_indices = [
+                    loc[step_len]
+                    for loc, _ in orig_subtree[steps]
+                    if len(loc) > step_len and isinstance(loc[step_len], int)
+                ]
+                if fail_indices:
+                    first_fail_idx = min(fail_indices)
+            out_tuple: list[Any] = []
+            if var_idx is None:
+                if len(v) != len(items_list):
+                    return _run_validator_once(node, defs, v, steps, need_value=need_value)
+                for i, (item_s, item) in enumerate(zip(items_list, v, strict=True)):
+                    if visited and first_fail_idx >= 0 and i < first_fail_idx:
+                        continue
+                    elem_visited = visited and (first_fail_idx < 0 or i == first_fail_idx)
+                    want = need_value and not visited and report.total == before
+                    ok, val_out = _recurse(
+                        item_s, defs, item, (*steps, i), visited=elem_visited, need_value=want
+                    )
+                    if want and ok:
+                        out_tuple.append(val_out)
+            else:
+                tail_len = len(items_list) - var_idx - 1
+                if len(v) < len(items_list) - 1:
+                    return _run_validator_once(node, defs, v, steps, need_value=need_value)
+                mid_end = len(v) - tail_len
+                var_schema = items_list[var_idx]
+                for i in range(len(v)):
+                    if visited and first_fail_idx >= 0 and i < first_fail_idx:
+                        continue
+                    elem_visited = visited and (first_fail_idx < 0 or i == first_fail_idx)
+                    want = need_value and not visited and report.total == before
+                    if i < var_idx:
+                        elem_s = items_list[i]
+                    elif i < mid_end:
+                        elem_s = var_schema
+                    else:
+                        elem_s = items_list[var_idx + 1 + (i - mid_end)]
+                    ok, val_out = _recurse(
+                        elem_s, defs, v[i], (*steps, i), visited=elem_visited, need_value=want
+                    )
+                    if want and ok:
+                        out_tuple.append(val_out)
+            if report.total > before:
+                return False, None
+            return (True, tuple(out_tuple)) if (need_value and not visited) else (True, None)
+
+        if st == "named-tuple":
+            if not isinstance(v, (list, tuple)):
+                return _run_validator_once(node, defs, v, steps, need_value=need_value)
+            fields = node.get("fields", ())
+            if len(v) != len(fields):
+                return _run_validator_once(node, defs, v, steps, need_value=need_value)
+            before = report.total
+            out_nt: list[Any] = []
+            for i, (fdef, item) in enumerate(zip(fields, v, strict=True)):
+                want = need_value and not visited and report.total == before
+                ok, val_out = _recurse(
+                    fdef["schema"], defs, item, (*steps, i), visited=visited, need_value=want
+                )
+                if want and ok:
+                    out_nt.append(val_out)
+            if report.total > before:
+                return False, None
+            if need_value and not visited:
+                return True, node["cls"](*out_nt)
+            return True, None
+
+        if st == "dict":
+            if not isinstance(v, dict):
+                return _run_validator_once(node, defs, v, steps, need_value=need_value)
+            if visited and steps in orig_exact:
+                for loc, msg in orig_exact[steps]:
+                    report.add(loc, msg)
+                return False, None
+            if not visited:
+                if not _check_len_bounds(
+                    node, defs, v, steps, node.get("min_length"), node.get("max_length")
+                ):
+                    return False, None
+            before = report.total
+            ks = node.get("keys_schema") or core_schema.str_schema()
+            vs = node.get("values_schema") or core_schema.any_schema()
+            step_len = len(steps)
+            visited_end = -1
+            fail_key_idx = -1
+            if visited:
+                failing_keys = {
+                    loc[step_len]
+                    for loc, _ in orig_subtree[steps]
+                    if len(loc) > step_len
+                }
+                for idx, k in enumerate(v):
+                    if k in failing_keys:
+                        fail_key_idx = idx
+                        break
+                if fail_key_idx >= 0 and not _HAS_NATIVE_DICT_FAIL_FAST:
+                    visited_end = ((fail_key_idx // _DICT_CHUNK_SIZE) + 1) * _DICT_CHUNK_SIZE
+            out_dict: dict[Any, Any] = {}
+            for idx, (k, val) in enumerate(v.items()):
+                entry_steps = (*steps, k)
+                if visited and fail_key_idx >= 0:
+                    if _HAS_NATIVE_DICT_FAIL_FAST:
+                        if idx < fail_key_idx:
+                            continue
+                        entry_visited = idx == fail_key_idx
+                    else:
+                        if idx < visited_end and entry_steps not in orig_subtree:
+                            continue
+                        entry_visited = idx < visited_end
+                else:
+                    entry_visited = visited
+                want = need_value and not visited and report.total == before
+                key_steps = (*entry_steps, "[key]")
+                if entry_visited and key_steps in orig_subtree:
+                    for loc, msg in orig_subtree[key_steps]:
+                        report.add(loc, msg)
+                    k_ok, k_out = False, k
+                elif not entry_visited:
+                    k_ok, k_out = _recurse(ks, defs, k, entry_steps, visited=False, need_value=want)
+                else:
+                    k_ok, k_out = True, k
+                # If key validation failed in Phase 1 before value ran, value was not visited.
+                val_visited = entry_visited and (k_ok or entry_steps in orig_subtree)
+                v_ok, v_out = _recurse(
+                    vs, defs, val, entry_steps, visited=val_visited, need_value=want and k_ok
+                )
+                if want and k_ok and v_ok:
+                    out_dict[k_out] = v_out
+            if report.total > before:
+                return False, None
+            return (True, out_dict) if (need_value and not visited) else (True, None)
+
+        if st in ("model-fields", "typed-dict", "dataclass-args"):
+            if type(v) is not dict:
+                return _run_validator_once(node, defs, v, steps, need_value=need_value)
+            if visited and steps in orig_exact:
+                for loc, msg in orig_exact[steps]:
+                    report.add(loc, msg)
+                return False, None
+            before = report.total
+            if st == "dataclass-args":
+                field_items = [(fdef["name"], fdef) for fdef in node.get("fields", ())]
+            else:
+                field_items = list(node.get("fields", {}).items())
+            default_total = bool(node.get("total", True))
+            out_fields: dict[str, Any] = {}
+            known_wire_keys: set[str] = set()
+            for fname, fdef in field_items:
+                alias = fdef.get("validation_alias")
+                wire_key = alias if isinstance(alias, str) else fname
+                if wire_key.startswith(LOCAL_FIELD_ALIAS_PREFIX):
+                    continue
+                known_wire_keys.add(wire_key)
+                field_steps = (*steps, wire_key)
+                if wire_key in v:
+                    want = need_value and not visited and report.total == before
+                    ok, fval = _recurse(
+                        fdef["schema"],
+                        defs,
+                        v[wire_key],
+                        field_steps,
+                        visited=visited,
+                        need_value=want,
+                    )
+                    if want and ok:
+                        out_fields[wire_key] = fval
+                else:
+                    if visited:
+                        if field_steps in orig_subtree:
+                            for loc, msg in orig_subtree[field_steps]:
+                                report.add(loc, msg)
+                    else:
+                        if st == "typed-dict":
+                            is_req = bool(fdef.get("required", default_total))
+                        else:
+                            is_req = fdef.get("schema", {}).get("type") != "default"
+                        if is_req:
+                            report.add(field_steps, "Field required")
+            if report.total > before:
+                return False, None
+            if visited:
+                return True, None
+            if need_value:
+                prevalidated = {k: val for k, val in v.items() if k not in known_wire_keys}
+                prevalidated.update(out_fields)
+                skel = _make_fields_skeleton(node, set(out_fields.keys()))
+                return _run_validator_once(skel, defs, prevalidated, steps, need_value=True)
+            return True, None
+
+        if st in ("model", "dataclass"):
+            if "schema" in node:
+                ok, _ = _recurse(
+                    node["schema"], defs, v, steps, visited=visited, need_value=False
+                )
+                if not ok:
+                    return False, None
+            if visited and steps in orig_exact:
+                for loc, msg in orig_exact[steps]:
+                    report.add(loc, msg)
+                return False, None
+            if not visited:
+                return _run_validator_once(node, defs, v, steps, need_value=need_value)
+            return True, None
+
+        if st == "function-before":
+            if _is_internal_before_node(node):
+                if visited and steps in orig_exact:
+                    for loc, msg in orig_exact[steps]:
+                        report.add(loc, msg)
+                    return False, None
+                fn_spec = node.get("function", {})
+                if fn_spec.get("type") == "no-info":
+                    fn = fn_spec["function"]
+                    if visited and getattr(fn, "_caravan_identity_gate", False):
+                        return _recurse(
+                            node["schema"], defs, v, steps, visited=True, need_value=need_value
+                        )
+                    try:
+                        v2 = fn(v)
+                    except ValueError as exc:
+                        report.add(steps, str(exc))
+                        return False, None
+                    return _recurse(
+                        node["schema"], defs, v2, steps, visited=visited, need_value=need_value
+                    )
+                return _run_validator_once(node, defs, v, steps, need_value=need_value)
+            if visited:
+                tap_id = _node_tap_id(node)
+                if (
+                    tap_id is not None
+                    and active_tap is not None
+                    and active_tap.has(tap_id)
+                ):
+                    v2 = active_tap.pop(tap_id)
+                    return _recurse(
+                        node["schema"], defs, v2, steps, visited=True, need_value=False
+                    )
+                if steps in orig_exact:
+                    for loc, msg in orig_exact[steps]:
+                        report.add(loc, msg)
+                    return False, None
+                return True, None
+            return _run_tapped_unvisited(node, defs, v, steps, need_value=need_value)
+
+        if st == "function-after":
+            if (
+                visited
+                and steps in orig_exact
+                and not any(len(loc) > len(steps) for loc, _ in orig_subtree.get(steps, ()))
+            ):
+                for loc, msg in orig_exact[steps]:
+                    report.add(loc, msg)
+                return False, None
+            ok, inner_val = _recurse(
+                node["schema"],
+                defs,
+                v,
+                steps,
+                visited=visited,
+                need_value=not visited,
+            )
+            if not ok:
+                return False, None
+            if visited:
+                if steps in orig_exact:
+                    for loc, msg in orig_exact[steps]:
+                        report.add(loc, msg)
+                    return False, None
+                return True, None
+            skel = after_skeleton_cache.get(id(node))
+            if skel is None:
+                skel = {**node, "schema": core_schema.any_schema()}
+                skel.pop("ref", None)
+                after_skeleton_cache[id(node)] = skel
+            return _run_validator_once(skel, defs, inner_val, steps, need_value=need_value)
+
+        if st == "chain":
+            step_list = node.get("steps", ())
+            if not step_list:
+                return _run_validator_once(node, defs, v, steps, need_value=need_value)
+            step0 = step_list[0]
+            if (
+                len(step_list) > 1
+                and isinstance(step0, dict)
+                and step0.get("metadata", {}).get("caravan_predecode")
+            ):
+                if visited and len(step_list) == 2:
+                    s1_tap = _node_tap_id(step_list[1])
+                    if s1_tap is not None and active_tap is not None and active_tap.has(s1_tap):
+                        return _recurse(
+                            step_list[1], defs, v, steps, visited=True, need_value=False
+                        )
+                ok0, v_pre = _recurse(step0, defs, v, steps, visited=False, need_value=True)
+                if not ok0:
+                    return False, None
+                cur_val = v_pre
+                for idx_s, next_step in enumerate(step_list[1:]):
+                    want_s = need_value or (idx_s + 1 < len(step_list) - 1)
+                    ok_s, cur_val = _recurse(
+                        next_step, defs, cur_val, steps, visited=visited, need_value=want_s
+                    )
+                    if not ok_s:
+                        return False, None
+                return True, cur_val
+            cur_val = v
+            for idx_s, st_node in enumerate(step_list):
+                want_s = need_value or (idx_s + 1 < len(step_list))
+                ok_s, cur_val = _recurse(
+                    st_node,
+                    defs,
+                    cur_val,
+                    steps,
+                    visited=visited and idx_s == 0,
+                    need_value=want_s,
+                )
+                if not ok_s:
+                    return False, None
+            return True, cur_val
+
+        if st == "function-plain":
+            fn_spec = node.get("function", {})
+            if fn_spec.get("type") == "no-info":
+                fn = fn_spec["function"]
+                lazy_pre = getattr(fn, "_caravan_lazy_predecode_schema", None)
+                if callable(lazy_pre):
+                    sub_s = lazy_pre()
+                    if _stack.nearly_full():
+                        return _stack.on_fresh_stack(
+                            lambda: _recurse(
+                                sub_s, defs, v, steps, visited=visited, need_value=need_value
+                            )
+                        )
+                    return _recurse(sub_s, defs, v, steps, visited=visited, need_value=need_value)
+                check_s = getattr(fn, "_caravan_check_only_schema", None)
+                if isinstance(check_s, dict):
+                    ok_c, _ = _recurse(
+                        check_s, defs, v, steps, visited=visited, need_value=False
+                    )
+                    if not ok_c:
+                        return False, None
+                    return (True, v) if need_value else (True, None)
+                field_schemas = getattr(fn, "_caravan_field_schemas", None)
+                if field_schemas is not None:
+                    if type(v) is not dict:
+                        report.add(steps, f"expected object, got {type(v).__name__}")
+                        return False, None
+                    allow_unmapped = bool(getattr(fn, "_caravan_allow_unmapped", False))
+                    before = report.total
+                    out_pre: dict[str, Any] = {}
+                    for k, val in v.items():
+                        if type(k) is not str:
+                            report.add(steps, f"object key must be string, got {type(k).__name__}")
+                            return False, None
+                        fs = field_schemas.get(k)
+                        if fs is not None:
+                            want = need_value and report.total == before
+                            ok_f, fv_out = _recurse(
+                                fs, defs, val, (*steps, k), visited=visited, need_value=want
+                            )
+                            if want and ok_f:
+                                out_pre[k] = fv_out
+                        elif allow_unmapped:
+                            out_pre[k] = val
+                        else:
+                            report.add(steps, f"unknown field {_short_repr(k)}")
+                            return False, None
+                    if report.total > before:
+                        return False, None
+                    return (True, out_pre) if need_value else (True, None)
+                inner_s = getattr(fn, "_caravan_inner_schema", None)
+                if isinstance(inner_s, dict):
+                    tap_id = getattr(fn, "_caravan_tap_id", None)
+                    if visited:
+                        if tap_id is not None and active_tap is not None and active_tap.has(tap_id):
+                            v2 = active_tap.pop(tap_id)
+                            return _recurse(
+                                inner_s, defs, v2, steps, visited=True, need_value=False
+                            )
+                        if steps in orig_exact and not any(
+                            len(loc) > len(steps) for loc, _ in orig_subtree.get(steps, ())
+                        ):
+                            for loc, msg in orig_exact[steps]:
+                                report.add(loc, msg)
+                            return False, None
+                        if any(len(loc) > len(steps) for loc, _ in orig_subtree.get(steps, ())):
+                            ok_i, _ = _recurse(
+                                inner_s, defs, v, steps, visited=True, need_value=False
+                            )
+                            if not ok_i:
+                                return False, None
+                        if steps in orig_exact:
+                            for loc, msg in orig_exact[steps]:
+                                report.add(loc, msg)
+                            return False, None
+                        return True, None
+                    if tap_id is not None:
+                        return _run_tapped_unvisited(
+                            node, defs, v, steps, need_value=need_value
+                        )
+                    return _run_validator_once(node, defs, v, steps, need_value=need_value)
+            return _run_validator_once(node, defs, v, steps, need_value=need_value)
+
+        if st == "tagged-union":
+            disc = node.get("discriminator")
+            choices_map = node.get("choices", {})
+            if isinstance(disc, str) and type(v) is dict and disc in v:
+                tag = v[disc]
+                if isinstance(tag, str) and tag in choices_map:
+                    return _recurse(
+                        choices_map[tag], defs, v, steps, visited=visited, need_value=need_value
+                    )
+            return _run_validator_once(node, defs, v, steps, need_value=need_value)
+
+        if st == "union":
+            if (
+                visited
+                and steps in orig_exact
+                and not any(len(loc) > len(steps) for loc, _ in orig_subtree.get(steps, ()))
+            ):
+                for loc, msg in orig_exact[steps]:
+                    report.add(loc, msg)
+                return False, None
+            choices = node.get("choices", ())
+            saved_report = report
+            branch_reports: list[_FaultReport] = []
+            try:
+                for ch in choices:
+                    if isinstance(ch, tuple):
+                        ch_s, ch_label = ch[0], ch[1]
+                    else:
+                        ch_s, ch_label = ch, None
+                    ch_steps = (*steps, ch_label) if ch_label is not None else steps
+                    ch_visited = visited and ch_label is not None and ch_steps in orig_subtree
+                    probe = _FaultReport(max(saved_report.limit - len(saved_report.items), 0))
+                    report = probe
+                    ok_ch, val_ch = _recurse(
+                        ch_s,
+                        defs,
+                        v,
+                        ch_steps,
+                        visited=ch_visited,
+                        need_value=(False if ch_visited else need_value),
+                    )
+                    if ok_ch and probe.total == 0:
+                        return True, val_ch
+                    branch_reports.append(probe)
+            finally:
+                report = saved_report
+            for probe in branch_reports:
+                for loc, reason in probe.items:
+                    if len(report.items) < report.limit:
+                        report.items.append((loc, reason))
+                report.total += probe.total
+            return False, None
+
+        return _run_validator_once(node, defs, v, steps, need_value=need_value)
+
+    _walk(validator_obj._full_schema, {}, value, (), visited=True, need_value=False)
+    if report.total == 0:
+        for loc, msg in orig_faults:
+            report.add(loc, msg)
+    return _format_fault_report(path, report)
 
 
 def _entrance(
     compile_validator: Callable[[], SchemaValidator],
     compile_ordinary: Callable[[], SchemaValidator] | None = None,
+    *,
+    stride: int = 1,
 ) -> Callable[[Any], Any]:
     """Validates a value as an entry of a recursive type, by a validator of its
     own, compiled at the first entry because the type contains itself.
     ``compile_ordinary`` gives another one for a value that is not deeply nested."""
     compiled: list[Callable[[Any], Any]] = []
+    lock = threading.Lock()
 
     def enter(v: Any) -> Any:
         if not compiled:
-            validate = compile_validator().validate_python
-            other = validate if compile_ordinary is None else compile_ordinary().validate_python
-            compiled.extend((validate, other))
+            with lock:
+                if not compiled:
+                    validate = compile_validator().validate_python
+                    other = (
+                        validate
+                        if compile_ordinary is None
+                        else compile_ordinary().validate_python
+                    )
+                    compiled.extend((validate, other))
         if not _stack.in_deep_value():
             return compiled[1](v)
         try:
-            return _stack.step(compiled[0], v, compiled[1])
+            return _stack.step(compiled[0], v, compiled[1], stride=stride)
         except ValidationError as exc:
             raise _nested_error(exc) from None
 
@@ -941,12 +2599,16 @@ def _union_defers_to_stage2(
 
 def _make_check_only_validator(check_schema: dict[str, Any]) -> Callable[[Any], Any]:
     """Validate wire conformance against ``check_schema`` while preserving the original JSON value."""
-    checker = SchemaValidator(check_schema)
+    checker = _make_schema_validator(check_schema)
 
     def _check_and_keep(v: Any) -> Any:
-        checker.validate_python(v)
+        try:
+            checker.validate_python(v)
+        except ValidationError as exc:
+            raise _nested_error(exc) from None
         return v
 
+    _check_and_keep._caravan_check_only_schema = check_schema  # type: ignore[attr-defined]
     return _check_and_keep
 
 
@@ -980,24 +2642,90 @@ def _make_dict_fields_predecoder(
     field_validators: dict[str, SchemaValidator],
     *,
     allow_unmapped_keys: bool,
+    field_schemas: dict[str, dict[str, Any]] | None = None,
 ) -> Callable[[Any], dict[str, Any]]:
     def _predecode(v: Any) -> dict[str, Any]:
         if type(v) is not dict:
             raise ValueError(f"expected object, got {type(v).__name__}")
         out: dict[str, Any] = {}
+        entries: list[tuple[tuple[int | str, ...], str | _NestedError]] | None = None
         for k, val in v.items():
             if type(k) is not str:
                 raise ValueError(f"object key must be string, got {type(k).__name__}")
             fv = field_validators.get(k)
             if fv is not None:
-                out[k] = fv.validate_python(val)
+                try:
+                    res = fv.validate_python(val)
+                    if entries is None:
+                        out[k] = res
+                except ValidationError as exc:
+                    nested = _nested_error(exc)
+                    if entries is None:
+                        entries = []
+                    entries.append(((k,), nested))
             elif allow_unmapped_keys:
-                out[k] = val
+                if entries is None:
+                    out[k] = val
             else:
-                raise ValueError(f"unknown field {k!r}")
+                if entries is None:
+                    raise ValueError(f"unknown field {_short_repr(k)}")
+                entries.append(((), f"unknown field {_short_repr(k)}"))
+        if entries is not None:
+            first_k, first_item = entries[0]
+            if isinstance(first_item, _NestedError):
+                raise _NestedError((*first_k, *first_item.steps), str(first_item), entries=entries)
+            raise _NestedError(first_k, first_item, entries=entries)
         return out
 
+    if field_schemas is not None:
+        _predecode._caravan_field_schemas = field_schemas  # type: ignore[attr-defined]
+        _predecode._caravan_allow_unmapped = allow_unmapped_keys  # type: ignore[attr-defined]
     return _predecode
+
+
+def _make_recursive_predecoder(
+    target: dict[str, Any],
+    defs: dict[str, dict[str, Any]],
+    str_cfg: dict[str, Any] | None,
+    rec_map: dict[tuple[str, Any], Callable[[Any], Any]],
+    ref_name: str,
+) -> Callable[[Any], Any]:
+    """Build or reuse a lazy recursive Stage-1 pre-decoder entrance.
+
+    Exposes ``_caravan_has_fail_fast`` and ``_caravan_lazy_predecode_schema``
+    so Phase-2 diagnostics traverse recursive ``@model_validator(mode="before")``
+    models instead of stopping at the first failing container element.
+    """
+    eff_str_cfg = None if target.get("type") in ("model", "dataclass") else str_cfg
+    key = (ref_name, _str_cfg_key(eff_str_cfg))
+    cached = rec_map.get(key)
+    if cached is not None:
+        return cached
+
+    schema_box: list[dict[str, Any] | None] = [None]
+    lock = threading.Lock()
+
+    def _get_schema() -> dict[str, Any]:
+        s = schema_box[0]
+        if s is None:
+            with lock:
+                s = schema_box[0]
+                if s is None:
+                    s = _wire_predecode_schema(
+                        target,
+                        defs,
+                        str_cfg=eff_str_cfg,
+                        _seen_refs=frozenset({ref_name}),
+                        _recursive_entrances=rec_map,
+                    )
+                    schema_box[0] = s
+        return s
+
+    enter = _entrance(lambda: _make_schema_validator(_get_schema()))
+    enter._caravan_has_fail_fast = _schema_has_fail_fast_container(target, defs)  # type: ignore[attr-defined]
+    enter._caravan_lazy_predecode_schema = _get_schema  # type: ignore[attr-defined]
+    rec_map[key] = enter
+    return enter
 
 
 def _wire_predecode_schema(
@@ -1007,6 +2735,7 @@ def _wire_predecode_schema(
     str_cfg: dict[str, Any] | None = None,
     struct_binding: StructBinding | None = None,
     _seen_refs: frozenset[str] = frozenset(),
+    _recursive_entrances: dict[tuple[str, Any], Callable[[Any], Any]] | None = None,
 ) -> dict[str, Any]:
     """Build a Stage-1 Wire 2 type/bounds check & wire-to-Python pre-decode schema.
 
@@ -1014,6 +2743,7 @@ def _wire_predecode_schema(
     and custom ``BaseModel.__init__`` so application code cannot bypass Wire 2
     type checks and receives decoded Python representations where unambiguous.
     """
+    rec_map = _recursive_entrances if _recursive_entrances is not None else {}
     st = schema.get("type")
 
     if st == "definitions":
@@ -1031,6 +2761,7 @@ def _wire_predecode_schema(
             str_cfg=str_cfg,
             struct_binding=struct_binding,
             _seen_refs=_seen_refs,
+            _recursive_entrances=rec_map,
         )
 
     if st == "definition-ref":
@@ -1040,13 +2771,14 @@ def _wire_predecode_schema(
             return _wrap_before(_wire_check_any, core_schema.any_schema())
         if ref_name in _seen_refs:
             return core_schema.no_info_plain_validator_function(
-                _entrance(lambda: SchemaValidator(_wire_predecode_schema(target, defs)))
+                _make_recursive_predecoder(target, defs, str_cfg, rec_map, ref_name)
             )
         return _wire_predecode_schema(
             target,
             defs,
             str_cfg=str_cfg,
             _seen_refs=_seen_refs | {ref_name},
+            _recursive_entrances=rec_map,
         )
 
     if st in (
@@ -1062,6 +2794,7 @@ def _wire_predecode_schema(
                 str_cfg=str_cfg,
                 struct_binding=struct_binding,
                 _seen_refs=_seen_refs,
+                _recursive_entrances=rec_map,
             )
         return _wrap_before(_wire_check_any, core_schema.any_schema())
 
@@ -1072,6 +2805,7 @@ def _wire_predecode_schema(
                 defs,
                 str_cfg=str_cfg,
                 _seen_refs=_seen_refs,
+                _recursive_entrances=rec_map,
             )
         return _wrap_before(_wire_check_any, core_schema.any_schema())
 
@@ -1084,6 +2818,7 @@ def _wire_predecode_schema(
                 str_cfg=str_cfg,
                 struct_binding=struct_binding,
                 _seen_refs=_seen_refs,
+                _recursive_entrances=rec_map,
             )
         return _wrap_before(_wire_check_any, core_schema.any_schema())
 
@@ -1094,6 +2829,7 @@ def _wire_predecode_schema(
                 defs,
                 str_cfg=str_cfg,
                 _seen_refs=_seen_refs,
+                _recursive_entrances=rec_map,
             )
         )
 
@@ -1106,6 +2842,7 @@ def _wire_predecode_schema(
                 str_cfg=str_cfg,
                 struct_binding=struct_binding,
                 _seen_refs=_seen_refs,
+                _recursive_entrances=rec_map,
             )
         return _wrap_before(_wire_check_any, core_schema.any_schema())
 
@@ -1118,6 +2855,7 @@ def _wire_predecode_schema(
                 str_cfg=str_cfg,
                 struct_binding=struct_binding,
                 _seen_refs=_seen_refs,
+                _recursive_entrances=rec_map,
             )
         return _wrap_before(_wire_check_any, core_schema.any_schema())
 
@@ -1130,6 +2868,7 @@ def _wire_predecode_schema(
                 defs,
                 str_cfg=str_cfg,
                 _seen_refs=_seen_refs,
+                _recursive_entrances=rec_map,
             ),
         }
         if _is_namedtuple_cls(schema.get("function")):
@@ -1143,7 +2882,11 @@ def _wire_predecode_schema(
             {
                 **param,
                 "schema": _wire_predecode_schema(
-                    param["schema"], defs, str_cfg=str_cfg, _seen_refs=_seen_refs
+                    param["schema"],
+                    defs,
+                    str_cfg=str_cfg,
+                    _seen_refs=_seen_refs,
+                    _recursive_entrances=rec_map,
                 ),
             }
             for param in schema.get("arguments_schema", ())
@@ -1154,6 +2897,7 @@ def _wire_predecode_schema(
                 defs,
                 str_cfg=str_cfg,
                 _seen_refs=_seen_refs,
+                _recursive_entrances=rec_map,
             )
         if "var_kwargs_schema" in args_out:
             args_out["var_kwargs_schema"] = _wire_predecode_schema(
@@ -1161,6 +2905,7 @@ def _wire_predecode_schema(
                 defs,
                 str_cfg=str_cfg,
                 _seen_refs=_seen_refs,
+                _recursive_entrances=rec_map,
             )
         return args_out
 
@@ -1171,6 +2916,7 @@ def _wire_predecode_schema(
             str_cfg=str_cfg,
             struct_binding=struct_binding,
             _seen_refs=_seen_refs,
+            _recursive_entrances=rec_map,
         )
 
     if st == "union":
@@ -1185,11 +2931,14 @@ def _wire_predecode_schema(
                 defs,
                 str_cfg=str_cfg,
                 _seen_refs=_seen_refs,
+                _recursive_entrances=rec_map,
             )
             if isinstance(choice, tuple):
                 pre_ch = (pre_ch, choice[1])
             (wildcards if is_wild else concrete).append(pre_ch)
-        pre_union = core_schema.union_schema([*concrete, *wildcards], mode="left_to_right")
+        pre_union = core_schema.union_schema(
+            _label_union_choices([*concrete, *wildcards]), mode="left_to_right"
+        )
         if _union_defers_to_stage2(raw_choices, defs, str_cfg=str_cfg):
             return core_schema.no_info_plain_validator_function(
                 _make_check_only_validator(pre_union)
@@ -1199,7 +2948,11 @@ def _wire_predecode_schema(
     if st == "tagged-union":
         choices = {
             k: _wire_predecode_schema(
-                v, defs, str_cfg=str_cfg, _seen_refs=_seen_refs
+                v,
+                defs,
+                str_cfg=str_cfg,
+                _seen_refs=_seen_refs,
+                _recursive_entrances=rec_map,
             )
             for k, v in schema.get("choices", {}).items()
         }
@@ -1218,10 +2971,12 @@ def _wire_predecode_schema(
             str_cfg=model_str_cfg,
             struct_binding=binding,
             _seen_refs=_seen_refs,
+            _recursive_entrances=rec_map,
         )
 
     if st == "model-fields":
         field_validators: dict[str, SchemaValidator] = {}
+        field_schemas: dict[str, dict[str, Any]] = {}
         allow_unmapped = False
         orig_fields = schema.get("fields", {})
         if struct_binding is not None:
@@ -1229,24 +2984,33 @@ def _wire_predecode_schema(
                 fdef = orig_fields.get(wf.py_name)
                 if fdef is None:
                     continue
-                field_validators[wf.wire_name] = SchemaValidator(
-                    _wire_predecode_schema(
-                        fdef["schema"], defs, str_cfg=str_cfg, _seen_refs=_seen_refs
-                    )
+                fs = _wire_predecode_schema(
+                    fdef["schema"],
+                    defs,
+                    str_cfg=str_cfg,
+                    _seen_refs=_seen_refs,
+                    _recursive_entrances=rec_map,
                 )
+                field_schemas[wf.wire_name] = fs
+                field_validators[wf.wire_name] = _make_schema_validator(fs)
         else:
             for fname, fdef in orig_fields.items():
-                fv = SchemaValidator(
-                    _wire_predecode_schema(
-                        fdef["schema"], defs, str_cfg=str_cfg, _seen_refs=_seen_refs
-                    )
+                fs = _wire_predecode_schema(
+                    fdef["schema"],
+                    defs,
+                    str_cfg=str_cfg,
+                    _seen_refs=_seen_refs,
+                    _recursive_entrances=rec_map,
                 )
+                fv = _make_schema_validator(fs)
+                field_schemas[fname] = fs
                 if _register_field_alias_keys(field_validators, fname, fdef, fv):
                     allow_unmapped = True
         return core_schema.no_info_plain_validator_function(
             _make_dict_fields_predecoder(
                 field_validators,
                 allow_unmapped_keys=allow_unmapped,
+                field_schemas=field_schemas,
             )
         )
 
@@ -1260,10 +3024,12 @@ def _wire_predecode_schema(
             str_cfg=dc_str_cfg,
             struct_binding=binding_dc,
             _seen_refs=_seen_refs,
+            _recursive_entrances=rec_map,
         )
 
     if st == "dataclass-args":
         field_validators_dc: dict[str, SchemaValidator] = {}
+        field_schemas_dc: dict[str, dict[str, Any]] = {}
         allow_unmapped_dc = False
         if struct_binding is not None:
             orig_by_name = {fdef["name"]: fdef for fdef in schema.get("fields", ())}
@@ -1271,42 +3037,57 @@ def _wire_predecode_schema(
                 fdef = orig_by_name.get(wf.py_name)
                 if fdef is None:
                     continue
-                field_validators_dc[wf.wire_name] = SchemaValidator(
-                    _wire_predecode_schema(
-                        fdef["schema"], defs, str_cfg=str_cfg, _seen_refs=_seen_refs
-                    )
+                fs = _wire_predecode_schema(
+                    fdef["schema"],
+                    defs,
+                    str_cfg=str_cfg,
+                    _seen_refs=_seen_refs,
+                    _recursive_entrances=rec_map,
                 )
+                field_schemas_dc[wf.wire_name] = fs
+                field_validators_dc[wf.wire_name] = _make_schema_validator(fs)
         else:
             for fdef in schema.get("fields", ()):
-                fv = SchemaValidator(
-                    _wire_predecode_schema(
-                        fdef["schema"], defs, str_cfg=str_cfg, _seen_refs=_seen_refs
-                    )
+                fs = _wire_predecode_schema(
+                    fdef["schema"],
+                    defs,
+                    str_cfg=str_cfg,
+                    _seen_refs=_seen_refs,
+                    _recursive_entrances=rec_map,
                 )
+                fv = _make_schema_validator(fs)
+                field_schemas_dc[fdef["name"]] = fs
                 if _register_field_alias_keys(field_validators_dc, fdef["name"], fdef, fv):
                     allow_unmapped_dc = True
         return core_schema.no_info_plain_validator_function(
             _make_dict_fields_predecoder(
                 field_validators_dc,
                 allow_unmapped_keys=allow_unmapped_dc,
+                field_schemas=field_schemas_dc,
             )
         )
 
     if st == "typed-dict":
         field_validators_td: dict[str, SchemaValidator] = {}
+        field_schemas_td: dict[str, dict[str, Any]] = {}
         allow_unmapped_td = False
         for fname, fdef in schema.get("fields", {}).items():
-            fv = SchemaValidator(
-                _wire_predecode_schema(
-                    fdef["schema"], defs, str_cfg=str_cfg, _seen_refs=_seen_refs
-                )
+            fs = _wire_predecode_schema(
+                fdef["schema"],
+                defs,
+                str_cfg=str_cfg,
+                _seen_refs=_seen_refs,
+                _recursive_entrances=rec_map,
             )
+            fv = _make_schema_validator(fs)
+            field_schemas_td[fname] = fs
             if _register_field_alias_keys(field_validators_td, fname, fdef, fv):
                 allow_unmapped_td = True
         return core_schema.no_info_plain_validator_function(
             _make_dict_fields_predecoder(
                 field_validators_td,
                 allow_unmapped_keys=allow_unmapped_td,
+                field_schemas=field_schemas_td,
             )
         )
 
@@ -1316,8 +3097,9 @@ def _wire_predecode_schema(
             defs,
             str_cfg=str_cfg,
             _seen_refs=_seen_refs,
+            _recursive_entrances=rec_map,
         )
-        return core_schema.list_schema(items, strict=True)
+        return core_schema.list_schema(items, strict=True, fail_fast=True)
 
     if st == "set":
         items = _wire_predecode_schema(
@@ -1325,8 +3107,11 @@ def _wire_predecode_schema(
             defs,
             str_cfg=str_cfg,
             _seen_refs=_seen_refs,
+            _recursive_entrances=rec_map,
         )
-        return _wrap_before(_wire_check_list, core_schema.set_schema(items, strict=False))
+        return _wrap_before(
+            _wire_check_list, core_schema.set_schema(items, strict=False, fail_fast=True)
+        )
 
     if st == "frozenset":
         items = _wire_predecode_schema(
@@ -1334,9 +3119,10 @@ def _wire_predecode_schema(
             defs,
             str_cfg=str_cfg,
             _seen_refs=_seen_refs,
+            _recursive_entrances=rec_map,
         )
         return _wrap_before(
-            _wire_check_list, core_schema.frozenset_schema(items, strict=False)
+            _wire_check_list, core_schema.frozenset_schema(items, strict=False, fail_fast=True)
         )
 
     if st == "deque":
@@ -1345,21 +3131,29 @@ def _wire_predecode_schema(
             defs,
             str_cfg=str_cfg,
             _seen_refs=_seen_refs,
+            _recursive_entrances=rec_map,
         )
         return core_schema.no_info_after_validator_function(
             collections.deque,
-            _wrap_before(_wire_check_list, core_schema.list_schema(items, strict=True)),
+            _wrap_before(_wire_check_list, core_schema.list_schema(items, strict=True, fail_fast=True)),
         )
 
     if st == "tuple":
         items_list = [
-            _wire_predecode_schema(s, defs, str_cfg=str_cfg, _seen_refs=_seen_refs)
+            _wire_predecode_schema(
+                s,
+                defs,
+                str_cfg=str_cfg,
+                _seen_refs=_seen_refs,
+                _recursive_entrances=rec_map,
+            )
             for s in schema.get("items_schema", ())
         ]
         tup: dict[str, Any] = {
             "type": "tuple",
             "items_schema": items_list,
             "strict": True,
+            "fail_fast": True,
         }
         if "variadic_item_index" in schema:
             tup["variadic_item_index"] = schema["variadic_item_index"]
@@ -1370,7 +3164,11 @@ def _wire_predecode_schema(
             {
                 **fdef,
                 "schema": _wire_predecode_schema(
-                    fdef["schema"], defs, str_cfg=str_cfg, _seen_refs=_seen_refs
+                    fdef["schema"],
+                    defs,
+                    str_cfg=str_cfg,
+                    _seen_refs=_seen_refs,
+                    _recursive_entrances=rec_map,
                 ),
             }
             for fdef in schema.get("fields", ())
@@ -1389,14 +3187,19 @@ def _wire_predecode_schema(
             defs,
             str_cfg=str_cfg,
             _seen_refs=_seen_refs,
+            _recursive_entrances=rec_map,
         )
         vals = _wire_predecode_schema(
             schema.get("values_schema") or core_schema.any_schema(),
             defs,
             str_cfg=str_cfg,
             _seen_refs=_seen_refs,
+            _recursive_entrances=rec_map,
         )
-        return _wrap_before(_wire_check_dict, core_schema.dict_schema(keys, vals, strict=True))
+        return _make_fail_fast_dict_schema(
+            core_schema.dict_schema(keys, vals, strict=True),
+            check_wire_dict=True,
+        )
 
     if st == "bytes":
         return _wrap_before(_wire_decode_bytes, core_schema.bytes_schema(strict=True))
@@ -1508,8 +3311,9 @@ def _transform_python_schema(
         "custom-error",
     ):
         if "schema" in out:
+            raw_inner = out["schema"]
             out["schema"] = _transform_python_schema(
-                out["schema"],
+                raw_inner,
                 defs,
                 validate_default=validate_default,
                 str_cfg=str_cfg,
@@ -1517,6 +3321,8 @@ def _transform_python_schema(
                 extra_defs=extra_defs,
                 struct_binding=struct_binding,
             )
+            if st in ("function-before", "function-wrap"):
+                return _attach_callback_tap(out, raw_inner, defs, extra_defs)
         return out
 
     if st == "nullable":
@@ -1544,28 +3350,32 @@ def _transform_python_schema(
                     out["default_factory"], bool(out.get("default_factory_takes_data"))
                 )
             out["validate_default"] = True
-            out["schema"] = core_schema.union_schema(
-                [
-                    core_schema.no_info_before_validator_function(
-                        _unwrap_default_box,
+            default_union = core_schema.union_schema(
+                _label_union_choices(
+                    [
+                        core_schema.no_info_before_validator_function(
+                            _unwrap_default_box,
+                            _transform_python_schema(
+                                raw_inner,
+                                defs,
+                                str_cfg=str_cfg,
+                                from_wire_predecode=False,
+                                extra_defs=extra_defs,
+                            ),
+                            metadata={"caravan_internal_before": True},
+                        ),
                         _transform_python_schema(
                             raw_inner,
                             defs,
                             str_cfg=str_cfg,
-                            from_wire_predecode=False,
+                            from_wire_predecode=from_wire_predecode,
                             extra_defs=extra_defs,
                         ),
-                    ),
-                    _transform_python_schema(
-                        raw_inner,
-                        defs,
-                        str_cfg=str_cfg,
-                        from_wire_predecode=from_wire_predecode,
-                        extra_defs=extra_defs,
-                    ),
-                ],
+                    ]
+                ),
                 mode="left_to_right",
             )
+            out["schema"] = _wrap_union_for_tap(default_union, defs, extra_defs)
             return out
         if "schema" in out:
             out["schema"] = _transform_python_schema(
@@ -1650,9 +3460,9 @@ def _transform_python_schema(
             if isinstance(choice, tuple):
                 transformed_ch = (transformed_ch, choice[1])
             (wildcards if is_wild else concrete).append(transformed_ch)
-        out["choices"] = [*concrete, *wildcards]
+        out["choices"] = _label_union_choices([*concrete, *wildcards])
         out["mode"] = "left_to_right"
-        return out
+        return _wrap_union_for_tap(out, defs, extra_defs)
 
     if st == "tagged-union":
         out["choices"] = {
@@ -1693,9 +3503,19 @@ def _transform_python_schema(
         )
         if not is_root_model and custom_init:
             assert binding is not None
+            merged_ff, pending_ff = _merged_defs_for_fail_fast(defs, extra_defs)
+            inner_for_ctor = inner
+            custom_tap_id: int | None = None
+            if _schema_has_fail_fast_container(
+                out["schema"], defs
+            ) or _schema_has_fail_fast_container(inner, merged_ff, pending_refs=pending_ff):
+                custom_tap_id = next(_TAP_ID_COUNTER)
+                inner_for_ctor = core_schema.no_info_wrap_validator_function(
+                    _make_tap_inner_wrap(custom_tap_id), inner
+                )
             custom_fn = PydanticModelAdapter.build_custom_init_validator(
                 model_cls,
-                inner,
+                inner_for_ctor,
                 defs,
                 binding=binding,
                 extra_defs=extra_defs,
@@ -1705,6 +3525,10 @@ def _transform_python_schema(
                 from_wire_predecode=from_wire_predecode,
                 self_ref=ref,
             )
+            custom_fn._caravan_inner_schema = inner  # type: ignore[attr-defined]
+            custom_fn._caravan_model_name = model_cls.__name__  # type: ignore[attr-defined]
+            if custom_tap_id is not None:
+                custom_fn._caravan_tap_id = custom_tap_id  # type: ignore[attr-defined]
             return core_schema.no_info_plain_validator_function(custom_fn, ref=ref)
         ctor = PydanticModelAdapter.build_constructor(
             model_cls,
@@ -1907,6 +3731,7 @@ def _transform_python_schema(
 
     if st == "list":
         out["strict"] = True
+        out["fail_fast"] = True
         out["items_schema"] = _transform_python_schema(
             out.get("items_schema") or core_schema.any_schema(),
             defs,
@@ -1918,6 +3743,7 @@ def _transform_python_schema(
 
     if st in ("set", "frozenset"):
         out["strict"] = True
+        out["fail_fast"] = True
         out["items_schema"] = _transform_python_schema(
             out.get("items_schema") or core_schema.any_schema(),
             defs,
@@ -1940,6 +3766,7 @@ def _transform_python_schema(
 
     if st == "tuple":
         out["strict"] = True
+        out["fail_fast"] = True
         out["items_schema"] = [
             _transform_python_schema(
                 s,
@@ -2027,7 +3854,7 @@ def _transform_python_schema(
             from_wire_predecode=from_wire_predecode,
             extra_defs=extra_defs,
         )
-        return _wrap_before(_wire_check_dict, out)
+        return _make_fail_fast_dict_schema(out, check_wire_dict=True)
 
     if st == "bytes":
         out["strict"] = True
@@ -2081,7 +3908,7 @@ def _make_literal_checker(expected: tuple[Any, ...]) -> Callable[[Any], Any]:
                     return lit
             elif type(v) is type(lit) and v == lit:
                 return v
-        raise ValueError(f"expected one of {expected!r}, got {v!r}")
+        raise ValueError(f"expected one of {expected!r}, got {_short_repr(v)}")
 
     return _check
 
@@ -2103,7 +3930,7 @@ def _make_enum_checker(enum_cls: type[enum.Enum]) -> Callable[[Any], Any]:
             )
         member = wire_to_member.get(v)
         if member is None:
-            raise ValueError(f"invalid {enum_cls.__name__} value {v!r}")
+            raise ValueError(f"invalid {enum_cls.__name__} value {_short_repr(v)}")
         return member
 
     return _check
@@ -2117,7 +3944,7 @@ def _make_typeddict_checker(
             raise ValueError(f"expected object for {name}, got {type(v).__name__}")
         for k in v:
             if k not in allowed_keys:
-                raise ValueError(f"unknown field {k!r} for {name}")
+                raise ValueError(f"unknown field {_short_repr(k)} for {name}")
         for req_k in req_keys:
             if req_k not in v:
                 raise ValueError(f"missing required field {req_k!r}")
@@ -2205,20 +4032,24 @@ def _transform_wire_schema(
                     out["default_factory"], bool(out.get("default_factory_takes_data"))
                 )
             out["validate_default"] = True
-            out["schema"] = core_schema.union_schema(
-                [
-                    core_schema.no_info_before_validator_function(
-                        _unwrap_default_box,
-                        _transform_python_schema(
+            default_union = core_schema.union_schema(
+                _label_union_choices(
+                    [
+                        core_schema.no_info_before_validator_function(
+                            _unwrap_default_box,
+                            _transform_python_schema(
+                                raw_inner, defs, str_cfg=str_cfg, extra_defs=extra_defs
+                            ),
+                            metadata={"caravan_internal_before": True},
+                        ),
+                        _transform_wire_schema(
                             raw_inner, defs, str_cfg=str_cfg, extra_defs=extra_defs
                         ),
-                    ),
-                    _transform_wire_schema(
-                        raw_inner, defs, str_cfg=str_cfg, extra_defs=extra_defs
-                    ),
-                ],
+                    ]
+                ),
                 mode="left_to_right",
             )
+            out["schema"] = _wrap_union_for_tap(default_union, defs, extra_defs)
             return out
         if "schema" in out:
             out["schema"] = _transform_wire_schema(
@@ -2229,9 +4060,12 @@ def _transform_wire_schema(
     if st in ("function-before", "function-wrap") and "schema" in out:
         ref = out.pop("ref", None)
         raw_inner = out["schema"]
-        pre = _wire_predecode_schema(
-            raw_inner, defs, str_cfg=str_cfg, struct_binding=struct_binding
+        pre = dict(
+            _wire_predecode_schema(
+                raw_inner, defs, str_cfg=str_cfg, struct_binding=struct_binding
+            )
         )
+        pre["metadata"] = {**dict(pre.get("metadata") or {}), "caravan_predecode": True}
         out["schema"] = _transform_python_schema(
             raw_inner,
             defs,
@@ -2241,15 +4075,19 @@ def _transform_wire_schema(
             extra_defs=extra_defs,
             struct_binding=struct_binding,
         )
-        return core_schema.chain_schema([pre, out], ref=ref)
+        tapped = _attach_callback_tap(out, raw_inner, defs, extra_defs)
+        return core_schema.chain_schema([pre, tapped], ref=ref)
 
     if st == "function-plain":
         ser = out.get("serialization")
         if isinstance(ser, dict) and isinstance(ser.get("schema"), dict):
             ref = out.pop("ref", None)
-            pre = _wire_predecode_schema(
-                ser["schema"], defs, str_cfg=str_cfg, struct_binding=struct_binding
+            pre = dict(
+                _wire_predecode_schema(
+                    ser["schema"], defs, str_cfg=str_cfg, struct_binding=struct_binding
+                )
             )
+            pre["metadata"] = {**dict(pre.get("metadata") or {}), "caravan_predecode": True}
             return core_schema.chain_schema([pre, out], ref=ref)
         return _wrap_before(_wire_check_any, out)
 
@@ -2342,9 +4180,9 @@ def _transform_wire_schema(
                 )
                 target = wildcards if _is_any_core_schema(choice) else concrete
             target.append(transformed)
-        out["choices"] = [*concrete, *wildcards]
+        out["choices"] = _label_union_choices([*concrete, *wildcards])
         out["mode"] = "left_to_right"
-        return out
+        return _wrap_union_for_tap(out, defs, extra_defs)
 
     if st == "tagged-union":
         out["choices"] = {
@@ -2370,9 +4208,12 @@ def _transform_wire_schema(
         model_str_cfg = _extract_str_config(cfg)
         if not is_root_model and custom_init:
             assert binding is not None
-            pre = _wire_predecode_schema(
-                out["schema"], defs, str_cfg=model_str_cfg, struct_binding=binding
+            pre = dict(
+                _wire_predecode_schema(
+                    out["schema"], defs, str_cfg=model_str_cfg, struct_binding=binding
+                )
             )
+            pre["metadata"] = {**dict(pre.get("metadata") or {}), "caravan_predecode": True}
             py_inner = _transform_python_schema(
                 out["schema"],
                 defs,
@@ -2382,9 +4223,19 @@ def _transform_wire_schema(
                 extra_defs=extra_defs,
                 struct_binding=binding,
             )
+            merged_ff, pending_ff = _merged_defs_for_fail_fast(defs, extra_defs)
+            inner_for_ctor = py_inner
+            custom_tap_id: int | None = None
+            if _schema_has_fail_fast_container(
+                out["schema"], defs
+            ) or _schema_has_fail_fast_container(py_inner, merged_ff, pending_refs=pending_ff):
+                custom_tap_id = next(_TAP_ID_COUNTER)
+                inner_for_ctor = core_schema.no_info_wrap_validator_function(
+                    _make_tap_inner_wrap(custom_tap_id), py_inner
+                )
             custom_fn = PydanticModelAdapter.build_custom_init_validator(
                 model_cls,
-                py_inner,
+                inner_for_ctor,
                 defs,
                 binding=binding,
                 extra_defs=extra_defs,
@@ -2394,6 +4245,10 @@ def _transform_wire_schema(
                 from_wire_predecode=True,
                 self_ref=ref,
             )
+            custom_fn._caravan_inner_schema = py_inner  # type: ignore[attr-defined]
+            custom_fn._caravan_model_name = model_cls.__name__  # type: ignore[attr-defined]
+            if custom_tap_id is not None:
+                custom_fn._caravan_tap_id = custom_tap_id  # type: ignore[attr-defined]
             return core_schema.chain_schema(
                 [pre, core_schema.no_info_plain_validator_function(custom_fn)],
                 ref=ref,
@@ -2596,6 +4451,7 @@ def _transform_wire_schema(
 
     if st == "list":
         out["strict"] = True
+        out["fail_fast"] = True
         if "items_schema" in out:
             out["items_schema"] = _transform_wire_schema(
                 out["items_schema"], defs, str_cfg=str_cfg, extra_defs=extra_defs
@@ -2606,8 +4462,31 @@ def _transform_wire_schema(
             )
         return out
 
-    if st in ("set", "frozenset", "deque"):
+    if st == "deque":
+        items_s = _transform_wire_schema(
+            out.get("items_schema") or core_schema.any_schema(),
+            defs,
+            str_cfg=str_cfg,
+            extra_defs=extra_defs,
+        )
+        dq_list: dict[str, Any] = {
+            "type": "list",
+            "items_schema": items_s,
+            "strict": True,
+            "fail_fast": True,
+        }
+        if "min_length" in out:
+            dq_list["min_length"] = out["min_length"]
+        if "max_length" in out:
+            dq_list["max_length"] = out["max_length"]
+        return _wrap_before(
+            _wire_check_list,
+            core_schema.no_info_after_validator_function(collections.deque, dq_list),
+        )
+
+    if st in ("set", "frozenset"):
         out["strict"] = False
+        out["fail_fast"] = True
         if "items_schema" in out:
             out["items_schema"] = _transform_wire_schema(
                 out["items_schema"], defs, str_cfg=str_cfg, extra_defs=extra_defs
@@ -2620,6 +4499,7 @@ def _transform_wire_schema(
 
     if st == "tuple":
         out["strict"] = True
+        out["fail_fast"] = True
         out["items_schema"] = [
             _transform_wire_schema(s, defs, str_cfg=str_cfg, extra_defs=extra_defs)
             for s in out.get("items_schema", ())
@@ -2685,7 +4565,7 @@ def _transform_wire_schema(
             out["values_schema"] = _transform_wire_schema(
                 core_schema.any_schema(), defs, extra_defs=extra_defs
             )
-        return _wrap_before(_wire_check_dict, out)
+        return _make_fail_fast_dict_schema(out, check_wire_dict=True)
 
     if st == "bytes":
         out["strict"] = True
@@ -3296,10 +5176,35 @@ _PLAIN_CONTAINERS = frozenset({dict, list, tuple, set, frozenset, collections.de
 class _Reads:
     """A union can try the same value several ways. Reuse what the author gave,
     including a failure. Keep the owner alive so its id cannot be reused.
+
+    Plain stored attributes on models and dataclasses with default
+    ``object.__getattribute__`` and no descriptor in the MRO are read directly
+    from ``__dict__`` without allocating per-field cache entries.
     """
 
     def __init__(self) -> None:
         self._cache: dict[tuple[int, str, str], tuple[Any, Any, Exception | None]] = {}
+        self._plain_fields: dict[tuple[type, str], bool] = {}
+
+    def _is_plain_field(self, cls: type, name: str) -> bool:
+        key = (cls, name)
+        cached = self._plain_fields.get(key)
+        if cached is not None:
+            return cached
+        plain = cls.__getattribute__ is object.__getattribute__ and not issubclass(cls, tuple)
+        if plain:
+            for base in cls.__mro__:
+                ns = base.__dict__
+                if "__dict__" in ns and base is not object:
+                    # A class with a custom __dict__ descriptor cannot bypass getattr.
+                    if not isinstance(ns["__dict__"], types.GetSetDescriptorType):
+                        plain = False
+                        break
+                if name in ns and hasattr(ns[name], "__get__"):
+                    plain = False
+                    break
+        self._plain_fields[key] = plain
+        return plain
 
     def _once(self, owner: Any, kind: str, name: str, read: Callable[[], Any]) -> Any:
         key = (id(owner), kind, name)
@@ -3317,6 +5222,13 @@ class _Reads:
         return result
 
     def field(self, owner: Any, name: str) -> Any:
+        if self._is_plain_field(type(owner), name):
+            try:
+                inst_dict = object.__getattribute__(owner, "__dict__")
+            except AttributeError:
+                inst_dict = None
+            if type(inst_dict) is dict and name in inst_dict:
+                return inst_dict[name]
         return self._once(owner, "field", name, lambda: getattr(owner, name))
 
     def present(self, value: dict[Any, Any], name: str) -> bool:
@@ -3359,7 +5271,12 @@ def _as_dict(value: dict[Any, Any], path: str, reads: _Reads) -> dict[Any, Any]:
     out: dict[Any, Any] = {}
     for name, item in reads.items(value, value.items):
         if name in out:
-            raise BadArgumentError(f"{path}[{name!r}]: the name is given more than once")
+            raise BadArgumentError(
+                _cap_text(
+                    f"{path}[{_short_repr(name)}]: the name is given more than once",
+                    _MAX_ERROR_MESSAGE_CHARS,
+                )
+            )
         out[name] = item
     return out
 
@@ -3442,7 +5359,12 @@ def _encode(value: Any, path: str, hint: Any, exact: bool, depth: int, reads: _R
                         return _enum_wire_value(lit)
                 elif type(value) is type(lit) and value == lit:
                     return value
-            raise BadArgumentError(f"{path}: expected one of {args!r}, got {value!r}")
+            raise BadArgumentError(
+                _cap_text(
+                    f"{path}: expected one of {args!r}, got {_short_repr(value)}",
+                    _MAX_ERROR_MESSAGE_CHARS,
+                )
+            )
         if base_hint is bool:
             if type(value) is not bool:
                 raise BadArgumentError(f"{path}: expected boolean, got {type(value).__name__}")
@@ -3540,6 +5462,7 @@ def _encode(value: Any, path: str, hint: Any, exact: bool, depth: int, reads: _R
                     substitute_type_params=_substitute_type_params,
                     read_field=reads.field,
                     exact=exact,
+                    type_args_key=_type_args_cache_key,
                 ),
                 exact,
                 depth + 1,
@@ -3620,6 +5543,47 @@ def _encode(value: Any, path: str, hint: Any, exact: bool, depth: int, reads: _R
     return _encode(message.value, path, Any, exact, depth, reads)
 
 
+def _type_args_cache_key(type_args: tuple[Any, ...]) -> Any:
+    if not type_args:
+        return ()
+    keys: list[Any] = []
+    for arg in type_args:
+        k = _hint_cache_key(arg)
+        if k is _UNCACHEABLE:
+            return None
+        keys.append(k)
+    return tuple(keys)
+
+
+_TYPEDDICT_SPEC_CACHE: dict[
+    Any, tuple[tuple[tuple[str, Any, bool], ...], frozenset[str]]
+] = {}
+
+
+def _typeddict_spec(td_cls: Any) -> tuple[tuple[tuple[str, Any, bool], ...], frozenset[str]]:
+    if isinstance(td_cls, type) and not get_args(td_cls):
+        cache_key: Any = td_cls
+    else:
+        ck = _hint_cache_key(td_cls)
+        cache_key = None if ck is _UNCACHEABLE else ck
+    if cache_key is not None:
+        cached = _TYPEDDICT_SPEC_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+    resolved = _resolve_class_hints(td_cls)
+    for td_key in resolved:
+        validate_wire_field_name(td_cls.__name__, td_key, td_key)
+    req_set = frozenset(_typeddict_required_keys(td_cls, resolved))
+    specs = tuple(
+        (k, _unwrap_field_qualifier(fhint), k in req_set) for k, fhint in resolved.items()
+    )
+    allowed = frozenset(resolved.keys())
+    entry = (specs, allowed)
+    if cache_key is not None:
+        _TYPEDDICT_SPEC_CACHE[cache_key] = entry
+    return entry
+
+
 def _typeddict_members(
     value: Any, td_cls: Any, path: str, exact: bool, reads: _Reads
 ) -> list[Any]:
@@ -3628,23 +5592,25 @@ def _typeddict_members(
             f"{path}: expected dict for {td_cls.__name__}, got {type(value).__name__}"
         )
     value = _as_dict(value, path, reads)
-    resolved = _resolve_class_hints(td_cls)
-    for td_key in resolved:
-        validate_wire_field_name(td_cls.__name__, td_key, td_key)
+    specs, allowed = _typeddict_spec(td_cls)
     if exact:
         for k in value:
-            if k not in resolved:
-                raise BadArgumentError(f"{path}: unknown field {k!r} for {td_cls.__name__}")
-    for req_k in _typeddict_required_keys(td_cls, resolved):
-        if not reads.present(value, req_k):
+            if k not in allowed:
+                raise BadArgumentError(
+                    _cap_text(
+                        f"{path}: unknown field {_short_repr(k)} for {td_cls.__name__}",
+                        _MAX_ERROR_MESSAGE_CHARS,
+                    )
+                )
+    members: list[Any] = []
+    for k, unwrapped_hint, is_req in specs:
+        if reads.present(value, k):
+            members.append((k, reads.entry(value, k), f"{path}.{k}", unwrapped_hint))
+        elif is_req:
             raise BadArgumentError(
-                f"{path}: missing required field {req_k!r} for {td_cls.__name__}"
+                f"{path}: missing required field {k!r} for {td_cls.__name__}"
             )
-    return [
-        (k, reads.entry(value, k), f"{path}.{k}", _unwrap_field_qualifier(fhint))
-        for k, fhint in resolved.items()
-        if reads.present(value, k)
-    ]
+    return members
 
 
 def bind_type(hint: Any) -> None:
@@ -3697,29 +5663,35 @@ def from_wire_json(raw: Any, hint: Any, path: str = "value", *, nesting: int | N
 
     def decode(value: Any) -> Any:
         try:
-            validator = _get_wire_validator(hint).current
+            validator_obj = _get_wire_validator(hint)
+            validator = validator_obj.current
         except ContractBindingError:
             raise
         except Exception as exc:
             raise BadArgumentError(f"{path}: unsupported type {hint!r}: {exc}") from exc
+        tap = _DiagnosticTap()
+        tap_token = _ACTIVE_TAP.set(tap)
         try:
             return validator.validate_python(value)
         except (ContractBindingError, _stack.NoThreadError):
             raise
         except ValidationError as exc:
-            if _stack.in_deep_value():
-                nested = _nested_error(exc)
-                raise BadArgumentError(f"{_jsontext.place(path, nested.steps)}: {nested}") from exc
-            raise BadArgumentError(f"{path}: {exc}") from exc
+            _ACTIVE_TAP.reset(tap_token)
+            tap_token = None  # type: ignore[assignment]
+            msg = _diagnose_validation_failure(validator_obj, value, path, exc, tap)
+            raise BadArgumentError(msg) from exc
         except Exception as exc:
-            raise BadArgumentError(f"{path}: {exc}") from exc
+            raise BadArgumentError(f"{path}: {_clean_reason(str(exc))}") from exc
+        finally:
+            if tap_token is not None:
+                _ACTIVE_TAP.reset(tap_token)
 
     if nesting is None:
         deep = _stack.nests_more_than(raw, _stack.ORDINARY_NESTING)
     else:
         deep = nesting > _stack.ORDINARY_NESTING
     if deep:
-        return _stack.deep(decode, raw)
+        return _stack.deep(decode, raw, max_nesting=nesting)
     if _stack.nearly_full():
         return _stack.on_fresh_stack(decode, raw)
     return decode(raw)
@@ -3808,7 +5780,9 @@ def decode_call(
     declared = {name: p for name, p in sig.parameters.items() if name != "self"}
     for name in raw_args:
         if name not in declared:
-            raise BadArgumentError(f"unknown parameter {name!r}")
+            raise BadArgumentError(
+                _cap_text(f"unknown parameter {_short_repr(name)}", _MAX_ERROR_MESSAGE_CHARS)
+            )
 
     decoded: dict[str, Any] = {}
     for name, param in declared.items():

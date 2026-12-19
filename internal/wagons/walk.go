@@ -159,11 +159,14 @@ func (t *tree) walk(ctx context.Context, languages []source.Language) ([]sourceF
 }
 
 // selectLanguage returns the language one of whose extensions ends name,
-// unless a suffix the language excepts does too.
+// unless a suffix or prefix the language excepts matches too.
 func selectLanguage(languages []source.Language, name string) (source.Language, bool) {
 	ends := func(s string) bool { return strings.HasSuffix(name, s) }
+	starts := func(s string) bool { return strings.HasPrefix(name, s) }
 	for _, l := range languages {
-		if slices.ContainsFunc(l.Extensions, ends) && !slices.ContainsFunc(l.Except, ends) {
+		if slices.ContainsFunc(l.Extensions, ends) &&
+			!slices.ContainsFunc(l.Except, ends) &&
+			!slices.ContainsFunc(l.ExceptPrefixes, starts) {
 			return l, true
 		}
 	}

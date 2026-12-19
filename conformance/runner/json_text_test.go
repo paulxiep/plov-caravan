@@ -31,10 +31,14 @@ func TestLinesOfProgramsAreReadStrictly(t *testing.T) {
 	for reader, read := range readers {
 		// A caller line names exactly its members; "event" is not one of them.
 		line := func(value string) string {
-			if reader == "caller line" {
+			switch reader {
+			case "caller line":
 				return strings.Replace(start, `"event":"e",`, "", 1) + value + "}"
+			case "driver outcome":
+				return strings.Replace(start, `"event":"e",`, `"id":"a",`, 1) + value + "}"
+			default:
+				return start + value + "}"
 			}
-			return start + value + "}"
 		}
 		for name, value := range accepted {
 			if err := read(line(value)); err != nil {
@@ -50,14 +54,34 @@ func TestLinesOfProgramsAreReadStrictly(t *testing.T) {
 }
 
 func TestDriverOutcomeTakesExactNames(t *testing.T) {
-	outcomes, err := parseDriverOutcomes([]byte(`{"id":"a","Outcome":"ok","outcome":"error","CATEGORY":"remote","details":null,"extra":1}`))
-	if err != nil || len(outcomes) != 1 {
-		t.Fatalf("got %d outcomes, %v", len(outcomes), err)
+	bad := map[string]string{
+		"wrong case and extra": `{"id":"a","Outcome":"ok","outcome":"error","CATEGORY":"remote","details":null,"extra":1}`,
+		"duplicate outcome":    `{"id":"a","outcome":"ok","outcome":"error","result":null}`,
+		"ok missing result":    `{"id":"a","outcome":"ok"}`,
+		"ok extra key":         `{"id":"a","outcome":"ok","result":null,"code":""}`,
+		"error missing code":   `{"id":"a","outcome":"error","category":"auth","status":401,"message":"denied"}`,
+		"error null code":      `{"id":"a","outcome":"error","category":"auth","status":401,"code":null,"message":"denied"}`,
+		"error null message":   `{"id":"a","outcome":"error","category":"auth","status":401,"code":"","message":null}`,
+		"error missing status": `{"id":"a","outcome":"error","category":"transport","code":"","message":"timeout"}`,
+		"error null status":    `{"id":"a","outcome":"error","category":"transport","status":null,"code":"","message":"timeout"}`,
+		"error wrong case":     `{"id":"a","outcome":"error","category":"auth","status":401,"Code":"","message":"denied"}`,
+		"non-remote declared":  `{"id":"a","outcome":"error","category":"auth","status":401,"code":"","message":"denied","declared":false}`,
+		"non-remote details":   `{"id":"a","outcome":"error","category":"contract","status":400,"code":"bad-request","message":"x","details":{"k":1}}`,
 	}
-	if o := outcomes[0]; o.ID != "a" || o.Outcome != "error" || o.Category != "" || string(o.Details) != "null" {
-		t.Errorf("got %+v: a name in another letter case stood for a member", o)
+	for name, line := range bad {
+		if _, err := parseDriverOutcomes([]byte(line)); err == nil {
+			t.Errorf("%s: accepted invalid driver outcome line %s", name, line)
+		}
 	}
-	if _, err := parseDriverOutcomes([]byte(`{"id":"a","outcome":"ok","outcome":"error"}`)); err == nil {
-		t.Error("accepted a line with \"outcome\" twice")
+	good := []string{
+		`{"id":"a","outcome":"ok","result":null}`,
+		`{"id":"b","outcome":"error","category":"auth","status":401,"code":"","message":""}`,
+		`{"id":"c","outcome":"error","category":"transport","status":0,"code":"","message":"timeout","details":null}`,
+		`{"id":"d","outcome":"error","category":"remote","status":200,"code":"Declined","message":"no","details":{"k":1},"declared":true}`,
+	}
+	for _, line := range good {
+		if _, err := parseDriverOutcomes([]byte(line)); err != nil {
+			t.Errorf("rejected valid driver outcome line %s: %v", line, err)
+		}
 	}
 }
