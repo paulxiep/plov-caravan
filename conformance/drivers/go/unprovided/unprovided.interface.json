@@ -1,0 +1,12 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "anything",
+      "params": []
+    }
+  ],
+  "name": "Unprovided",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

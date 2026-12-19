@@ -61,9 +61,10 @@ echo "OK: installed caravan-gen-go@$REV and @latest offline"
 
 # 5. Prepare consumer module and go get rpc/go@REV with zero replace directives.
 cp -R "$T/checkout/conformance/consumers/go-sdk/consumer" "$T/consumer"
-mkdir -p "$T/consumer/orders" "$T/consumer/platform" "$T/mod-consumer"
+mkdir -p "$T/consumer/orders" "$T/consumer/caller" "$T/consumer/platform" "$T/mod-consumer"
 cp "$T/checkout/conformance/consumers/typescript/billing.interface.json" "$T/consumer/orders/billing.interface.json"
 cp "$T/checkout/conformance/consumers/typescript/audit.interface.json" "$T/consumer/orders/audit.interface.json"
+cp "$T/checkout/conformance/consumers/typescript/billing.interface.json" "$T/consumer/caller/billing.interface.json"
 
 export GOMODCACHE=$T/mod-consumer
 cd "$T/consumer"
@@ -78,6 +79,8 @@ go list -m all | grep -qx "$WIRE_PIN" || fail "expected $WIRE_PIN in go list -m 
 (cd "$T/consumer/orders" && sha256sum *.caravan.go > "$T/orders.before")
 (cd "$T/consumer/orders" && "$GEN" --check --package orders billing.interface.json && "$GEN" --check --caller --package orders audit.interface.json)
 (cd "$T/consumer/orders" && sha256sum -c "$T/orders.before" >/dev/null)
+
+(cd "$T/consumer/caller" && "$GEN" --caller --package caller billing.interface.json && "$GEN" --caller --check --package caller billing.interface.json)
 
 (cd "$T/consumer/probe" && "$GEN" --package probe probe.interface.json && "$GEN" --check --package probe probe.interface.json)
 
@@ -111,7 +114,12 @@ GOOS=linux GOARCH=amd64 go list -f '{{.IgnoredGoFiles}}' ./platform | grep -q "b
 rm -f "$T/consumer/platform/billing_windows.caravan.go"
 echo "OK: all 10 platform-sensitive stems visible across linux/amd64, windows/amd64, linux/arm64"
 
-# 8. Dependency hygiene: contains conformance/wire, zero hcl/yaml/internal/wagons/internal/compiler.
+# 8. Dependency hygiene: contains conformance/wire, zero hcl/yaml/internal/wagons/internal/compiler,
+# and cmd/orders-caller does not import example.org/gosdkconsumer/orders.
+go list -deps ./cmd/orders-caller > "$T/caller-deps.txt"
+if grep -qx "example.org/gosdkconsumer/orders" "$T/caller-deps.txt"; then
+  fail "cmd/orders-caller unexpectedly depends on example.org/gosdkconsumer/orders"
+fi
 go list -deps ./... > "$T/deps.txt"
 grep -qx "$ROOT/conformance/wire" "$T/deps.txt" || fail "consumer deps missing $ROOT/conformance/wire"
 if grep -E '(hcl|yaml|internal/wagons|internal/compiler)' "$T/deps.txt"; then
@@ -119,10 +127,15 @@ if grep -E '(hcl|yaml|internal/wagons|internal/compiler)' "$T/deps.txt"; then
 fi
 echo "OK: dependency hygiene verified"
 
-# 9. Vet and test consumer.
+# 9. Vet, test, and build all four binaries once.
 go vet ./...
 go test -race -count=1 ./...
-echo "OK: consumer go vet and go test -race passed"
+mkdir -p "$T/bin"
+go build -o "$T/bin/orders" ./cmd/orders
+go build -o "$T/bin/orders-caller" ./cmd/orders-caller
+go build -o "$T/bin/billing-serve" ./cmd/billing-serve
+go build -o "$T/bin/billing-mount" ./cmd/billing-mount
+echo "OK: consumer go vet, go test -race, and four binary builds passed"
 
 # 10. Compile-time negative controls: AuditCaller must fail in Provide, Serve (WithWagons), Mount, and NewHTTPHandler.
 check_caller_refusal() {
@@ -140,7 +153,7 @@ func _() {
 	$stmt
 }
 EOF
-  if go test -c ./... >"$T/neg_build.out" 2>&1; then
+  if go test -c . >"$T/neg_build.out" 2>&1; then
     rm -f "$T/consumer/neg_caller_serve_test.go"
     fail "compile-time negative control ($label) unexpectedly compiled"
   fi
@@ -153,14 +166,23 @@ check_caller_refusal Mount '_, _ = caravanrpc.Mount(orders.AuditCaller)'
 check_caller_refusal NewHTTPHandler '_, _ = caravanrpc.NewHTTPHandler[orders.Audit](orders.AuditCaller, nil)'
 echo "OK: compile-time negative controls rejected AuditCaller in Provide, Serve, Mount, and NewHTTPHandler"
 
-# 11. Optional output directory for downstream wagon scan verification.
+# 11. Optional output directory for downstream topology and wagon scan verification.
 if [ -n "$OUTDIR" ]; then
-  rm -rf "$OUTDIR/orders" "$OUTDIR/stale" "$OUTDIR/manifest.sha256"
-  mkdir -p "$OUTDIR/orders" "$OUTDIR/stale"
-  cp -R "$T/consumer/orders/." "$OUTDIR/orders/"
+  rm -rf "$OUTDIR/bin" "$OUTDIR/orders" "$OUTDIR/caller" "$OUTDIR/stale" "$OUTDIR/manifest.sha256"
+  mkdir -p "$OUTDIR/bin" "$OUTDIR/orders" "$OUTDIR/caller" "$OUTDIR/stale"
+  cp "$T/bin/orders" "$T/bin/orders-caller" "$T/bin/billing-serve" "$T/bin/billing-mount" "$OUTDIR/bin/"
+  cp "$T/consumer/orders/billing.interface.json" \
+     "$T/consumer/orders/billing.caravan.go" \
+     "$T/consumer/orders/audit.interface.json" \
+     "$T/consumer/orders/audit.caravan.go" \
+     "$T/consumer/orders/billing.go" \
+     "$OUTDIR/orders/"
+  cp "$T/consumer/caller/billing.interface.json" \
+     "$T/consumer/caller/billing.caravan.go" \
+     "$OUTDIR/caller/"
   cp -R "$T/consumer/orders/." "$OUTDIR/stale/"
   sed 's/"version": "2.0.0"/"version": "2.0.1"/' "$OUTDIR/stale/billing.interface.json" > "$OUTDIR/stale/billing.interface.json.tmp"
   mv "$OUTDIR/stale/billing.interface.json.tmp" "$OUTDIR/stale/billing.interface.json"
-  (cd "$OUTDIR" && sha256sum orders/* stale/* > manifest.sha256)
-  echo "OK: exported orders/, stale/, and manifest.sha256 to $OUTDIR"
+  (cd "$OUTDIR" && sha256sum bin/* orders/* caller/* stale/* > manifest.sha256)
+  echo "OK: exported bin/, orders/, caller/, stale/, and manifest.sha256 to $OUTDIR"
 fi

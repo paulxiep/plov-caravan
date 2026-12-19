@@ -41,7 +41,7 @@
 #   what was sent; in 5 it does so with the two projects, as two processes and
 #   with the provider stopped.
 #
-# Usage: scenario.sh <source tree> <caravan command> <consumer command>
+# Usage: scenario.sh <source tree> <caravan command> <consumer command> [go-sdk-out-dir]
 # Needs node and pnpm, and network access to install the package's own
 # development dependencies in step 1. Nothing is written in the source tree.
 set -eu
@@ -49,6 +49,7 @@ set -eu
 TREE=$(cd "$1" && pwd)
 CARAVAN=$2
 CONSUMER=$3
+GO_SDK_OUT=${4:-}
 HERE=$TREE/conformance/consumers/typescript
 # A signal leaves nothing behind either (but SIGKILL): once the command that is running has ended,
 # the shell exits, and so removes the directory.
@@ -244,6 +245,15 @@ sed -E 's/^import (\{.*\}) from (".*");$/const \1 = require(\2);/' "$MOUNT/mount
 rm "$MOUNT/mount.mjs"
 node "$HERE/topology.ts" separate-roots "TypeScript caller, JavaScript serve([Billing])" "$TWO/caller" dist/caller.js "$TWO/billing" serve.js
 node "$HERE/topology.ts" separate-roots "TypeScript caller, CommonJS mount([Billing])" "$TWO/caller" dist/caller.js "$MOUNT" mount.js /about
+if [ -n "$GO_SDK_OUT" ]; then
+  (cd "$GO_SDK_OUT" && sha256sum -c manifest.sha256)
+  node "$HERE/topology.ts" same-build "Go" "$GO_SDK_OUT" bin/orders
+  node "$HERE/topology.ts" separate-roots "Go caller, JavaScript serve([Billing])" "$GO_SDK_OUT" bin/orders-caller "$TWO/billing" serve.js
+  node "$HERE/topology.ts" separate-roots "Go caller, CommonJS mount([Billing])" "$GO_SDK_OUT" bin/orders-caller "$MOUNT" mount.js /about
+  node "$HERE/topology.ts" separate-roots "TypeScript caller, Go Serve(Billing)" "$TWO/caller" dist/caller.js "$GO_SDK_OUT" bin/billing-serve
+  node "$HERE/topology.ts" separate-roots "TypeScript caller, Go Mount(Billing)" "$TWO/caller" dist/caller.js "$GO_SDK_OUT" bin/billing-mount /about
+  (cd "$GO_SDK_OUT" && sha256sum -c manifest.sha256)
+fi
 list "$TWO/caller"
 list "$TWO/billing" Billing javascript billing.caravan.js billing.interface.json
 list "$TWO" Billing javascript billing/billing.caravan.js billing/billing.interface.json

@@ -3,12 +3,14 @@ package godriver_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"testing"
 
+	godriver "github.com/paulxiep/caravan/conformance/drivers/go"
 	"github.com/paulxiep/caravan/conformance/drivers/go/callers/v1_1_0"
 	"github.com/paulxiep/caravan/conformance/drivers/go/callers/v1_2_0"
 	"github.com/paulxiep/caravan/conformance/drivers/go/callers/v1_3_0"
@@ -189,5 +191,114 @@ func TestGeneratedConformanceBindingsLoopback(t *testing.T) {
 	var ae *caravanrpc.AuthError
 	if !errors.As(err, &ae) || ae.Status != http.StatusUnauthorized {
 		t.Fatalf("wrong auth Ping: got %T (%v), want 401 AuthError", err, err)
+	}
+}
+
+func TestGoDriverService(t *testing.T) {
+	const token = "conformance-service-token"
+
+	downstreamHandler, err := caravanrpc.NewHTTPHandler[provider.ConformanceProvider](
+		provider.ConformanceWagon,
+		godriver.NewService(nil),
+		caravanrpc.WithAuthBearer(token),
+	)
+	if err != nil {
+		t.Fatalf("downstream NewHTTPHandler: %v", err)
+	}
+	downstream := httptest.NewServer(downstreamHandler)
+	defer downstream.Close()
+
+	upstreamHandler, err := caravanrpc.NewHTTPHandler[provider.ConformanceProvider](
+		provider.ConformanceWagon,
+		godriver.NewService(nil),
+		caravanrpc.WithAuthBearer(token),
+	)
+	if err != nil {
+		t.Fatalf("upstream NewHTTPHandler: %v", err)
+	}
+	upstream := httptest.NewServer(upstreamHandler)
+	defer upstream.Close()
+
+	t.Setenv("CARAVAN_CONFORMANCE_DOWNSTREAM_URL", downstream.URL)
+	t.Setenv("CARAVAN_RPC_SHARED_SECRET", token)
+
+	c, err := caravanrpc.ClientOn(
+		caravanrpc.NewRuntime(),
+		v1_2_0.ConformanceCaller,
+		caravanrpc.WithClientURL(upstream.URL),
+		caravanrpc.WithClientToken(token),
+	)
+	if err != nil {
+		t.Fatalf("ClientOn: %v", err)
+	}
+
+	ctx := context.Background()
+
+	// 1. FailLogical: CardDeclined with details -> declared *v1_2_0.CardDeclined{Field: "amount", Retryable: false}.
+	_, err = c.FailLogical(ctx, v1_2_0.FailLogicalArgs{
+		Code:        "CardDeclined",
+		Message:     "insufficient funds",
+		WithDetails: caravanrpc.Some(true),
+	})
+	var cd *v1_2_0.CardDeclined
+	if !errors.As(err, &cd) || cd.Message != "insufficient funds" || cd.Details.Field != "amount" || cd.Details.Retryable {
+		t.Fatalf("CardDeclined+details: got %T (%v)", err, err)
+	}
+
+	// 2. FailLogical: LimitExceeded without details -> declared *v1_2_0.LimitExceeded.
+	_, err = c.FailLogical(ctx, v1_2_0.FailLogicalArgs{
+		Code:    "LimitExceeded",
+		Message: "quota reached",
+	})
+	var le *v1_2_0.LimitExceeded
+	if !errors.As(err, &le) || le.Message != "quota reached" {
+		t.Fatalf("LimitExceeded without details: got %T (%v)", err, err)
+	}
+
+	// 3. FailLogical: undeclared code with details -> generic *caravanrpc.RemoteError with details.
+	_, err = c.FailLogical(ctx, v1_2_0.FailLogicalArgs{
+		Code:        "CustomFailure",
+		Message:     "custom with details",
+		WithDetails: caravanrpc.Some(true),
+	})
+	var rem *caravanrpc.RemoteError
+	if !errors.As(err, &rem) || rem.Code != "CustomFailure" || rem.Message != "custom with details" {
+		t.Fatalf("CustomFailure+details: got %T (%v)", err, err)
+	}
+	var det struct {
+		Field     string `json:"field"`
+		Retryable bool   `json:"retryable"`
+	}
+	if err := json.Unmarshal(rem.Details, &det); err != nil || det.Field != "amount" || det.Retryable {
+		t.Fatalf("CustomFailure+details payload: raw=%s err=%v", string(rem.Details), err)
+	}
+
+	// 4. FailLogical: CardDeclined without details -> generic *caravanrpc.RemoteError without details.
+	_, err = c.FailLogical(ctx, v1_2_0.FailLogicalArgs{
+		Code:    "CardDeclined",
+		Message: "no details",
+	})
+	var rem2 *caravanrpc.RemoteError
+	if !errors.As(err, &rem2) || rem2.Code != "CardDeclined" || rem2.Message != "no details" || len(rem2.Details) != 0 {
+		t.Fatalf("CardDeclined without details: got %T (%v)", err, err)
+	}
+
+	// 5. EchoTrace 2-hop forwarding.
+	traceCtx := caravanrpc.WithTraceContext(ctx, caravanrpc.TraceContext{
+		Traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+		Tracestate:  "congo=t61rcWkgMzE",
+	})
+	report, err := c.EchoTrace(traceCtx, v1_2_0.EchoTraceArgs{
+		Forward: caravanrpc.Some(true),
+		Text:    caravanrpc.Some("hop2"),
+	})
+	if err != nil {
+		t.Fatalf("EchoTrace 2-hop: %v", err)
+	}
+	if report.Traceparent != "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" || report.Tracestate != "congo=t61rcWkgMzE" {
+		t.Fatalf("EchoTrace outer trace mismatch: %+v", report)
+	}
+	if report.Forwarded == nil || report.Forwarded.Traceparent != report.Traceparent || report.Forwarded.Tracestate != report.Tracestate || report.Forwarded.Text != "hop2" {
+		t.Fatalf("EchoTrace forwarded mismatch: %+v", report.Forwarded)
 	}
 }
