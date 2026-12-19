@@ -313,24 +313,26 @@ func (g *generator) emit() []byte {
 
 	// Descriptor var.
 	if g.opts.Caller {
-		fmt.Fprintf(&body, "var %s = &_caravan.Caller[%s]{\n", g.descName, g.clientIface)
+		fmt.Fprintf(&body, "var %s = _caravan.PinCaller(&_caravan.Caller[%s]{\n", g.descName, g.clientIface)
 		fmt.Fprintf(&body, "\tName: %q,\n", g.d.Name)
 		fmt.Fprintf(&body, "\tVersion: %q,\n", g.d.Version.String())
 		fmt.Fprintf(&body, "\tDigest: %q,\n", g.d.Digest)
 		fmt.Fprintf(&body, "\tNewClient: func(c *wire.Client) %s { return &%sclient{client: c} },\n", g.clientIface, g.helperPrefix())
-		body.WriteString("}\n\n")
+		fmt.Fprintf(&body, "\tNewDynamicClient: func(d _caravan.Dispatcher) %s { return &%sclient{dispatch: d} },\n", g.clientIface, g.helperPrefix())
+		body.WriteString("})\n\n")
 	} else {
-		fmt.Fprintf(&body, "var %s = &_caravan.Wagon[%s, %s]{\n", g.descName, g.clientIface, g.providerIface)
+		fmt.Fprintf(&body, "var %s = _caravan.PinWagon(&_caravan.Wagon[%s, %s]{\n", g.descName, g.clientIface, g.providerIface)
 		fmt.Fprintf(&body, "\tName: %q,\n", g.d.Name)
 		fmt.Fprintf(&body, "\tVersion: %q,\n", g.d.Version.String())
 		fmt.Fprintf(&body, "\tDigest: %q,\n", g.d.Digest)
 		fmt.Fprintf(&body, "\tNewClient: func(c *wire.Client) %s { return &%sclient{client: c} },\n", g.clientIface, g.helperPrefix())
+		fmt.Fprintf(&body, "\tNewDynamicClient: func(d _caravan.Dispatcher) %s { return &%sclient{dispatch: d} },\n", g.clientIface, g.helperPrefix())
 		fmt.Fprintf(&body, "\tBuildSpec: %sbuildSpec,\n", g.helperPrefix())
-		body.WriteString("}\n\n")
+		body.WriteString("})\n\n")
 	}
 
 	// Client implementation.
-	fmt.Fprintf(&body, "type %sclient struct {\n\tclient *wire.Client\n}\n\n", g.helperPrefix())
+	fmt.Fprintf(&body, "type %sclient struct {\n\tclient *wire.Client\n\tdispatch _caravan.Dispatcher\n}\n\n", g.helperPrefix())
 	for _, m := range g.d.Methods {
 		g.emitClientMethod(&body, m)
 	}
@@ -491,10 +493,47 @@ func (g *generator) emitClientMethod(b *bytes.Buffer, m description.Method) {
 		fmt.Fprintf(b, "func %s %s(%s) error {\n", recv, mName, paramSig)
 	} else {
 		fmt.Fprintf(b, "func %s %s(%s) (%s, error) {\n", recv, mName, paramSig, g.goType(*m.Result))
-		if len(m.Params) > 0 {
-			fmt.Fprintf(b, "\tvar _zero %s\n", g.goType(*m.Result))
+		fmt.Fprintf(b, "\tvar _zero %s\n", g.goType(*m.Result))
+	}
+
+	retPrefix := "return "
+	if m.Result != nil {
+		retPrefix = "return _zero, "
+	}
+
+	b.WriteString("\t_d := _caravan.Dispatch{Mode: _caravan.DispatchHTTP, WireClient: c.client}\n")
+	b.WriteString("\tif c.dispatch != nil {\n")
+	b.WriteString("\t\t_d = c.dispatch()\n")
+	fmt.Fprintf(b, "\t\tif _d.Err != nil {\n\t\t\t%s_d.Err\n\t\t}\n", retPrefix)
+	b.WriteString("\t\tswitch _d.Mode {\n")
+	fmt.Fprintf(b, "\t\tcase _caravan.DispatchFunction:\n\t\t\t%s_caravan.FunctionUnsupportedError(%q, %q)\n", retPrefix, g.d.Name, m.Name)
+	b.WriteString("\t\tcase _caravan.DispatchLocal:\n")
+	if g.opts.Caller {
+		fmt.Fprintf(b, "\t\t\t%s_caravan.NoProviderError(%q, %q)\n", retPrefix, g.d.Name, m.Name)
+	} else {
+		fmt.Fprintf(b, "\t\t\t_impl, _ok := _d.Provider.(%s)\n", g.providerIface)
+		fmt.Fprintf(b, "\t\t\tif !_ok || _caravan.IsNilValue(_impl) {\n\t\t\t\t%s_caravan.NoProviderError(%q, %q)\n\t\t\t}\n", retPrefix, g.d.Name, m.Name)
+		if len(m.Params) == 0 {
+			fmt.Fprintf(b, "\t\t\treturn _impl.%s(ctx)\n", mName)
+		} else {
+			fmt.Fprintf(b, "\t\t\tvar _input %s\n", g.paramsNames[m.Name])
+			for _, p := range m.Params {
+				fieldName := g.paramFields[m.Name][p.Name]
+				if !p.Optional() {
+					fmt.Fprintf(b, "\t\t\t_input.%s = args.%s\n", fieldName, fieldName)
+				} else if p.Schema.Nullable {
+					fmt.Fprintf(b, "\t\t\tif args.%s.IsSet() {\n\t\t\t\tif !args.%s.IsNull() {\n\t\t\t\t\t_v := args.%s.Val()\n\t\t\t\t\t_input.%s = &_v\n\t\t\t\t}\n\t\t\t} else {\n\t\t\t\t_v, _err := _caravan.DecodeDefault(%s, %s)\n\t\t\t\tif _err != nil {\n\t\t\t\t\t%s_caravan.BadArgContractError(%q, _err)\n\t\t\t\t}\n\t\t\t\t_input.%s = _v\n\t\t\t}\n",
+						fieldName, fieldName, fieldName, fieldName, strconv.Quote(string(p.Default)), g.decodeExpr(p.Schema), retPrefix, p.Name, fieldName)
+				} else {
+					fmt.Fprintf(b, "\t\t\tif _v, _ok := args.%s.Get(); _ok {\n\t\t\t\t_input.%s = _v\n\t\t\t} else {\n\t\t\t\t_v, _err := _caravan.DecodeDefault(%s, %s)\n\t\t\t\tif _err != nil {\n\t\t\t\t\t%s_caravan.BadArgContractError(%q, _err)\n\t\t\t\t}\n\t\t\t\t_input.%s = _v\n\t\t\t}\n",
+						fieldName, fieldName, strconv.Quote(string(p.Default)), g.decodeExpr(p.Schema), retPrefix, p.Name, fieldName)
+				}
+			}
+			fmt.Fprintf(b, "\t\t\treturn _impl.%s(ctx, _input)\n", mName)
 		}
 	}
+	b.WriteString("\t\t}\n")
+	b.WriteString("\t}\n")
 
 	b.WriteString("\t_wireArgs := map[string]any{}\n")
 	for _, p := range m.Params {
@@ -522,10 +561,10 @@ func (g *generator) emitClientMethod(b *bytes.Buffer, m description.Method) {
 		mapErrExpr = g.helperPrefix() + "mapErr_" + m.Name
 	}
 	if m.Result == nil {
-		fmt.Fprintf(b, "\treturn _caravan.CallVoid(ctx, c.client, %q, %q, %q, _wireArgs, %s)\n}\n\n",
+		fmt.Fprintf(b, "\treturn _caravan.CallVoidWithTimeout(ctx, _d.WireClient, _d.Timeout, %q, %q, %q, _wireArgs, %s)\n}\n\n",
 			g.d.Name, g.d.Identity(), m.Name, mapErrExpr)
 	} else {
-		fmt.Fprintf(b, "\treturn _caravan.Call(ctx, c.client, %q, %q, %q, _wireArgs, %s, %s)\n}\n\n",
+		fmt.Fprintf(b, "\treturn _caravan.CallWithTimeout(ctx, _d.WireClient, _d.Timeout, %q, %q, %q, _wireArgs, %s, %s)\n}\n\n",
 			g.d.Name, g.d.Identity(), m.Name, g.decodeExpr(*m.Result), mapErrExpr)
 	}
 

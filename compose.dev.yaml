@@ -87,10 +87,16 @@ services:
         GOWORK=off go -C rpc/go test -race -modfile=/tmp/rpc-go-local.mod ./...
         GOWORK=off go -C rpc/go list -modfile=/tmp/rpc-go-local.mod -f '{{join .Deps "\n"}}' ./... > /tmp/rpc-go-deps.txt
         grep -qx 'github.com/paulxiep/caravan/conformance/wire' /tmp/rpc-go-deps.txt || { echo "FAIL: rpc/go does not import conformance/wire" >&2; exit 1; }
-        if grep -E '(hcl|yaml|internal/wagons)' /tmp/rpc-go-deps.txt; then
+        if grep -E '(hcl|yaml|internal/wagons|internal/compiler)' /tmp/rpc-go-deps.txt; then
           echo "FAIL: rpc/go imported forbidden compiler/wagons packages" >&2
           exit 1
         fi
+        GOWORK=off go -C rpc/go build -modfile=/tmp/rpc-go-local.mod -o /tmp/caravan-gen-go ./cmd/caravan-gen-go
+        (cd conformance/drivers/go/provider && /tmp/caravan-gen-go --check conformance-1.2.0.interface.json)
+        for v in 1.1.0 1.2.0 1.3.0; do
+          d=$$(printf '%s' "$$v" | tr '.' '_')
+          (cd "conformance/drivers/go/callers/v$$d" && /tmp/caravan-gen-go --caller --check "conformance-$$v.interface.json")
+        done
 
         # 2b. Verify the SDK-free TypeScript caller: Node 26 from the pinned image, the pnpm its manifest names, frozen install, strict types, no runtime dependency.
         node --version | grep -Eq '^v26\.'

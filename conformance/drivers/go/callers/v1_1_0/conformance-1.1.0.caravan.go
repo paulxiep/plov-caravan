@@ -113,19 +113,34 @@ type Conformance interface {
 	Ping(ctx context.Context) error
 }
 
-var ConformanceCaller = &_caravan.Caller[Conformance]{
-	Name:      "Conformance",
-	Version:   "1.1.0",
-	Digest:    "sha256:da24d8bde1711930eca9c2bfbb95b0837cd515d8f88947829406f67960abb1e7",
-	NewClient: func(c *wire.Client) Conformance { return &_caravan_Conformance_client{client: c} },
-}
+var ConformanceCaller = _caravan.PinCaller(&_caravan.Caller[Conformance]{
+	Name:             "Conformance",
+	Version:          "1.1.0",
+	Digest:           "sha256:da24d8bde1711930eca9c2bfbb95b0837cd515d8f88947829406f67960abb1e7",
+	NewClient:        func(c *wire.Client) Conformance { return &_caravan_Conformance_client{client: c} },
+	NewDynamicClient: func(d _caravan.Dispatcher) Conformance { return &_caravan_Conformance_client{dispatch: d} },
+})
 
 type _caravan_Conformance_client struct {
-	client *wire.Client
+	client   *wire.Client
+	dispatch _caravan.Dispatcher
 }
 
 func (c *_caravan_Conformance_client) AsyncEcho(ctx context.Context, args AsyncEchoArgs) (string, error) {
 	var _zero string
+	_d := _caravan.Dispatch{Mode: _caravan.DispatchHTTP, WireClient: c.client}
+	if c.dispatch != nil {
+		_d = c.dispatch()
+		if _d.Err != nil {
+			return _zero, _d.Err
+		}
+		switch _d.Mode {
+		case _caravan.DispatchFunction:
+			return _zero, _caravan.FunctionUnsupportedError("Conformance", "async_echo")
+		case _caravan.DispatchLocal:
+			return _zero, _caravan.NoProviderError("Conformance", "async_echo")
+		}
+	}
 	_wireArgs := map[string]any{}
 	{
 		_raw, _err := (_caravan.EncodeString)(args.Text, 2)
@@ -141,11 +156,24 @@ func (c *_caravan_Conformance_client) AsyncEcho(ctx context.Context, args AsyncE
 		}
 		_wireArgs["delay_ms"] = _raw
 	}
-	return _caravan.Call(ctx, c.client, "Conformance", "Conformance@1.1.0", "async_echo", _wireArgs, _caravan.DecodeString, nil)
+	return _caravan.CallWithTimeout(ctx, _d.WireClient, _d.Timeout, "Conformance", "Conformance@1.1.0", "async_echo", _wireArgs, _caravan.DecodeString, nil)
 }
 
 func (c *_caravan_Conformance_client) EchoBytes(ctx context.Context, args EchoBytesArgs) ([]byte, error) {
 	var _zero []byte
+	_d := _caravan.Dispatch{Mode: _caravan.DispatchHTTP, WireClient: c.client}
+	if c.dispatch != nil {
+		_d = c.dispatch()
+		if _d.Err != nil {
+			return _zero, _d.Err
+		}
+		switch _d.Mode {
+		case _caravan.DispatchFunction:
+			return _zero, _caravan.FunctionUnsupportedError("Conformance", "echo_bytes")
+		case _caravan.DispatchLocal:
+			return _zero, _caravan.NoProviderError("Conformance", "echo_bytes")
+		}
+	}
 	_wireArgs := map[string]any{}
 	{
 		_raw, _err := (_caravan.EncodeBytes)(args.Data, 2)
@@ -154,11 +182,24 @@ func (c *_caravan_Conformance_client) EchoBytes(ctx context.Context, args EchoBy
 		}
 		_wireArgs["data"] = _raw
 	}
-	return _caravan.Call(ctx, c.client, "Conformance", "Conformance@1.1.0", "echo_bytes", _wireArgs, _caravan.DecodeBytes, nil)
+	return _caravan.CallWithTimeout(ctx, _d.WireClient, _d.Timeout, "Conformance", "Conformance@1.1.0", "echo_bytes", _wireArgs, _caravan.DecodeBytes, nil)
 }
 
 func (c *_caravan_Conformance_client) EchoCollections(ctx context.Context, args EchoCollectionsArgs) (EchoCollections, error) {
 	var _zero EchoCollections
+	_d := _caravan.Dispatch{Mode: _caravan.DispatchHTTP, WireClient: c.client}
+	if c.dispatch != nil {
+		_d = c.dispatch()
+		if _d.Err != nil {
+			return _zero, _d.Err
+		}
+		switch _d.Mode {
+		case _caravan.DispatchFunction:
+			return _zero, _caravan.FunctionUnsupportedError("Conformance", "echo_collections")
+		case _caravan.DispatchLocal:
+			return _zero, _caravan.NoProviderError("Conformance", "echo_collections")
+		}
+	}
 	_wireArgs := map[string]any{}
 	{
 		_raw, _err := (_caravan.SliceEncoder(_caravan.EncodeString))(args.Items, 2)
@@ -188,11 +229,24 @@ func (c *_caravan_Conformance_client) EchoCollections(ctx context.Context, args 
 		}
 		_wireArgs["record"] = _raw
 	}
-	return _caravan.Call(ctx, c.client, "Conformance", "Conformance@1.1.0", "echo_collections", _wireArgs, _caravan_Conformance_Decode_EchoCollections, nil)
+	return _caravan.CallWithTimeout(ctx, _d.WireClient, _d.Timeout, "Conformance", "Conformance@1.1.0", "echo_collections", _wireArgs, _caravan_Conformance_Decode_EchoCollections, nil)
 }
 
 func (c *_caravan_Conformance_client) EchoOptional(ctx context.Context, args EchoOptionalArgs) (EchoOptional, error) {
 	var _zero EchoOptional
+	_d := _caravan.Dispatch{Mode: _caravan.DispatchHTTP, WireClient: c.client}
+	if c.dispatch != nil {
+		_d = c.dispatch()
+		if _d.Err != nil {
+			return _zero, _d.Err
+		}
+		switch _d.Mode {
+		case _caravan.DispatchFunction:
+			return _zero, _caravan.FunctionUnsupportedError("Conformance", "echo_optional")
+		case _caravan.DispatchLocal:
+			return _zero, _caravan.NoProviderError("Conformance", "echo_optional")
+		}
+	}
 	_wireArgs := map[string]any{}
 	{
 		_raw, _err := (_caravan.EncodeString)(args.Req, 2)
@@ -226,11 +280,24 @@ func (c *_caravan_Conformance_client) EchoOptional(ctx context.Context, args Ech
 		}
 		_wireArgs["count"] = _raw
 	}
-	return _caravan.Call(ctx, c.client, "Conformance", "Conformance@1.1.0", "echo_optional", _wireArgs, _caravan_Conformance_Decode_EchoOptional, nil)
+	return _caravan.CallWithTimeout(ctx, _d.WireClient, _d.Timeout, "Conformance", "Conformance@1.1.0", "echo_optional", _wireArgs, _caravan_Conformance_Decode_EchoOptional, nil)
 }
 
 func (c *_caravan_Conformance_client) EchoScalars(ctx context.Context, args EchoScalarsArgs) (EchoScalars, error) {
 	var _zero EchoScalars
+	_d := _caravan.Dispatch{Mode: _caravan.DispatchHTTP, WireClient: c.client}
+	if c.dispatch != nil {
+		_d = c.dispatch()
+		if _d.Err != nil {
+			return _zero, _d.Err
+		}
+		switch _d.Mode {
+		case _caravan.DispatchFunction:
+			return _zero, _caravan.FunctionUnsupportedError("Conformance", "echo_scalars")
+		case _caravan.DispatchLocal:
+			return _zero, _caravan.NoProviderError("Conformance", "echo_scalars")
+		}
+	}
 	_wireArgs := map[string]any{}
 	{
 		_raw, _err := (_caravan.EncodeString)(args.S, 2)
@@ -267,11 +334,24 @@ func (c *_caravan_Conformance_client) EchoScalars(ctx context.Context, args Echo
 		}
 		_wireArgs["maybe"] = _raw
 	}
-	return _caravan.Call(ctx, c.client, "Conformance", "Conformance@1.1.0", "echo_scalars", _wireArgs, _caravan_Conformance_Decode_EchoScalars, nil)
+	return _caravan.CallWithTimeout(ctx, _d.WireClient, _d.Timeout, "Conformance", "Conformance@1.1.0", "echo_scalars", _wireArgs, _caravan_Conformance_Decode_EchoScalars, nil)
 }
 
 func (c *_caravan_Conformance_client) EchoTrace(ctx context.Context, args EchoTraceArgs) (TraceReport, error) {
 	var _zero TraceReport
+	_d := _caravan.Dispatch{Mode: _caravan.DispatchHTTP, WireClient: c.client}
+	if c.dispatch != nil {
+		_d = c.dispatch()
+		if _d.Err != nil {
+			return _zero, _d.Err
+		}
+		switch _d.Mode {
+		case _caravan.DispatchFunction:
+			return _zero, _caravan.FunctionUnsupportedError("Conformance", "echo_trace")
+		case _caravan.DispatchLocal:
+			return _zero, _caravan.NoProviderError("Conformance", "echo_trace")
+		}
+	}
 	_wireArgs := map[string]any{}
 	if _val, _ok := args.Forward.Get(); _ok {
 		_raw, _err := (_caravan.EncodeBool)(_val, 2)
@@ -287,11 +367,24 @@ func (c *_caravan_Conformance_client) EchoTrace(ctx context.Context, args EchoTr
 		}
 		_wireArgs["text"] = _raw
 	}
-	return _caravan.Call(ctx, c.client, "Conformance", "Conformance@1.1.0", "echo_trace", _wireArgs, _caravan_Conformance_Decode_TraceReport, nil)
+	return _caravan.CallWithTimeout(ctx, _d.WireClient, _d.Timeout, "Conformance", "Conformance@1.1.0", "echo_trace", _wireArgs, _caravan_Conformance_Decode_TraceReport, nil)
 }
 
 func (c *_caravan_Conformance_client) FailLogical(ctx context.Context, args FailLogicalArgs) (string, error) {
 	var _zero string
+	_d := _caravan.Dispatch{Mode: _caravan.DispatchHTTP, WireClient: c.client}
+	if c.dispatch != nil {
+		_d = c.dispatch()
+		if _d.Err != nil {
+			return _zero, _d.Err
+		}
+		switch _d.Mode {
+		case _caravan.DispatchFunction:
+			return _zero, _caravan.FunctionUnsupportedError("Conformance", "fail_logical")
+		case _caravan.DispatchLocal:
+			return _zero, _caravan.NoProviderError("Conformance", "fail_logical")
+		}
+	}
 	_wireArgs := map[string]any{}
 	{
 		_raw, _err := (_caravan.EncodeString)(args.Code, 2)
@@ -307,12 +400,25 @@ func (c *_caravan_Conformance_client) FailLogical(ctx context.Context, args Fail
 		}
 		_wireArgs["message"] = _raw
 	}
-	return _caravan.Call(ctx, c.client, "Conformance", "Conformance@1.1.0", "fail_logical", _wireArgs, _caravan.DecodeString, nil)
+	return _caravan.CallWithTimeout(ctx, _d.WireClient, _d.Timeout, "Conformance", "Conformance@1.1.0", "fail_logical", _wireArgs, _caravan.DecodeString, nil)
 }
 
 func (c *_caravan_Conformance_client) Ping(ctx context.Context) error {
+	_d := _caravan.Dispatch{Mode: _caravan.DispatchHTTP, WireClient: c.client}
+	if c.dispatch != nil {
+		_d = c.dispatch()
+		if _d.Err != nil {
+			return _d.Err
+		}
+		switch _d.Mode {
+		case _caravan.DispatchFunction:
+			return _caravan.FunctionUnsupportedError("Conformance", "ping")
+		case _caravan.DispatchLocal:
+			return _caravan.NoProviderError("Conformance", "ping")
+		}
+	}
 	_wireArgs := map[string]any{}
-	return _caravan.CallVoid(ctx, c.client, "Conformance", "Conformance@1.1.0", "ping", _wireArgs, nil)
+	return _caravan.CallVoidWithTimeout(ctx, _d.WireClient, _d.Timeout, "Conformance", "Conformance@1.1.0", "ping", _wireArgs, nil)
 }
 
 var _caravan_Conformance_keys_BinaryRecord = map[string]struct{}{

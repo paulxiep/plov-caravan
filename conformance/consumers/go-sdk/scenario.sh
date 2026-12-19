@@ -13,7 +13,7 @@ TREE=$(cd "$1" && pwd)
 HISTORY=$(cd "${2:-$TREE}" && pwd)
 OUTDIR="${3:-}"
 ROOT=github.com/paulxiep/caravan
-WIRE_PIN="github.com/paulxiep/caravan/conformance/wire v0.0.0-20261218120712-1c0cf31cf020"
+WIRE_PIN="github.com/paulxiep/caravan/conformance/wire v0.0.0-20261218141838-379324c117f6"
 
 T=$(mktemp -d)
 trap 'chmod -R u+w "$T"; rm -rf "$T"' EXIT
@@ -111,10 +111,10 @@ GOOS=linux GOARCH=amd64 go list -f '{{.IgnoredGoFiles}}' ./platform | grep -q "b
 rm -f "$T/consumer/platform/billing_windows.caravan.go"
 echo "OK: all 10 platform-sensitive stems visible across linux/amd64, windows/amd64, linux/arm64"
 
-# 8. Dependency hygiene: contains conformance/wire, zero hcl/yaml/internal/wagons.
+# 8. Dependency hygiene: contains conformance/wire, zero hcl/yaml/internal/wagons/internal/compiler.
 go list -deps ./... > "$T/deps.txt"
 grep -qx "$ROOT/conformance/wire" "$T/deps.txt" || fail "consumer deps missing $ROOT/conformance/wire"
-if grep -E '(hcl|yaml|internal/wagons)' "$T/deps.txt"; then
+if grep -E '(hcl|yaml|internal/wagons|internal/compiler)' "$T/deps.txt"; then
   fail "consumer deps contain forbidden packages"
 fi
 echo "OK: dependency hygiene verified"
@@ -124,8 +124,11 @@ go vet ./...
 go test -race -count=1 ./...
 echo "OK: consumer go vet and go test -race passed"
 
-# 10. Compile-time negative control: NewHTTPHandler(orders.AuditCaller, nil) must fail.
-cat > "$T/consumer/neg_caller_serve_test.go" <<'EOF'
+# 10. Compile-time negative controls: AuditCaller must fail in Provide, Serve (WithWagons), Mount, and NewHTTPHandler.
+check_caller_refusal() {
+  label=$1
+  stmt=$2
+  cat > "$T/consumer/neg_caller_serve_test.go" <<EOF
 package consumer_test
 
 import (
@@ -134,16 +137,21 @@ import (
 )
 
 func _() {
-	_, _ = caravanrpc.NewHTTPHandler[orders.Audit](orders.AuditCaller, nil)
+	$stmt
 }
 EOF
-if go test -c ./... >"$T/neg_build.out" 2>&1; then
+  if go test -c ./... >"$T/neg_build.out" 2>&1; then
+    rm -f "$T/consumer/neg_caller_serve_test.go"
+    fail "compile-time negative control ($label) unexpectedly compiled"
+  fi
+  grep -Eq "does not implement caravanrpc\.(Provider|Servable).*missing method" "$T/neg_build.out" || fail "unexpected compile error for $label: $(cat "$T/neg_build.out")"
   rm -f "$T/consumer/neg_caller_serve_test.go"
-  fail "compile-time negative control unexpectedly compiled"
-fi
-grep -Eq "does not implement caravanrpc\.Provider.*missing method" "$T/neg_build.out" || fail "unexpected compile error: $(cat "$T/neg_build.out")"
-rm -f "$T/consumer/neg_caller_serve_test.go"
-echo "OK: compile-time negative control rejected AuditCaller in NewHTTPHandler"
+}
+check_caller_refusal Provide '_ = caravanrpc.Provide[orders.Audit](orders.AuditCaller, nil)'
+check_caller_refusal Serve '_ = caravanrpc.Serve(caravanrpc.WithWagons(orders.AuditCaller))'
+check_caller_refusal Mount '_, _ = caravanrpc.Mount(orders.AuditCaller)'
+check_caller_refusal NewHTTPHandler '_, _ = caravanrpc.NewHTTPHandler[orders.Audit](orders.AuditCaller, nil)'
+echo "OK: compile-time negative controls rejected AuditCaller in Provide, Serve, Mount, and NewHTTPHandler"
 
 # 11. Optional output directory for downstream wagon scan verification.
 if [ -n "$OUTDIR" ]; then

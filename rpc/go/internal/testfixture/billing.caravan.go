@@ -150,20 +150,71 @@ type BillingProvider interface {
 	Walk(ctx context.Context, args WalkInput) (Node, error)
 }
 
-var BillingWagon = &_caravan.Wagon[Billing, BillingProvider]{
-	Name:      "Billing",
-	Version:   "1.0.0",
-	Digest:    "sha256:0a8243d25a6111a194a57d299a3add770a3033c7d743d23a3e4de58b547144a6",
-	NewClient: func(c *wire.Client) Billing { return &_caravan_Billing_client{client: c} },
-	BuildSpec: _caravan_Billing_buildSpec,
-}
+var BillingWagon = _caravan.PinWagon(&_caravan.Wagon[Billing, BillingProvider]{
+	Name:             "Billing",
+	Version:          "1.0.0",
+	Digest:           "sha256:0a8243d25a6111a194a57d299a3add770a3033c7d743d23a3e4de58b547144a6",
+	NewClient:        func(c *wire.Client) Billing { return &_caravan_Billing_client{client: c} },
+	NewDynamicClient: func(d _caravan.Dispatcher) Billing { return &_caravan_Billing_client{dispatch: d} },
+	BuildSpec:        _caravan_Billing_buildSpec,
+})
 
 type _caravan_Billing_client struct {
-	client *wire.Client
+	client   *wire.Client
+	dispatch _caravan.Dispatcher
 }
 
 func (c *_caravan_Billing_client) Charge(ctx context.Context, args ChargeArgs) (Receipt, error) {
 	var _zero Receipt
+	_d := _caravan.Dispatch{Mode: _caravan.DispatchHTTP, WireClient: c.client}
+	if c.dispatch != nil {
+		_d = c.dispatch()
+		if _d.Err != nil {
+			return _zero, _d.Err
+		}
+		switch _d.Mode {
+		case _caravan.DispatchFunction:
+			return _zero, _caravan.FunctionUnsupportedError("Billing", "charge")
+		case _caravan.DispatchLocal:
+			_impl, _ok := _d.Provider.(BillingProvider)
+			if !_ok || _caravan.IsNilValue(_impl) {
+				return _zero, _caravan.NoProviderError("Billing", "charge")
+			}
+			var _input ChargeInput
+			_input.Amount = args.Amount
+			if _v, _ok := args.Currency.Get(); _ok {
+				_input.Currency = _v
+			} else {
+				_v, _err := _caravan.DecodeDefault("\"EUR\"", _caravan.DecodeString)
+				if _err != nil {
+					return _zero, _caravan.BadArgContractError("currency", _err)
+				}
+				_input.Currency = _v
+			}
+			if args.Memo.IsSet() {
+				if !args.Memo.IsNull() {
+					_v := args.Memo.Val()
+					_input.Memo = &_v
+				}
+			} else {
+				_v, _err := _caravan.DecodeDefault("null", _caravan.NullableDecoder(_caravan.DecodeString))
+				if _err != nil {
+					return _zero, _caravan.BadArgContractError("memo", _err)
+				}
+				_input.Memo = _v
+			}
+			if _v, _ok := args.Tags.Get(); _ok {
+				_input.Tags = _v
+			} else {
+				_v, _err := _caravan.DecodeDefault("[\"default\"]", _caravan.SliceDecoder(_caravan.DecodeString))
+				if _err != nil {
+					return _zero, _caravan.BadArgContractError("tags", _err)
+				}
+				_input.Tags = _v
+			}
+			return _impl.Charge(ctx, _input)
+		}
+	}
 	_wireArgs := map[string]any{}
 	{
 		_raw, _err := (_caravan.EncodeInt)(args.Amount, 2)
@@ -197,7 +248,7 @@ func (c *_caravan_Billing_client) Charge(ctx context.Context, args ChargeArgs) (
 		}
 		_wireArgs["tags"] = _raw
 	}
-	return _caravan.Call(ctx, c.client, "Billing", "Billing@1.0.0", "charge", _wireArgs, _caravan_Billing_Decode_Receipt, _caravan_Billing_mapErr_charge)
+	return _caravan.CallWithTimeout(ctx, _d.WireClient, _d.Timeout, "Billing", "Billing@1.0.0", "charge", _wireArgs, _caravan_Billing_Decode_Receipt, _caravan_Billing_mapErr_charge)
 }
 
 func _caravan_Billing_mapErr_charge(rem *wire.RemoteError) error {
@@ -235,12 +286,48 @@ func _caravan_Billing_mapErr_charge(rem *wire.RemoteError) error {
 }
 
 func (c *_caravan_Billing_client) Ping(ctx context.Context) error {
+	_d := _caravan.Dispatch{Mode: _caravan.DispatchHTTP, WireClient: c.client}
+	if c.dispatch != nil {
+		_d = c.dispatch()
+		if _d.Err != nil {
+			return _d.Err
+		}
+		switch _d.Mode {
+		case _caravan.DispatchFunction:
+			return _caravan.FunctionUnsupportedError("Billing", "ping")
+		case _caravan.DispatchLocal:
+			_impl, _ok := _d.Provider.(BillingProvider)
+			if !_ok || _caravan.IsNilValue(_impl) {
+				return _caravan.NoProviderError("Billing", "ping")
+			}
+			return _impl.Ping(ctx)
+		}
+	}
 	_wireArgs := map[string]any{}
-	return _caravan.CallVoid(ctx, c.client, "Billing", "Billing@1.0.0", "ping", _wireArgs, nil)
+	return _caravan.CallVoidWithTimeout(ctx, _d.WireClient, _d.Timeout, "Billing", "Billing@1.0.0", "ping", _wireArgs, nil)
 }
 
 func (c *_caravan_Billing_client) Walk(ctx context.Context, args WalkArgs) (Node, error) {
 	var _zero Node
+	_d := _caravan.Dispatch{Mode: _caravan.DispatchHTTP, WireClient: c.client}
+	if c.dispatch != nil {
+		_d = c.dispatch()
+		if _d.Err != nil {
+			return _zero, _d.Err
+		}
+		switch _d.Mode {
+		case _caravan.DispatchFunction:
+			return _zero, _caravan.FunctionUnsupportedError("Billing", "walk")
+		case _caravan.DispatchLocal:
+			_impl, _ok := _d.Provider.(BillingProvider)
+			if !_ok || _caravan.IsNilValue(_impl) {
+				return _zero, _caravan.NoProviderError("Billing", "walk")
+			}
+			var _input WalkInput
+			_input.Node = args.Node
+			return _impl.Walk(ctx, _input)
+		}
+	}
 	_wireArgs := map[string]any{}
 	{
 		_raw, _err := (_caravan_Billing_Encode_Node)(args.Node, 2)
@@ -249,7 +336,7 @@ func (c *_caravan_Billing_client) Walk(ctx context.Context, args WalkArgs) (Node
 		}
 		_wireArgs["node"] = _raw
 	}
-	return _caravan.Call(ctx, c.client, "Billing", "Billing@1.0.0", "walk", _wireArgs, _caravan_Billing_Decode_Node, nil)
+	return _caravan.CallWithTimeout(ctx, _d.WireClient, _d.Timeout, "Billing", "Billing@1.0.0", "walk", _wireArgs, _caravan_Billing_Decode_Node, nil)
 }
 
 func _caravan_Billing_buildSpec(impl BillingProvider) wire.InterfaceSpec {

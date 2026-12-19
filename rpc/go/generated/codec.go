@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"time"
 	"unicode/utf8"
 
 	"github.com/paulxiep/caravan/conformance/wire"
@@ -556,6 +557,87 @@ func MapProviderError(err error, encodeDeclared func(error) (*wire.ErrorBody, bo
 	}
 	// Wrap as a fresh non-BadArgumentError so wire.Server always emits 500 internal.
 	return nil, errors.New(safeErrorString(err))
+}
+
+// CallWithTimeout invokes a typed RPC method over wire.Client, clamping ctx to
+// timeout when timeout > 0 (even when ctx already has a longer deadline).
+func CallWithTimeout[R any](
+	ctx context.Context,
+	client *wire.Client,
+	timeout time.Duration,
+	iface string,
+	ifaceHeader string,
+	method string,
+	args map[string]any,
+	decodeResult func(json.RawMessage, int) (R, error),
+	mapErr func(*wire.RemoteError) error,
+) (R, error) {
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	return Call(ctx, client, iface, ifaceHeader, method, args, decodeResult, mapErr)
+}
+
+// CallVoidWithTimeout invokes a typed void RPC method over wire.Client,
+// clamping ctx to timeout when timeout > 0.
+func CallVoidWithTimeout(
+	ctx context.Context,
+	client *wire.Client,
+	timeout time.Duration,
+	iface string,
+	ifaceHeader string,
+	method string,
+	args map[string]any,
+	mapErr func(*wire.RemoteError) error,
+) error {
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	return CallVoid(ctx, client, iface, ifaceHeader, method, args, mapErr)
+}
+
+// DecodeDefault materializes a fresh copy of a parameter's JSON default value
+// on every direct local call.
+func DecodeDefault[T any](defaultJSON string, dec func(json.RawMessage, int) (T, error)) (T, error) {
+	return dec(json.RawMessage(defaultJSON), 2)
+}
+
+// FunctionUnsupportedError returns the contract error emitted when a caller
+// attempts to invoke a callee resolved to mode "function".
+func FunctionUnsupportedError(iface, method string) error {
+	return &wire.ContractError{
+		Status:  0,
+		Code:    "function-unsupported",
+		Message: fmt.Sprintf("%s.%s: %s is configured with function mode, which requires platform request signing unsupported by the Go SDK", iface, method, iface),
+	}
+}
+
+// NoProviderError returns the contract error emitted when a local call has no
+// provider registered in the current process.
+func NoProviderError(iface, method string) error {
+	return &wire.ContractError{
+		Status:  0,
+		Code:    "no-provider",
+		Message: fmt.Sprintf("%s.%s: no provider registered in this process for %s", iface, method, iface),
+	}
+}
+
+// IsNilValue reports whether v is nil or a typed-nil reference value.
+func IsNilValue(v any) bool {
+	if v == nil {
+		return true
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+		return rv.IsNil()
+	default:
+		return false
+	}
 }
 
 func safeErrorString(err error) (msg string) {

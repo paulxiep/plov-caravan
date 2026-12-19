@@ -30,6 +30,17 @@ type Caller[C any] interface {
 	InterfaceVersion() string
 	InterfaceDigest() string
 	NewWireClient(c *wire.Client) C
+	NewRuntimeClient(d generated.Dispatcher) C
+}
+
+// Servable describes a generated provider-capable Wagon descriptor that can be
+// served by Serve or mounted by Mount. Caller-only descriptors generated with
+// --caller do not implement Servable.
+type Servable interface {
+	InterfaceName() string
+	InterfaceVersion() string
+	InterfaceDigest() string
+	CanServeCaravan()
 }
 
 // Provider describes a generated Caravan interface that can be implemented and
@@ -120,6 +131,16 @@ func DialHTTP[C any](c Caller[C], baseURL string, opts ...DialOption) (C, error)
 		}
 	}
 	wc := wire.NewClient(cfg)
+	if cfg.Timeout > 0 {
+		timeout := cfg.Timeout
+		return c.NewRuntimeClient(func() generated.Dispatch {
+			return generated.Dispatch{
+				Mode:       generated.DispatchHTTP,
+				WireClient: wc,
+				Timeout:    timeout,
+			}
+		}), nil
+	}
 	return c.NewWireClient(wc), nil
 }
 
@@ -166,6 +187,9 @@ func NewHTTPHandler[P any](w Provider[P], impl P, opts ...HandlerOption) (http.H
 	if isNilValue(impl) {
 		return nil, errors.New("caravanrpc: provider implementation must not be nil")
 	}
+	if sb, ok := any(w).(interface{ HasSpecBuilder() bool }); ok && !sb.HasSpecBuilder() {
+		return nil, errors.New("caravanrpc: provider descriptor has no spec builder")
+	}
 	cfg := wire.ServerConfig{
 		AuthMode: wire.AuthBearer,
 	}
@@ -174,13 +198,31 @@ func NewHTTPHandler[P any](w Provider[P], impl P, opts ...HandlerOption) (http.H
 			opt(&cfg)
 		}
 	}
+	cfg.MaxBodyBytes = clampWireMaxBodyBytes(cfg.MaxBodyBytes)
 	srv, err := wire.NewServer(cfg)
 	if err != nil {
 		return nil, err
 	}
 	srv.RegisterInterface(wrapSpecWithErrorLog(w.BuildInterfaceSpec(impl), cfg.ErrorLog))
-	return srv, nil
+	return &normalizedWireHandler{srv: srv}, nil
 }
+
+type normalizedWireHandler struct {
+	srv *wire.Server
+}
+
+func (h *normalizedWireHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	req, ok := normalizeWireRequest(w, r)
+	if !ok {
+		return
+	}
+	h.srv.ServeHTTP(w, req)
+}
+
+func (h *normalizedWireHandler) SetReady(ready bool)       { h.srv.SetReady(ready) }
+func (h *normalizedWireHandler) IsReady() bool             { return h.srv.IsReady() }
+func (h *normalizedWireHandler) SetDraining(draining bool) { h.srv.SetDraining(draining) }
+func (h *normalizedWireHandler) IsDraining() bool          { return h.srv.IsDraining() }
 
 // wrapSpecWithErrorLog reports each internal provider failure (ordinary error,
 // panic, typed-nil error, or result/details encoding error) once to errLog
