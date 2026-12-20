@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -68,8 +69,8 @@ func TestCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 63 {
-		t.Errorf("found %d cases, want 63", len(entries))
+	if len(entries) != 72 {
+		t.Errorf("found %d cases, want 72", len(entries))
 	}
 	plain := func(r *recorder) fs.FS { return r }
 	for _, e := range entries {
@@ -96,15 +97,67 @@ func TestCases(t *testing.T) {
 	}
 }
 
-// TestOtherLanguagesOpenNothing: the Java folder gives no row and none of its
-// files is opened, the descriptions beside the sources included; the Go and
-// TypeScript files are opened, because those languages are read, and give nothing.
+// TestOtherLanguagesOpenNothing: the Go, Java and TypeScript files are opened,
+// because those languages are read, and give nothing; the Scala, Kotlin and
+// upper-case .JAVA files beside the Java one, each holding a generated head
+// that would give a row, are never opened, and nor are the descriptions beside
+// the sources.
 func TestOtherLanguagesOpenNothing(t *testing.T) {
 	c, _ := readCase(t, "other-languages")
 	_, recs := scanCase(t, os.DirFS(filepath.Join(casesDir, "other-languages", "tree")), c, func(r *recorder) fs.FS { return r })
 	for _, r := range recs {
-		if len(r.opened) != 2 || r.opened["svc/main.go"] != 1 || r.opened["web/src/client.ts"] != 1 {
-			t.Errorf("opened %v, want only svc/main.go and web/src/client.ts", r.opened)
+		if len(r.opened) != 3 || r.opened["svc/main.go"] != 1 || r.opened["web/src/client.ts"] != 1 || r.opened["jvm/App.java"] != 1 {
+			t.Errorf("opened %v, want only svc/main.go, web/src/client.ts and jvm/App.java", r.opened)
+		}
+	}
+}
+
+// javaSample is the description the Java cases state: Sample 1.0.0, a copy of a
+// file of the conformance kit. The digest is written here, from the file's
+// sha256sum, apart from the scanner and the encoder.
+var javaSample = wagons.Description{
+	Path:    "sample.interface.json",
+	Version: "1.0.0",
+	Digest:  "sha256:5e3d9db7912eaecd3ab152b407430aea24ee04bb44da49a94f0d34c9467ee0cc",
+}
+
+// TestJavaCallerReferences verifies that a generated Java caller yields no row
+// and no diagnostic, and one reference, written here by hand from the rule:
+// the path of the file, the line and column of its @, the language, the name,
+// and the description's path, version and digest.
+func TestJavaCallerReferences(t *testing.T) {
+	tree := os.DirFS(filepath.Join(casesDir, "java-caller", "tree"))
+	res, _, err := Scan(context.Background(), tree, wagons.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.List.Wagons) != 0 || len(res.List.Diagnostics) != 0 {
+		t.Fatalf("got %d wagons, %d diagnostics; want 0, 0", len(res.List.Wagons), len(res.List.Diagnostics))
+	}
+	want := []Reference{{File: "Sample.java", Line: 4, Column: 1, Language: "java", Name: "Sample", Description: javaSample}}
+	if !reflect.DeepEqual(res.References, want) {
+		t.Fatalf("got references %+v, want %+v", res.References, want)
+	}
+}
+
+// TestJavaProviderGivesNoReference: a generated Java provider gives its row and
+// no reference; a stale provider and a stale caller give neither.
+func TestJavaProviderGivesNoReference(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rows int
+	}{{"java-provider", 1}, {"java-layout", 1}, {"java-escapes", 2}, {"java-stale", 0}, {"java-stale-same-version", 0}, {"java-marker-faults", 0}, {"java-not-listed", 0}, {"java-malformed-source", 0}} {
+		res, _, err := Scan(context.Background(), os.DirFS(filepath.Join(casesDir, tc.name, "tree")), wagons.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.List.Wagons) != tc.rows || len(res.References) != 0 {
+			t.Errorf("%s: got %d rows and %d references, want %d and 0", tc.name, len(res.List.Wagons), len(res.References), tc.rows)
+		}
+		for _, w := range res.List.Wagons {
+			if w.Language != "java" {
+				t.Errorf("%s: row %+v is not a java row", tc.name, w)
+			}
 		}
 	}
 }
@@ -195,6 +248,22 @@ func TestExcludedDirectoriesHoldFiles(t *testing.T) {
 					t.Errorf("%s: the exclusion %q holds no file", name, x)
 				}
 			}
+		}
+	}
+}
+
+// TestJavaFileSelection: the scan's own file filter selects a name that ends
+// .java, byte for byte, and nothing else of the JVM.
+func TestJavaFileSelection(t *testing.T) {
+	langs := languages()
+	for name, want := range map[string]string{
+		"Billing.java": "java", "package-info.java": "java", "module-info.java": "java", ".java": "java",
+		"Billing.JAVA": "", "Billing.Java": "", "Billing.scala": "", "Billing.kt": "", "Billing.class": "",
+		"Billing.jar": "", "Billing.java.bak": "", "Billing.javax": "", "Billing.jav": "",
+	} {
+		l, ok := selectLanguage(langs, name)
+		if got := l.Name; (want == "") == ok || got != want {
+			t.Errorf("%s: selected %q (%v), want %q", name, got, ok, want)
 		}
 	}
 }

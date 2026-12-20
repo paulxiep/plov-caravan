@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A standard generated Java provider gives one java row at the line of its annotation's @."
+}

@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A Maven source folder names the description in another folder by a path from the generated file; the row's description path is from the root."
+}

@@ -42,7 +42,7 @@ type Wagon struct {
 	// Interface is the wagon's name.
 	Interface string
 	// Language is the language of the file: "python", "rust", "typescript",
-	// "javascript" or "go".
+	// "javascript", "go" or "java".
 	Language string
 	// File is the file holding the marker, relative to Root.
 	File string

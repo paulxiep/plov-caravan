@@ -38,3 +38,11 @@ Thumbs.db
 
 # Node
 node_modules/
+
+# JVM (sbt)
+# sbt writes its build server connection files and its meta-build state beside the
+# build, in every consuming project; the compiled output goes to target/ and
+# project/target/, matched above. A pattern with a slash inside it is anchored
+# at this file, so the meta-build folder needs the leading **/.
+.bsp/
+**/project/project/

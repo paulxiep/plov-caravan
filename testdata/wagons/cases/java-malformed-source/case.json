@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A Java file with an unclosed block comment in its head, and one with an unclosed string in its annotation, give wagons.source-malformed."
+}

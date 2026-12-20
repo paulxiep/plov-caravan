@@ -16,6 +16,23 @@ RUN set -eu; cd /tmp; \
     rm -f pnpm-pack.json "pnpm-${PNPM_VERSION}.tgz"; \
     test "$(pnpm --version)" = "$PNPM_VERSION"
 
+# The JVM toolchain. Each stage is a base image pinned by digest, and only the
+# distribution folder is copied into the final image, as for Go and Rust. All
+# four are built for glibc and are self-contained; a version line is printed in
+# the final image, as for Node and pnpm.
+#   JDK 27: eclipse-temurin 27.0.1.1+4, the build the SDK is developed and tested on.
+#   JDK 17: eclipse-temurin 17.0.21.1+2, the oldest Java the SDK supports; kept
+#           off the PATH, at /opt/jdk17, for the smoke test of that floor.
+#   Maven 3.10.3 comes from the maven image of that version on JDK 27.
+#   sbt 2.1.3 comes from the sbt image on JDK 27 (its tag ends in 2.x; the digest
+#   fixes it). That image carries the sbt launcher only: sbt 2.1.3's own jars
+#   and Scala are fetched into a cache on first use, so the build of a consumer
+#   that must run offline prepares that cache first, with the network on.
+FROM eclipse-temurin@sha256:aa7488aba88894cbf34bd8f278353741e7382aaa8e53599a21b74dde45bf5351 AS jdk27-base
+FROM eclipse-temurin@sha256:1d0ac6d98a063ae0e3971141faa815077dbf7a76aff7759fd1123d7256307ca9 AS jdk17-base
+FROM maven@sha256:d83a21e811015316979636601b39ad091a98b3dd544268e4ebb3521401daa6b4 AS maven-base
+FROM sbtscala/scala-sbt@sha256:6bfcf239f647f753db68a8da851a3184d6d08753c3cae987daa17d159ab0c1d7 AS sbt-base
+
 FROM python:3.12-bookworm
 COPY --from=go-base /usr/local/go /usr/local/go
 COPY --from=rust-base /usr/local/rustup /usr/local/rustup
@@ -39,5 +56,20 @@ RUN python -m venv /opt/venv \
         "botocore>=1.34,<2" \
         "uvicorn==0.34.0" \
         "mypy==2.4.1"
+
+COPY --from=jdk27-base /opt/java/openjdk /opt/jdk27
+COPY --from=jdk17-base /opt/java/openjdk /opt/jdk17
+COPY --from=maven-base /usr/share/maven /opt/maven
+COPY --from=sbt-base /usr/share/sbt /opt/sbt
+# JDK 27 is the default `java`; JDK 17 is reached only by its path. Maven and sbt
+# find the JDK through JAVA_HOME, and neither is told a home of its own.
+ENV JAVA_HOME="/opt/jdk27" \
+    MAVEN_HOME="/opt/maven" \
+    PATH="/opt/jdk27/bin:/opt/maven/bin:/opt/sbt/bin:${PATH}"
+RUN java -version 2>&1 | grep -F 'openjdk version "27.0.1.1"' \
+    && /opt/jdk17/bin/java -version 2>&1 | grep -F 'openjdk version "17.0.21.1"' \
+    && mvn --version | grep -F 'Apache Maven 3.10.3' \
+    && mvn --version | grep -F 'Java version: 27.0.1.1' \
+    && (cd /tmp && sbt --version 2>&1 | grep -F 'sbt runner version: 2.1.3')
 
 WORKDIR /workspace

@@ -109,6 +109,8 @@ type Declaration struct {
 type Generated struct {
 	Version string
 	Digest  string
+	// Noun names what was generated, for a finding: "module" when empty.
+	Noun string
 }
 
 // Position is a place in a file.

@@ -1,0 +1,353 @@
+{
+  "$defs": {
+    "Billing": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x"
+      ],
+      "type": "object"
+    },
+    "ChargeArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x"
+      ],
+      "type": "object"
+    },
+    "EnumDesc": {
+      "enum": [
+        "A_B",
+        "a-b",
+        "a_b"
+      ],
+      "type": "string"
+    },
+    "Object": {
+      "enum": [
+        "x"
+      ],
+      "type": "string"
+    },
+    "Opt": {
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "type": "object"
+    },
+    "Provider": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x"
+      ],
+      "type": "object"
+    },
+    "Record": {
+      "additionalProperties": false,
+      "properties": {
+        "caravan": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "class": {
+          "type": "number"
+        },
+        "doc": {
+          "contentEncoding": "base64",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hash_code": {
+          "type": "integer"
+        },
+        "java": {
+          "type": "string"
+        },
+        "of": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "class",
+        "hash_code",
+        "java",
+        "of"
+      ],
+      "type": "object"
+    },
+    "String": {
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "type": "object"
+    },
+    "WAGON": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "Blocking": {
+      "details": {
+        "$ref": "#/$defs/Provider"
+      }
+    },
+    "ChargeInput": {}
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "charge",
+      "params": [
+        {
+          "name": "class",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "to_string",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "hash_code",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "get_class",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "notify_all",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "clone",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "finalize",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "wait",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "notify",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 1,
+          "name": "of",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 2,
+          "name": "with_x",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 3,
+          "name": "x",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": "j",
+          "name": "java",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": null,
+          "name": "caravan",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "yield",
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Record"
+      }
+    },
+    {
+      "name": "class",
+      "params": [
+        {
+          "name": "p",
+          "schema": {
+            "$ref": "#/$defs/Provider"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/ChargeArgs"
+      }
+    },
+    {
+      "name": "default",
+      "params": [
+        {
+          "name": "e",
+          "schema": {
+            "$ref": "#/$defs/EnumDesc"
+          }
+        }
+      ],
+      "result": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/String"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_class",
+      "params": []
+    },
+    {
+      "errors": [
+        "Blocking",
+        "ChargeInput"
+      ],
+      "name": "goto",
+      "params": []
+    },
+    {
+      "name": "new",
+      "params": [
+        {
+          "name": "b",
+          "schema": {
+            "$ref": "#/$defs/Billing"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/WAGON"
+      }
+    },
+    {
+      "name": "null",
+      "params": [
+        {
+          "name": "o",
+          "schema": {
+            "$ref": "#/$defs/Object"
+          }
+        }
+      ]
+    },
+    {
+      "name": "record",
+      "params": []
+    },
+    {
+      "name": "to_string",
+      "params": []
+    },
+    {
+      "name": "true",
+      "params": [
+        {
+          "default": {
+            "value": 5
+          },
+          "name": "o",
+          "schema": {
+            "$ref": "#/$defs/Opt"
+          }
+        }
+      ]
+    },
+    {
+      "name": "var",
+      "params": []
+    },
+    {
+      "name": "wait",
+      "params": []
+    },
+    {
+      "name": "yield",
+      "params": []
+    }
+  ],
+  "name": "Billing",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

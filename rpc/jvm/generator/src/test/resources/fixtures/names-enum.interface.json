@@ -1,0 +1,52 @@
+{
+  "$defs": {
+    "Status": {
+      "enum": [
+        "",
+        "\u0000",
+        "$wire",
+        "*/",
+        "9",
+        "A_B",
+        "WIRE",
+        "X",
+        "\\u0041",
+        "_",
+        "__",
+        "a b",
+        "a-b",
+        "a_b",
+        "class",
+        "in-progress",
+        "valueOf",
+        "values",
+        "wire",
+        "x",
+        "é",
+        "😀"
+      ],
+      "type": "string"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "set",
+      "params": [
+        {
+          "default": "in-progress",
+          "name": "status",
+          "schema": {
+            "$ref": "#/$defs/Status"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Status"
+      }
+    }
+  ],
+  "name": "Statuses",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

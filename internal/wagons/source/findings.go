@@ -214,3 +214,18 @@ func NotGeneratedGo(at Position, pkg string) diag.Diagnostic {
 		fmt.Sprintf("%s is named here, but not by the leading declarations of a generated Go file, so nothing is listed", Quote(pkg)),
 		"scan the file the generator wrote, and exclude vendor directories with --exclude vendor")
 }
+
+// OtherJavaForm is a generated Java file whose marker names an output form the
+// generator does not write.
+func OtherJavaForm(at Position, form string) diag.Diagnostic {
+	return finding(diag.WagonsMarkerMalformed, at,
+		fmt.Sprintf("the marker's output form is %s, and the generator writes only \"java\"", Quote(form)), "")
+}
+
+// NotGeneratedJava is a Java file that names the generated package where a
+// generated Java file does not: only the file the generator wrote is listed.
+func NotGeneratedJava(at Position, pkg string) diag.Diagnostic {
+	return notListed(at,
+		fmt.Sprintf("%s is named here, but not by the head of a generated Java file, so nothing is listed", Quote(pkg)),
+		"scan the file the generator wrote, and exclude build output with --exclude target")
+}

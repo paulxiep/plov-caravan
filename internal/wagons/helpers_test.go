@@ -136,7 +136,7 @@ func interfaces(l *wagons.List) []string {
 //     be listed too.
 //   - Opening: a regular file with a writable name in a directory that may be
 //     listed, not excluded, named *.py, *.rs, *.ts, *.js, *.mjs (not *.d.ts),
-//     or *.go (not *_test.go and base name not starting with "_" or "."), or
+//     *.go (not *_test.go and base name not starting with "_" or "."), or *.java, or
 //     named *.interface.json and mentioned by name in the text of some such
 //     source file that may be opened.
 //   - Each directory is listed at most once and each file opened at most once.
@@ -268,7 +268,7 @@ func isSource(p string) bool {
 	if strings.HasSuffix(base, ".go") {
 		return !strings.HasSuffix(base, "_test.go") && !strings.HasPrefix(base, "_") && !strings.HasPrefix(base, ".")
 	}
-	for _, ext := range []string{".py", ".rs", ".ts", ".js", ".mjs"} {
+	for _, ext := range []string{".py", ".rs", ".ts", ".js", ".mjs", ".java"} {
 		if strings.HasSuffix(base, ext) {
 			return !strings.HasSuffix(base, ".d.ts")
 		}

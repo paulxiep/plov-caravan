@@ -5,6 +5,8 @@ name: caravan-dev
 
 volumes:
   go_sdk_offline:
+  jvm_prepared:
+  jvm_candidate:
 
 services:
   verify-go-sdk-offline:
@@ -31,16 +33,17 @@ services:
         cd /workspace
         sh conformance/consumers/go-sdk/scenario.sh /workspace /src /out
 
-  verify:
+
+  # The JVM SDK's third-party artifacts, resolved once with the network on (the only service of the JVM steps that
+  # has it) into the jvm_prepared volume: Maven's plug-ins and test libraries, sbt 2.1.3's jars, Scala 3.10.1 and
+  # Cats Effect 3.7.1. It builds no SDK artifact and needs none.
+  prepare-jvm-third-party:
     build:
       context: .
       dockerfile: Dockerfile.dev
-    depends_on:
-      verify-go-sdk-offline:
-        condition: service_completed_successfully
     volumes:
       - .:/src:ro
-      - go_sdk_offline:/go-sdk-offline:ro
+      - jvm_prepared:/prepared
     command:
       - sh
       - -eu
@@ -55,6 +58,118 @@ services:
           cp -a /src/. /workspace/
         fi
         cd /workspace
+        sh conformance/consumers/jvm/prepare.sh /workspace /prepared
+
+  # The JVM SDK built and tested with the network off, on Java 17 and on the default JDK, against the prepared
+  # artifacts (read only). The candidate runtime and generator are deployed to a file repository in the
+  # jvm_candidate volume, which the JVM consumers and `verify` read.
+  verify-jvm-sdk-offline:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    network_mode: "none"
+    depends_on:
+      prepare-jvm-third-party:
+        condition: service_completed_successfully
+    volumes:
+      - .:/src:ro
+      - jvm_prepared:/prepared:ro
+      - jvm_candidate:/candidate
+    command:
+      - sh
+      - -eu
+      - -c
+      - |
+        rm -rf /workspace && mkdir -p /workspace
+        if [ -d /src/.git ] || [ -f /src/.git ]; then
+          git -c safe.directory=/src -C /src ls-files -z --cached --others --exclude-standard \
+            | tar -C /src --null -T - -cf - \
+            | tar -C /workspace -xf -
+        else
+          cp -a /src/. /workspace/
+        fi
+        cd /workspace
+        sh conformance/consumers/jvm/sdk-offline.sh /workspace /prepared /candidate
+
+  # The JVM consumers, as an author uses the SDK, with the network off: a Maven project and an sbt project that
+  # take the runtime and the generator from the candidate file repository (read only) and their third-party
+  # artifacts from the prepared volume (read only), and the controls that fail without the runtime's jar.
+  verify-jvm-consumers-offline:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    network_mode: "none"
+    depends_on:
+      verify-jvm-sdk-offline:
+        condition: service_completed_successfully
+    volumes:
+      - .:/src:ro
+      - jvm_prepared:/prepared:ro
+      - jvm_candidate:/candidate:ro
+    command:
+      - sh
+      - -eu
+      - -c
+      - |
+        rm -rf /workspace && mkdir -p /workspace
+        if [ -d /src/.git ] || [ -f /src/.git ]; then
+          git -c safe.directory=/src -C /src ls-files -z --cached --others --exclude-standard \
+            | tar -C /src --null -T - -cf - \
+            | tar -C /workspace -xf -
+        else
+          cp -a /src/. /workspace/
+        fi
+        cd /workspace
+        sh conformance/consumers/jvm/scenario.sh /workspace /prepared /candidate
+
+  verify:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    depends_on:
+      verify-go-sdk-offline:
+        condition: service_completed_successfully
+      verify-jvm-sdk-offline:
+        condition: service_completed_successfully
+      verify-jvm-consumers-offline:
+        condition: service_completed_successfully
+    volumes:
+      - .:/src:ro
+      - go_sdk_offline:/go-sdk-offline:ro
+      - jvm_prepared:/jvm-prepared:ro
+      - jvm_candidate:/jvm-candidate:ro
+    command:
+      - sh
+      - -eu
+      - -c
+      - |
+        rm -rf /workspace && mkdir -p /workspace
+        if [ -d /src/.git ] || [ -f /src/.git ]; then
+          git -c safe.directory=/src -C /src ls-files -z --cached --others --exclude-standard \
+            | tar -C /src --null -T - -cf - \
+            | tar -C /workspace -xf -
+        else
+          cp -a /src/. /workspace/
+        fi
+        cd /workspace
+
+        # 0. The ignore rules, first: no JVM source is ignored and the build output is. It needs the Git metadata,
+        #    which the copy in /workspace lacks, so it reads the mounted repository; a source tree without it
+        #    (the cp branch above) cannot be checked and says so.
+        if [ -d /src/.git ] || [ -f /src/.git ]; then
+          sh conformance/consumers/jvm/check-ignore.sh /src
+        else
+          echo "SKIP: no Git metadata in /src, the ignore rules were not checked"
+        fi
+
+        # 0a. The JVM SDK passed its own build and tests offline (verify-jvm-sdk-offline) and left the candidate in
+        #     the file repository mounted at /jvm-candidate; the third-party artifacts it was built from are in
+        #     /jvm-prepared. The JVM steps below take both from there.
+        for f in caravan-rpc-parent/0.1.0/caravan-rpc-parent-0.1.0.pom caravan-rpc/0.1.0/caravan-rpc-0.1.0.jar \
+                 caravan-rpc-generator/0.1.0/caravan-rpc-generator-0.1.0.jar; do
+          test -s "/jvm-candidate/build/caravanserai/$$f" || { echo "FAIL: $$f is missing from the JVM candidate repository" >&2; exit 1; }
+        done
+        test -d /jvm-prepared/m2 && test -d /jvm-prepared/coursier
 
         # 1. Verify conformance/wire has zero external module dependencies.
         test "$$(go -C conformance/wire list -m all | wc -l)" -eq 1

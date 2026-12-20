@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Java files that name the generated package in a comment, after an import, on a member, in a longer name, with no package, or under a u escape in a comment give wagons.marker-not-listed."
+}

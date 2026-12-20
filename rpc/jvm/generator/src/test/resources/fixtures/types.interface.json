@@ -1,0 +1,320 @@
+{
+  "$defs": {
+    "Kind": {
+      "enum": [
+        "branch-node",
+        "leaf"
+      ],
+      "type": "string"
+    },
+    "Node": {
+      "additionalProperties": false,
+      "properties": {
+        "children": {
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Node"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "weight": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "children",
+        "kind",
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "all",
+      "params": [
+        {
+          "name": "flag",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "count",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "ratio",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "name": "text",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "blob",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "name": "maybe_flag",
+          "schema": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "maybe_count",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "maybe_ratio",
+          "schema": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "maybe_text",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "maybe_blob",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "list",
+          "schema": {
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "map",
+          "schema": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/$defs/Node"
+              },
+              "type": "array"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "node",
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Node"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "default": true,
+          "name": "d_flag",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "default": -9007199254740991,
+          "name": "d_count",
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "default": 1e+21,
+          "name": "d_ratio",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": 5e-324,
+          "name": "d_small",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "default": "a\"b\\c\né😀\u0001*/",
+          "name": "d_text",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "default": "QQ==",
+          "name": "d_blob",
+          "schema": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        {
+          "default": null,
+          "name": "d_maybe",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": 7,
+          "name": "d_maybe_set",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "default": [
+            1,
+            null,
+            3
+          ],
+          "name": "d_list",
+          "schema": {
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": [],
+          "name": "d_empty",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "default": {
+            "10": 1,
+            "2": 2
+          },
+          "name": "d_map",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        },
+        {
+          "default": {
+            "children": [
+              {
+                "children": [],
+                "kind": "branch-node",
+                "name": "c"
+              }
+            ],
+            "kind": "leaf",
+            "name": "root"
+          },
+          "name": "d_node",
+          "schema": {
+            "$ref": "#/$defs/Node"
+          }
+        },
+        {
+          "default": "branch-node",
+          "name": "d_kind",
+          "schema": {
+            "$ref": "#/$defs/Kind"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "additionalProperties": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "object"
+        },
+        "type": [
+          "array",
+          "null"
+        ]
+      }
+    }
+  ],
+  "name": "Types",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

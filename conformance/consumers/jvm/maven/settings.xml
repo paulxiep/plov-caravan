@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The only place the SDK's artifacts come from: a Maven file repository, named by the environment variable
+     CANDIDATE_REPO (a folder). Nothing is published, so Maven Central has neither the runtime nor the generator. -->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0">
+  <profiles>
+    <profile>
+      <id>candidate</id>
+      <repositories>
+        <repository>
+          <id>candidate</id>
+          <url>file://${env.CANDIDATE_REPO}</url>
+        </repository>
+      </repositories>
+      <pluginRepositories>
+        <pluginRepository>
+          <id>candidate</id>
+          <url>file://${env.CANDIDATE_REPO}</url>
+        </pluginRepository>
+      </pluginRepositories>
+    </profile>
+  </profiles>
+  <activeProfiles>
+    <activeProfile>candidate</activeProfile>
+  </activeProfiles>
+</settings>
