@@ -1,6 +1,7 @@
 package caravan.rpc;
 
 import caravan.rpc.generated.LocalCall;
+import caravan.rpc.internal.dispatch.BrokenProvider;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Future;
@@ -24,12 +25,18 @@ final class LocalCalls {
       out.settle(null, RpcError.unwrap(failure));
       return out;
     }
+    // A provider that breaks its contract before giving a result or an error: a dispatcher answers
+    // it 500 internal and reports it; a caller in this process receives the exception.
     if (stage == null) {
-      out.settle(null, new IllegalStateException("caravan-rpc: " + what + ": the provider returned null, not a CompletionStage"));
+      out.settle(null, new BrokenProvider(what, "the provider returned null, not a CompletionStage", null));
       return out;
     }
     out.follow(stage);
-    stage.whenComplete((result, failure) -> out.settle(result, failure == null ? null : RpcError.unwrap(failure)));
+    try {
+      stage.whenComplete((result, failure) -> out.settle(result, failure == null ? null : RpcError.unwrap(failure)));
+    } catch (Throwable refused) {
+      out.settle(null, new BrokenProvider(what, "the provider's stage refused a completion callback", refused));
+    }
     return out;
   }
 

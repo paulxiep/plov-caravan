@@ -135,12 +135,22 @@ public sealed interface JsonValue {
 
   /** An object: its members in the order given, each name once. */
   record ObjectValue(Map<String, JsonValue> members) implements JsonValue {
+    /**
+     * Copies {@code members}, in their order.
+     *
+     * @throws IllegalArgumentException when two keys spell one name, which a map that does not
+     *     compare keys by their text (an {@code IdentityHashMap}, say) can hold
+     */
     public ObjectValue {
+      Map<String, JsonValue> copy = new LinkedHashMap<>();
       for (Map.Entry<String, JsonValue> member : members.entrySet()) {
         Objects.requireNonNull(member.getKey(), "member name");
         Objects.requireNonNull(member.getValue(), "member value");
+        if (copy.put(member.getKey(), member.getValue()) != null) {
+          throw new IllegalArgumentException("the name " + JsonStrings.quote(member.getKey()) + " is given twice");
+        }
       }
-      members = Collections.unmodifiableMap(new LinkedHashMap<>(members));
+      members = Collections.unmodifiableMap(copy);
     }
 
     /** The member names sorted by UTF-16 code units. */

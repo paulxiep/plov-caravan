@@ -54,7 +54,9 @@ class RuntimeSurfaceTest {
     CompletionException empty = new CompletionException("no cause", null);
     assertSame(empty, RpcError.unwrap(empty));
     assertEquals("message", error.getMessage());
-    assertThrows(IllegalArgumentException.class, () -> new RpcRemoteError("", "message", null));
+    // A provider can throw an empty code, so that its caller is answered 500 internal (the shared
+    // vector raw-empty-logical-code); a caller never receives one.
+    assertEquals("", new RpcRemoteError("", "message", null).code());
     RpcContractError refused = new RpcContractError(0, "no-provider", "why");
     assertEquals(0, refused.status());
     assertEquals("no-provider", refused.code());

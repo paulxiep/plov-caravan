@@ -3,6 +3,7 @@ package caravan.rpc.generated;
 import caravan.rpc.Opt;
 import caravan.rpc.RpcError;
 import caravan.rpc.RpcInterruptedError;
+import caravan.rpc.internal.client.RemoteCall;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
@@ -27,16 +28,22 @@ public final class Plumbing {
 
   private static final Handles HANDLES = caravan.rpc.Caller.handles();
 
-  /** The handle of a provider binding: {@code marker} is the annotation's five strings. */
+  /**
+   * The handle of a provider binding: {@code marker} is the annotation's five strings, {@code
+   * lookup} the generated interface's own, and {@code classes} each method's arguments, then each
+   * named type, then each declared error, in the description's order.
+   */
   public static <C, P, B> caravan.rpc.Wagon<C, P, B> wagon(
-      String[] marker, Class<P> provider, Supplier<String> description, Function<Invoker, C> caller, Function<C, B> blocking) {
-    return HANDLES.wagon(marker, provider, description, caller, blocking);
+      String[] marker, Class<P> provider, Supplier<String> description, Function<Invoker, C> caller, Function<C, B> blocking,
+      java.lang.invoke.MethodHandles.Lookup lookup, Class<?>[] classes) {
+    return HANDLES.wagon(marker, provider, description, caller, blocking, lookup, classes);
   }
 
-  /** The handle of a caller binding: {@code marker} is the annotation's five strings. */
+  /** The handle of a caller binding, from the same parts as {@link #wagon}'s. */
   public static <C, B> caravan.rpc.Caller<C, B> caller(
-      String[] marker, Supplier<String> description, Function<Invoker, C> caller, Function<C, B> blocking) {
-    return HANDLES.caller(marker, description, caller, blocking);
+      String[] marker, Supplier<String> description, Function<Invoker, C> caller, Function<C, B> blocking, java.lang.invoke.MethodHandles.Lookup lookup,
+      Class<?>[] classes) {
+    return HANDLES.caller(marker, description, caller, blocking, lookup, classes);
   }
 
   /**
@@ -44,15 +51,18 @@ public final class Plumbing {
    * error is thrown as it is, without the layer {@code get()} adds; a checked exception a provider
    * completed its stage with is thrown inside a {@link CompletionException}; a cancelled call
    * throws {@link CancellationException}. An interrupt cancels the call, sets the interrupt status
-   * again and throws {@link RpcInterruptedError}.
+   * again and throws {@link RpcInterruptedError}, which says whether the request may have reached
+   * the provider.
    */
   public static <T> T await(CompletableFuture<T> call) {
     try {
       return call.get();
     } catch (InterruptedException e) {
       call.cancel(true);
+      boolean written = RemoteCall.requestWritten(call);
       Thread.currentThread().interrupt();
-      throw new RpcInterruptedError("caravan-rpc: interrupted while waiting for a call", e);
+      throw new RpcInterruptedError(
+          "caravan-rpc: interrupted while waiting for a call; " + (written ? "the request may have reached the provider" : "nothing was sent"), e, written);
     } catch (ExecutionException e) {
       Throwable failure = RpcError.unwrap(e);
       if (failure instanceof RuntimeException) {

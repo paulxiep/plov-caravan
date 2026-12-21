@@ -10,9 +10,11 @@ import java.util.function.Supplier;
 public interface Handles {
   /** The handle of a provider binding. */
   <C, P, B> caravan.rpc.Wagon<C, P, B> wagon(
-      String[] marker, Class<P> provider, Supplier<String> description, Function<Invoker, C> caller, Function<C, B> blocking);
+      String[] marker, Class<P> provider, Supplier<String> description, Function<Invoker, C> caller, Function<C, B> blocking,
+      java.lang.invoke.MethodHandles.Lookup lookup, Class<?>[] classes);
 
   /** The handle of a caller binding. */
   <C, B> caravan.rpc.Caller<C, B> caller(
-      String[] marker, Supplier<String> description, Function<Invoker, C> caller, Function<C, B> blocking);
+      String[] marker, Supplier<String> description, Function<Invoker, C> caller, Function<C, B> blocking, java.lang.invoke.MethodHandles.Lookup lookup,
+      Class<?>[] classes);
 }

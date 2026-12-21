@@ -51,6 +51,9 @@ SBT="sbt --server --batch --sbt-dir $P/sbt/global --sbt-boot $P/sbt/boot --sbt-c
 #    consumer of the public packages), built here once and thrown away: only the module cache is kept.
 GOTOOLS=$(mktemp -d)
 sh "$WS/conformance/consumers/jvm/go-tools.sh" "$WS" "$GOTOOLS" "$P/gomod"
+# The conformance runner the JVM drivers are run by (conformance/drivers/jvm/callers.sh) needs the modules of the
+# conformance module too.
+(cd "$WS" && GOMODCACHE="$P/gomod" GOTOOLCHAIN=local GOWORK=off GOSUMDB=off GOFLAGS=-modcacherw go -C conformance build -o "$GOTOOLS/runner" ./runner)
 
 
 # The preparation must hold nothing of the SDK: the consumers' only source for it is the candidate repository.

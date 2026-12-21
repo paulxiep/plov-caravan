@@ -26,10 +26,10 @@ public final class CallFromJava {
     billing.refund(ctx, Billing.RefundArgs.of(receipt.id())).join();
     System.out.println("in-process call: refunded " + receipt.id() + "; from Scala: " + ScalaCaller.charge(rpc));
     try {
-      rpc.client(Billing.WAGON, ClientOptions.defaults().withUrl("http://127.0.0.1:9"));
-      System.out.println("in-process call: a remote client was made");
-    } catch (UnsupportedOperationException e) {
-      System.out.println("in-process call: remote client refused: " + e.getMessage());
+      rpc.blocking(Billing.WAGON, ClientOptions.defaults().withUrl("http://127.0.0.1:9")).charge(ctx, Billing.ChargeArgs.of("c1", 250));
+      System.out.println("remote call: a peer that is not listening answered");
+    } catch (caravan.rpc.RpcTransportError e) {
+      System.out.println("remote call: a peer that is not listening gave status " + e.status() + ", request written " + e.requestWritten());
     }
   }
 }

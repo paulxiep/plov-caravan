@@ -254,7 +254,7 @@ expect "$T/sbt.log" "provider orders.LedgerBilling (Scala 3.10.1)"
 expect "$T/sbt.log" "charge answered r1 250 EUR, 0 signature bytes, from Scala"
 expect "$T/sbt.log" "declined charge threw CardDeclined (insufficient funds)"
 expect "$T/sbt.log" "refunded r1; from Scala: r2 900 GBP, 0 signature bytes, from Scala"
-expect "$T/sbt.log" "remote client refused: caravan-rpc: Billing"
+expect "$T/sbt.log" "remote call: a peer that is not listening gave status 0, request written false"
 expect "$T/sbt.log" "scala names: all called"
 grep -F -e "in-process call: Wagon" -e "scala names: all called" "$T/sbt.log" | cut -c1-200
 echo "OK: the Scala provider answered the Java caller in process, and the names fixture ran from Scala"

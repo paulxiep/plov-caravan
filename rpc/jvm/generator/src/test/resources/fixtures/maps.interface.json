@@ -1,0 +1,83 @@
+{
+  "$defs": {
+    "Crowd": {
+      "additionalProperties": false,
+      "properties": {
+        "counts": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "counts"
+      ],
+      "type": "object"
+    },
+    "Pair": {
+      "additionalProperties": false,
+      "properties": {
+        "left": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "right": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "left",
+        "right"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "Crowded": {
+      "details": {
+        "$ref": "#/$defs/Crowd"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Crowded"
+      ],
+      "name": "echo_maps",
+      "params": [
+        {
+          "name": "nested",
+          "schema": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "pair",
+          "schema": {
+            "$ref": "#/$defs/Pair"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Pair"
+      }
+    }
+  ],
+  "name": "Maps",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

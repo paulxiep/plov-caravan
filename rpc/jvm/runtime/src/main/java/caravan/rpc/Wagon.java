@@ -18,8 +18,9 @@ import java.util.function.Supplier;
 public final class Wagon<C, P, B> extends Caller<C, B> {
   private final Class<P> providerType;
 
-  Wagon(String[] marker, Class<P> providerType, Supplier<String> description, Function<Invoker, C> callerView, Function<C, B> blockingView) {
-    super(marker, description, callerView, blockingView);
+  Wagon(String[] marker, Class<P> providerType, Supplier<String> description, Function<Invoker, C> callerView, Function<C, B> blockingView,
+      java.lang.invoke.MethodHandles.Lookup lookup, Class<?>[] classes) {
+    super(marker, description, callerView, blockingView, lookup, classes);
     this.providerType = Objects.requireNonNull(providerType, "providerType");
   }
 

@@ -871,7 +871,29 @@ final class JavaFile {
     }
     line("        () -> $description(),");
     line("        $invoker -> $caller($invoker),");
-    line("        $calls -> $blocking($calls));");
+    line("        $calls -> $blocking($calls),");
+    line("        java.lang.invoke.MethodHandles.lookup(),");
+    // The classes the codec binds to the description, by position: each method's arguments, then
+    // each named type, then each declared error, in the description's order.
+    List<String> classes = new ArrayList<>();
+    for (Method method : d.methods()) {
+      classes.add(names.args(method.name()));
+    }
+    for (String name : d.types().keySet()) {
+      classes.add(names.type(name));
+    }
+    for (String name : d.errors().keySet()) {
+      classes.add(names.type(name));
+    }
+    if (classes.isEmpty()) {
+      line("        new java.lang.Class<?>[] {});");
+    } else {
+      line("        new java.lang.Class<?>[] {");
+      for (int i = 0; i < classes.size(); i++) {
+        line("          " + classes.get(i) + ".class" + (i + 1 < classes.size() ? "," : ""));
+      }
+      line("        });");
+    }
     line("  }");
   }
 

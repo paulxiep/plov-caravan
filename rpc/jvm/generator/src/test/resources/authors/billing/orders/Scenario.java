@@ -6,6 +6,8 @@ import caravan.rpc.ClientOptions;
 import caravan.rpc.RpcContractError;
 import caravan.rpc.RpcError;
 import caravan.rpc.RpcRemoteError;
+import caravan.rpc.RpcTransportError;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -65,10 +67,13 @@ public final class Scenario {
       log.add("null arguments: " + refused.code() + " status " + refused.status());
     }
     try {
-      rpc.client(Billing.WAGON, ClientOptions.defaults().withUrl("http://127.0.0.1:9"));
-      log.add("remote client: made");
-    } catch (UnsupportedOperationException e) {
-      log.add("remote client: " + e.getMessage());
+      // An address in code calls over the wire; nothing listens on port 9, so the connection is refused.
+      Billing remote = rpc.client(Billing.WAGON, ClientOptions.defaults().withUrl("http://127.0.0.1:9").withTimeout(Duration.ofSeconds(5)));
+      remote.charge(ctx, Billing.ChargeArgs.of("c1", 250)).join();
+      log.add("remote call: answered");
+    } catch (CompletionException e) {
+      RpcTransportError failed = (RpcTransportError) RpcError.unwrap(e);
+      log.add("remote call: status " + failed.status() + ", request written " + failed.requestWritten());
     }
     log.add("executions: " + ledger.executions.get());
     log.add("handle: " + Billing.WAGON + " " + Billing.WAGON.descriptionPath() + " " + Billing.WAGON.digest().equals(Billing.WAGON.description().digest()));

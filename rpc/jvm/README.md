@@ -9,9 +9,12 @@ Caravan's JVM SDK. A Java or Scala application describes a boundary in one [inte
 - the JSON value model (`caravan.rpc.json.JsonValue`): the immutable values a description's defaults hold;
 - the SDK's own JSON codec (`caravan.rpc.internal.json`): a strict reader that keeps every name, token and position and says whether a request's fault lies in the body or in its arguments, a writer that refuses what breaks a rule, and number text that spells a double as ECMAScript does on every JDK;
 - the generator: one Java file per description, with the writing rules and `--check` below;
-- the runtime's author surface: the typed handle, the call context, optional arguments, the errors, and calls to a provider **in the same process**.
+- the runtime's author surface: the typed handle, the call context, optional arguments, the errors, and calls to a provider in the same process;
+- the settings and the caller's side of the [start-up contract](../../wire/startup-v2.md): each client decides its callee from the settings and from what the process serves, and a refusal is thrown as `StartupRefusal`;
+- remote calls over Wire 2, through the SDK's own HTTP/1.1 client (`caravan.rpc.internal.http`): one request per call over one new connection, never sent again, under one deadline;
+- the server's handling of one request (`caravan.rpc.internal.dispatch`), which the standalone server and the adapters will use.
 
-**There is no client for a remote peer yet.** Asking for one (`client(…, ClientOptions.defaults().withUrl(…))`, or a client from a caller binding) throws `UnsupportedOperationException`. Wire 2 over HTTP, the server side and settings come next.
+Standalone serving (a listener, `CARAVAN_RPC_ROLE`, signals) and the function adapters come next. A callee at a function address is refused with `function-unsupported` before any I/O: its requests must be signed by the platform, which this SDK does not do.
 
 The runtime depends on nothing but the JDK. Artifacts are Java 17 bytecode and run on Java 17 and later.
 
@@ -24,7 +27,7 @@ MAVEN=maven:3.10.3-eclipse-temurin-27
 docker run --rm -v "$PWD":/src -v "$HOME/.m2":/root/.m2 -w /src/rpc/jvm "$MAVEN" mvn -B verify
 ```
 
-The tests read the shared case files where they are in the repository (`conformance/wire/testdata/canonical/`, `testdata/interface/`, `conformance/testdata/descriptions/`, `testdata/wagons/java-heads.json`, `conformance/consumers/typescript/billing.interface.json`), so run them from a checkout. The generator's tests compile generated files with the JDK's compiler in process, at `--release 17` with `-Xlint:all -Werror`. The build refuses a runtime dependency of any scope but `test` (the enforcer's `no-runtime-dependency` rule), and two builds of one tree give the same jar bytes (`project.build.outputTimestamp` is fixed).
+The tests read the shared case files where they are in the repository (`conformance/vectors/*.json`, `conformance/wire/testdata/canonical/`, `testdata/interface/`, `conformance/testdata/descriptions/`, `testdata/wagons/java-heads.json`, `conformance/consumers/typescript/billing.interface.json`), so run them from a checkout. Some runtime tests start JVMs of their own with the build's JDK (the counts of each remote call in a clean JVM and in one started with the JDK's HTTP retry properties; the first remote call of a fresh JVM) and open sockets on the loopback address only. The generator's tests compile generated files with the JDK's compiler in process, at `--release 17` with `-Xlint:all -Werror`. The build refuses a runtime dependency of any scope but `test` (the enforcer's `no-runtime-dependency` rule), and two builds of one tree give the same jar bytes (`project.build.outputTimestamp` is fixed).
 
 To build with no network, resolve the build's plug-ins and test dependencies once, then build offline. `go-offline` does not fetch what Surefire resolves only when tests run (the JUnit Platform provider and launcher), so those are fetched by name:
 
@@ -90,6 +93,7 @@ Billing.Blocking blocking = rpc.blocking(Billing.WAGON);   // waits, and throws 
 - An enum keeps each value on the wire: `wire()` gives it, `fromWire(String)` returns an `Optional`.
 - A declared error is an unchecked exception with `CODE`, and `details()` typed when the error has details.
 - A Scala project can keep the file in `src/main/java`; sbt compiles it with the Scala sources (see "Names for Scala" below).
+- In a named module, the runtime reaches the file's records through the file's own lookup, so the package needs neither `exports` nor `opens`. The one exception is a record of more than 200 parameter slots, which the SDK makes by reflection: its package must be exported or opened to the module `caravan.rpc` (`exports p to caravan.rpc;` or `opens p to caravan.rpc;`, either one), or the file fails when first used, saying so. On the class path nothing is needed.
 
 ## Names
 
@@ -142,31 +146,76 @@ Package `caravan.rpc`:
 
 | Type | Members |
 |---|---|
-| `Caravan` | `inProcess()`; `provide(Wagon<C, P, B>, P)` (a later call replaces the provider); `client(Caller<C, B>)`, `client(Caller<C, B>, ClientOptions)`; `blocking(Caller<C, B>)`, `blocking(Caller<C, B>, ClientOptions)` |
+| `Caravan` | `create()` (the settings are the process's environment, read when the first client is built), `create(Map<String, String>)` (these settings instead), `inProcess()` (no settings: providers in this process, or an address given in code); `maxCallsInFlight(int)` (the bound on remote calls whose I/O runs at once, on platform and virtual threads alike; unless set, 512 on platform threads and none on virtual threads; set before the first remote call); `provide(Wagon<C, P, B>, P)` (a later call replaces the provider); `client(Caller<C, B>)`, `client(Caller<C, B>, ClientOptions)`; `blocking(Caller<C, B>)`, `blocking(Caller<C, B>, ClientOptions)` |
 | `Caller<C, B>` | the handle of a caller binding: `name()`, `version()`, `digest()`, `identity()`, `descriptionPath()`, `description()` |
 | `Wagon<C, P, B>` | a `Caller` that can be provided: `providerType()` |
-| `CallContext` | `background()`, `withDeadline(Instant)` (keeps the earlier deadline), `withTimeout(Duration)`, `deadline()` |
-| `ClientOptions` | `defaults()`, `withUrl(String)`, `url()` |
+| `CallContext` | `background()`, `withDeadline(Instant)` (keeps the earlier deadline), `withTimeout(Duration)`, `withTrace(String traceparent, String tracestate)`, `deadline()`, `traceparent()`, `tracestate()` |
+| `ClientOptions` | arguments in code, which win over the settings: `defaults()`, `withUrl(String)` (the peer's base address), `withToken(String)` (the bearer token), `withTimeout(Duration)` (30 s unless set), `withAttemptObserver(AttemptObserver)`; `url()`, `token()`, `timeout()`, `attemptObserver()`, each an `Optional` |
+| `AttemptObserver` | `beforeConnect(InetSocketAddress)`: told once, just before a remote call connects; a local call and a call refused before any I/O make no attempt |
 | `Opt<T>` | `absent()`, `of(T)`, `isPresent()`, `get()`, `orDefault(Supplier)` |
 | `RpcError` | the root of every error the SDK throws, unchecked; `unwrap(Throwable)` removes `CompletionException` and `ExecutionException` layers |
-| `RpcRemoteError`, `RpcDeclaredError` | an error the peer answered with: `code()`, `details()`; declared errors extend `RpcDeclaredError` |
-| `RpcContractError` | the call broke the contract before reaching a provider: `status()`, `code()` (`no-provider`, `bad-argument`) |
-| `RpcInterruptedError` | a blocking call's thread was interrupted; the call is cancelled and the interrupt status kept |
+| `RpcRemoteError`, `RpcDeclaredError` | an error the peer answered with: `code()`, `details()`; declared errors extend `RpcDeclaredError`. One can be made with an empty code; a wire response never carries one (see "What a provider's outcome becomes") |
+| `RpcContractError` | the call broke the contract and no provider ran: `status()` (`0` when refused before sending), `code()` (`no-provider`, `bad-argument`, `function-unsupported`, or the code of a `400`, `404` or `413` answer) |
+| `RpcAuthError` | a `RpcContractError` for a `401` answer |
+| `RpcTransportError` | the call did not complete as the wire states: `status()` (`0` when no response head arrived), `code()`, `requestWritten()` (if true, the provider may have run), `timedOut()`; the message names the deadline that ended a call |
+| `RpcInterruptedError` | a blocking call's thread was interrupted: the call is cancelled, the interrupt status kept, and `requestWritten()` says whether the provider may have received the call |
+| `StartupRefusal` | the settings or the wagons were refused (`wire/startup-v2.md` §4.3): `code()`, `names()` (sorted, without repeats), `line()` (`caravan-rpc: refused: <code>: <names>`); not an `RpcError` |
 
 Package `caravan.rpc.description` reads, formats and writes descriptions (`Descriptions.read`, `format`, `write`, `digest`) into an immutable model. A parameter's default is `Param.defaultValue()`, an `Optional<caravan.rpc.json.JsonValue>`: empty when the parameter has no default, `JsonValue.NullValue.NULL` when the default is JSON `null`.
 
-Package `caravan.rpc.json` is the JSON value model: `JsonValue`, sealed, with `NullValue`, `BooleanValue`, `NumberValue`, `StringValue`, `ArrayValue` and `ObjectValue` (members in the order given), each immutable. A `NumberValue` is finite and is made only by `of(double)`, `of(long)` or `parse(String)`: its `text()` is a JSON number token and its `value()` the double nearest to what the token denotes, derived from it, so the two never disagree. `parse` keeps a token as written (`1.0` stays `1.0`, a number apart from `1`); `of(-0.0)` is `0`, as JSON writes it. Reading and writing JSON text stay internal.
+Package `caravan.rpc.json` is the JSON value model: `JsonValue`, sealed, with `NullValue`, `BooleanValue`, `NumberValue`, `StringValue`, `ArrayValue` and `ObjectValue` (members in the order given; two keys that spell one name are refused with `IllegalArgumentException`, whatever the map's own idea of equal keys), each immutable. A `NumberValue` is finite and is made only by `of(double)`, `of(long)` or `parse(String)`: its `text()` is a JSON number token and its `value()` the double nearest to what the token denotes, derived from it, so the two never disagree. `parse` keeps a token as written (`1.0` stays `1.0`, a number apart from `1`); `of(-0.0)` is `0`, as JSON writes it. Reading and writing JSON text stay internal.
 
 Package `caravan.rpc.generated` is for generated code only: the marker annotations `Wagon` and `Caller` (class retention), and the plumbing the file calls.
 
-A call to a provider in the same process runs the provider on the caller's thread and hands back its stage: results and errors pass through as the provider gave them, cancelling the caller's future cancels the provider's when it is a `Future`, and the runtime never calls `toCompletableFuture()` on a provider's stage.
+A call to a provider in the same process runs the provider on the caller's thread and hands back its stage: results and errors pass through as the provider gave them (an `RpcRemoteError` with an empty code, an `AssertionError`, a cancelled stage alike), cancelling the caller's future cancels the provider's when it is a `Future`, and the runtime never calls `toCompletableFuture()` on a provider's stage. A provider that returns null instead of a stage, or whose stage refuses a completion callback, gives its caller an `IllegalStateException`.
+
+**What a provider's outcome becomes** when it is served over the wire. Every outcome is sorted in one place, in this order; "reported" means the host's report hook receives it exactly once. A `500 internal` answer is `{"ok":false,"error":{"code":"internal","message":"…"}}`, its message one of those below and never the text of a JVM error.
+
+| The provider gives | Answer | Reported |
+|---|---|---|
+| a value the result's type holds (`null` for a method that returns nothing) | `200`, the value | no |
+| a value the result's type does not hold: `null` where none is allowed, another type, a non-null value for a method that returns nothing, a map with two keys spelling one name | `500 internal`, `encode result: <where>: <why>` | yes |
+| null instead of a stage, or a stage that refuses a completion callback | `500 internal`, `the provider returned null, not a CompletionStage` or `the provider's stage refused a completion callback` | yes |
+| a cancelled stage | `500 internal`, `the provider's stage was cancelled` | yes |
+| a JVM `Error` (`AssertionError`, `StackOverflowError`, …), thrown or in the stage | `500 internal`, `the provider failed` | yes, with the error as its cause |
+| an `RpcRemoteError` of any class (generated, generic or the author's own subclass) whose code is empty or whose message is null | `500 internal`, `logical error requires a non-empty string code and a string message` | yes |
+| any logical error whose code or message holds half of a surrogate pair | `500 internal`, `invalid Unicode in error` | yes |
+| a declared error the method lists | `200`, the code, message and details | no |
+| a declared error whose details the description cannot carry | `500 internal`, `encode error details: <where>: <why>` | yes |
+| a declared error the method does not list, of a generated or the author's own class | `200`, its code and message, no details | yes |
+| a generic `RpcRemoteError` with no details or `JsonValue` details | `200`, the code, message and details | no |
+| a generic `RpcRemoteError` with details of another type | `500 internal`, `the details of a generic remote error are a caravan.rpc.json.JsonValue, not <type>` | yes |
+| an SDK failure of a call the provider made, which is not an `RpcRemoteError` (`RpcTransportError`, `RpcContractError`, `RpcAuthError`, `RpcInterruptedError`), thrown or in the stage | `500 internal`, `the provider failed`; the downstream address, method and timing are not sent | yes, with the failure as its cause |
+| any other exception | `200`, the class's simple name as the code (its full name for an anonymous class, a diagnostic that can change when the source moves: declare an error for a stable code), its message or `""` | yes |
+
+The code and message are checked before the class is looked at, so an empty code is `500 internal` on every path. Code that catches `RpcRemoteError` from a remote call never sees an empty code; from a call in the same process it sees the provider's own exception.
+
+A provider that calls another interface decides what its own callers learn of a failure there. Letting the SDK's error through gives them a generic `500 internal`, the serving process's report keeping the detail; a provider that wants a logical answer catches the failure and throws one of its declared errors (or a generic `RpcRemoteError`). A downstream `RpcRemoteError`, a declared error of the other interface included, is a logical error and goes through the rows above: as a declared error this method does not list it is answered with its code and message only.
+
+**Values an author gives** are checked by their content, as JSON sees them, not by Java's equality: a map whose two keys spell one name (an `IdentityHashMap` with two `new String("red")`) is refused at that map's path (`counts: the name "red" is given twice`), in arguments, results and error details at any depth; one name in two different maps is fine. A caller's argument refused this way fails with `RpcContractError` `bad-argument` and status `0` before anything is sent (no attempt, no connection); a provider's result or details is a reported `500 internal`. Other differences between Java and JSON are refused the same way: a key that is not a `String`, or is null; a non-finite number; a collection that is not a `List` where a list is described; an enum or struct value of another class.
+
+**Limits of a remote call.** These defaults are provisional, until capacity is measured:
+
+| Limit | Default | Memory |
+|---|---|---|
+| calls whose I/O runs at once (`maxCallsInFlight`) | 512 on platform threads (Java 17 to 20), none on virtual threads (Java 21 and later); a bound that is set holds on both | each running call on a platform thread holds a thread and its stack |
+| one response head, line endings included | 64 KiB | up to 64 KiB per call while the head is read |
+| interim `1xx` heads skipped before the final one | 8 | each read and dropped in turn, within the head bound |
+| one response body | 64 MiB | starts at 64 KiB and grows as bytes arrive, to at most twice what has arrived: a peer that announces 60 MiB and sends 10 bytes costs 64 KiB, not 60 MiB |
+| addresses tried for a host name | the first one resolved | |
+
+A body is handed on whole, so the body bound is also what one reply may hold in memory: 512 calls on platform threads each receiving a full 64 MiB reply hold up to 32 GiB (512 × 64 MiB), and on virtual threads, with no bound, the number of calls is what the application starts. An application that receives large replies at volume sets `maxCallsInFlight` to what its heap can hold: bound × 64 MiB, plus the decoded values.
+
+**Where a call goes.** A client decides its callee when it is built, so a refusal of the settings is thrown at once, and decides again at a call when the set of interfaces the process serves has changed. Two distinct generated wagons of one interface in one process (two files of it, in two packages or class loaders) are refused with `setting-collision`, naming the interface.
+
+**A remote call** has one deadline: the client's timeout, which runs from the call, or the context's deadline when that is earlier. The error of a call that ran out of time names which one ended it, and a context deadline already past when the call is made sends nothing. The future a remote call returns is the SDK's own: ending it from outside, by any of `CompletableFuture`'s methods (`cancel`, `complete`, `completeExceptionally`, `completeAsync`, `obtrudeValue`, `obtrudeException`, `orTimeout`, `completeOnTimeout`), closes the connection before the future completes, so before any dependent action runs; a call still waiting for a slot never sends its request. A stage derived from it is a plain `CompletableFuture`, and ending that stops nothing. A cancelled `CompletableFuture` fails with the JDK's `CancellationException`, which cannot say whether the request had been written; the blocking view's `RpcInterruptedError` can (`requestWritten()`). The first client in a JVM whose callee is remote loads, once, the classes a remote call uses, so the first call of a cold JVM does not spend its deadline loading them.
 
 ## Layout
 
 | Path | What it holds |
 |---|---|
 | `pom.xml` | The parent: Java 17, pinned plug-ins, a fixed archive time, JUnit for tests |
-| `runtime/` | `caravan-rpc`: `caravan.rpc` (the author surface), `caravan.rpc.generated` (what generated files call), `caravan.rpc.description`, `caravan.rpc.json`, `caravan.rpc.internal.json`, with their tests |
+| `runtime/` | `caravan-rpc`: `caravan.rpc` (the author surface), `caravan.rpc.generated` (what generated files call), `caravan.rpc.description`, `caravan.rpc.json`, and the internal packages `caravan.rpc.internal.json`, `.codec` (values by the description), `.settings` (the start-up contract's resolver), `.client` (a remote call and its answer), `.http` (the HTTP/1.1 client), `.dispatch` (one request on the server side) and `.wire`, with their tests; the generated files the tests call are under `src/test/java/fixtures` |
 | `generator/` | `caravan-rpc-generator`: `caravan.rpc.generator`, with fixtures under `src/test/resources/fixtures` and author code compiled against generated files under `src/test/resources/authors` |
 
-`caravan.rpc.internal.json` is public so that the SDK's own parts can use it; it is not an API for applications and carries no compatibility promise.
+The `caravan.rpc.internal` packages are public so that the SDK's own parts can use them; they are not an API for applications and carry no compatibility promise.

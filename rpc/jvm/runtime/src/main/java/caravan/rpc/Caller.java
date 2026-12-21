@@ -6,6 +6,8 @@ import caravan.rpc.description.ReadDescription;
 import caravan.rpc.generated.Handles;
 import caravan.rpc.generated.Invoker;
 import caravan.rpc.generated.Plumbing;
+import caravan.rpc.internal.codec.WagonCodec;
+import java.lang.invoke.MethodHandles;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.function.Function;
@@ -28,10 +30,12 @@ public sealed class Caller<C, B> permits Wagon {
   private final String version;
   private final String digest;
   private final ReadDescription description;
+  final WagonCodec codec;
   final Function<Invoker, C> callerView;
   final Function<C, B> blockingView;
 
-  Caller(String[] marker, Supplier<String> descriptionText, Function<Invoker, C> callerView, Function<C, B> blockingView) {
+  Caller(String[] marker, Supplier<String> descriptionText, Function<Invoker, C> callerView, Function<C, B> blockingView, MethodHandles.Lookup lookup,
+      Class<?>[] classes) {
     Objects.requireNonNull(marker, "marker");
     if (marker.length != 5 || !"java".equals(marker[0])) {
       throw new IllegalStateException("caravan-rpc: a generated file's marker holds five strings, the first \"java\"; generate the file again");
@@ -58,6 +62,7 @@ public sealed class Caller<C, B> permits Wagon {
               + read.identity() + " " + read.digest() + "; generate the file again");
     }
     this.description = read;
+    this.codec = new WagonCodec(read, Objects.requireNonNull(lookup, "lookup"), Objects.requireNonNull(classes, "classes"));
   }
 
   /** The interface's name. */

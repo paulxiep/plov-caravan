@@ -46,3 +46,6 @@ node_modules/
 # at this file, so the meta-build folder needs the leading **/.
 .bsp/
 **/project/project/
+
+# The JVM conformance drivers: the callers the build generates from the descriptions in conformance/testdata.
+conformance/drivers/jvm/src/main/java/conformance/generated/
