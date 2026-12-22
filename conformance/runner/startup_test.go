@@ -114,6 +114,21 @@ func TestStartupVectorsKnowDescriptionCodes(t *testing.T) {
 	}
 }
 
+// TestStartupVectorsKnowSignalsUnavailable: check 17 is a refusal code a resolve
+// or process case may expect.
+func TestStartupVectorsKnowSignalsUnavailable(t *testing.T) {
+	for _, at := range []string{`"code": "no-provider"`, `"code": "token-missing"`} {
+		text := strings.Replace(minimalSuite, at, `"code": "signals-unavailable"`, 1)
+		if _, err := ParseStartupSuite([]byte(text)); err != nil {
+			t.Errorf("signals-unavailable in place of %s: %v", at, err)
+		}
+	}
+	text := strings.Replace(minimalSuite, `"code": "no-provider"`, `"code": "signal-unavailable"`, 1)
+	if _, err := ParseStartupSuite([]byte(text)); err == nil || !strings.Contains(err.Error(), "unknown refusal code") {
+		t.Errorf("signal-unavailable: got %v, want an unknown refusal code", err)
+	}
+}
+
 // TestStartupRefusesLocalOnly: a registration is {interface, provided,
 // version}, so a localOnly member is an unknown field, and local-only is not a
 // refusal code.

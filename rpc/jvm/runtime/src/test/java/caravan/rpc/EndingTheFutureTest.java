@@ -145,7 +145,8 @@ class EndingTheFutureTest {
       future.whenComplete((r, e) -> abortsSeenByDependent.set(transport.aborts.get()));
       way.getValue().accept(future);
       long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-      while (!future.isDone() && System.nanoTime() < until) {
+      // Until the dependent has run: the future is done a moment before that, on whichever thread completes it.
+      while (abortsSeenByDependent.get() < 0 && System.nanoTime() < until) {
         Thread.sleep(2);
       }
       seen.add(way.getKey() + " done=" + future.isDone() + " aborts=" + transport.aborts.get() + " abortsSeenByDependent=" + abortsSeenByDependent.get());

@@ -49,7 +49,7 @@ var startupRefusalCodes = map[string]bool{
 	"no-provider": true, "token-missing": true, "token-invalid": true, "auth-invalid": true,
 	"auth-provider-on-http": true, "peers-invalid": true, "indirection-unset": true,
 	"setting-collision": true, "body-limit-invalid": true, "type-unsupported": true,
-	"description-invalid": true, "description-mismatch": true,
+	"description-invalid": true, "description-mismatch": true, "signals-unavailable": true,
 }
 
 var startupSnapshotKeys = map[string]bool{

@@ -36,11 +36,11 @@ class TransportLimitsTest {
   }
 
   /**
-   * The bytes this thread has allocated so far, from the JVM (HotSpot's management extension, which
-   * the verification images have). The measurement must be supported; it is turned on if it is off.
-   * A JVM that cannot give a valid reading fails the test rather than passing it with no evidence.
+   * HotSpot's per-thread allocation counter (its management extension, which the verification images
+   * have). The measurement must be supported; a JVM without it fails the test rather than passing it
+   * with no evidence.
    */
-  private static long allocated() {
+  private static com.sun.management.ThreadMXBean allocationBean() {
     if (!(ManagementFactory.getThreadMXBean() instanceof com.sun.management.ThreadMXBean)) {
       throw new AssertionError("allocation measurement unavailable: this JVM has no com.sun.management.ThreadMXBean");
     }
@@ -48,9 +48,11 @@ class TransportLimitsTest {
     if (!bean.isThreadAllocatedMemorySupported()) {
       throw new AssertionError("allocation measurement unavailable: not supported by this JVM");
     }
-    if (!bean.isThreadAllocatedMemoryEnabled()) {
-      bean.setThreadAllocatedMemoryEnabled(true);
-    }
+    return bean;
+  }
+
+  /** The bytes this thread has allocated so far; the counter is on, and a reading below zero fails. */
+  private static long allocated(com.sun.management.ThreadMXBean bean) {
     long bytes = bean.getCurrentThreadAllocatedBytes();
     if (bytes < 0) {
       throw new AssertionError("allocation measurement unavailable: the reading is " + bytes);
@@ -64,17 +66,34 @@ class TransportLimitsTest {
 
   @Test
   void aBodyAnnouncedLargeAndCutShortCostsWhatArrived() throws Exception {
+    // The counter is turned on for the measurement if it is off, and left as it was found.
+    com.sun.management.ThreadMXBean bean = allocationBean();
+    boolean wasEnabled = bean.isThreadAllocatedMemoryEnabled();
+    try {
+      if (!wasEnabled) {
+        bean.setThreadAllocatedMemoryEnabled(true);
+      }
+      measure(bean);
+    } finally {
+      if (!wasEnabled) {
+        bean.setThreadAllocatedMemoryEnabled(false);
+      }
+    }
+    assertEquals(wasEnabled, bean.isThreadAllocatedMemoryEnabled(), "the counter is left as it was found");
+  }
+
+  private static void measure(com.sun.management.ThreadMXBean bean) throws Exception {
     long announced = 60 * MIB;
     long bound = HttpTransport.DEFAULT_MAX_BODY_BYTES;
     // Warm the paths, so class loading is not counted.
     assertThrows(EOFException.class, () -> BodyReader.readFixed(ascii("0123456789"), 20, bound));
     assertThrows(EOFException.class, () -> BodyReader.readChunked(ascii("14\r\n0123456789"), bound));
-    long before = allocated();
+    long before = allocated(bean);
     EOFException fixed = assertThrows(EOFException.class, () -> BodyReader.readFixed(ascii("0123456789"), announced, bound));
-    long fixedCost = allocated() - before;
-    before = allocated();
+    long fixedCost = allocated(bean) - before;
+    before = allocated(bean);
     assertThrows(EOFException.class, () -> BodyReader.readChunked(ascii(Long.toHexString(announced) + "\r\n0123456789"), bound));
-    long chunkedCost = allocated() - before;
+    long chunkedCost = allocated(bean) - before;
     System.out.println("LIMITS body announced " + announced + " bytes, 10 sent: allocated " + fixedCost + " bytes (Content-Length), " + chunkedCost
         + " bytes (chunked)");
     assertEquals("end of stream after 10 of " + announced + " body bytes", fixed.getMessage());

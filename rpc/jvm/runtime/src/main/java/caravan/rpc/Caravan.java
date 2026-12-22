@@ -8,6 +8,7 @@ import caravan.rpc.internal.codec.CodecFault;
 import caravan.rpc.internal.codec.MethodCodec;
 import caravan.rpc.internal.codec.WagonCodec;
 import caravan.rpc.internal.dispatch.Dispatcher;
+import caravan.rpc.internal.dispatch.Routes;
 import caravan.rpc.internal.http.HttpTransport;
 import caravan.rpc.internal.http.Transport;
 import caravan.rpc.internal.settings.Addresses;
@@ -52,6 +53,11 @@ import java.util.function.Supplier;
  * before any dependent action runs, which stops nothing the peer has already received.
  */
 public final class Caravan {
+  static {
+    // The SDK's servers reach a runtime's routes through the internal entry.
+    Routes.install(Caravan::route);
+  }
+
   private final Supplier<Map<String, String>> settingsSource;
   private final Supplier<Transport> transportSource;
   private volatile Map<String, String> settings;
@@ -62,7 +68,10 @@ public final class Caravan {
   // Every handle provided or asked for a client, in that order: the wagons the resolver knows.
   private final Map<Caller<?, ?>, Boolean> known = Collections.synchronizedMap(new LinkedHashMap<>());
 
-  // The active serving set: owners by interface, absent until serving begins (wire/startup-v2.md §8).
+  // The active serving set: owners by interface, absent until serving begins (wire/startup-v2.md §8),
+  // which a start that fails never does: until then the role says what is local.
+  // Guarded by itself, never by this object, which is the application's to lock: a server gives its
+  // interfaces back on a thread of its own while the application may be waiting for that.
   private final Map<String, Integer> owners = new TreeMap<>();
   private boolean servingBegan;
   private volatile long servingChanges;
@@ -94,6 +103,11 @@ public final class Caravan {
     return new Caravan(Map::of, null);
   }
 
+  /** A runtime whose settings come from {@code source}, asked once, as {@link #create()} asks the environment: for tests of the SDK. */
+  static Caravan over(Supplier<Map<String, String>> source) {
+    return new Caravan(Objects.requireNonNull(source, "source"), null);
+  }
+
   /** A runtime over {@code transport}, for tests of the SDK. */
   static Caravan create(Map<String, String> settings, Transport transport) {
     Map<String, String> copy = Map.copyOf(settings);
@@ -123,7 +137,7 @@ public final class Caravan {
     return this;
   }
 
-  private Map<String, String> settings() {
+  Map<String, String> settings() {
     Map<String, String> read = settings;
     if (read == null) {
       synchronized (this) {
@@ -226,7 +240,7 @@ public final class Caravan {
    * registrations of one name, which the resolver refuses with {@code setting-collision}
    * ({@code wire/startup-v2.md} §2).
    */
-  private List<Resolver.Registration> registrations() {
+  List<Resolver.Registration> registrations() {
     List<Caller<?, ?>> handles;
     synchronized (known) {
       handles = new ArrayList<>(known.keySet());
@@ -239,24 +253,29 @@ public final class Caravan {
     return out;
   }
 
-  private synchronized List<String> serving() {
-    return servingBegan ? new ArrayList<>(owners.keySet()) : null;
+  private List<String> serving() {
+    synchronized (owners) {
+      return servingBegan ? new ArrayList<>(owners.keySet()) : null;
+    }
   }
 
   /**
    * Counts {@code interfaces} as served until the returned action runs: what a listener or a mount
    * does while it serves. Owners are counted, so two servers of one interface keep it served until
-   * both stop. Every client decides its callee again at its next call.
+   * both stop. Every client decides its callee again at its next call. Serving has begun for good with
+   * the first call of this, so a server makes it only when its start can no longer fail.
    */
-  synchronized Runnable own(List<String> interfaces) {
-    servingBegan = true;
-    servingChanges++;
-    for (String name : interfaces) {
-      owners.merge(name, 1, Integer::sum);
+  Runnable own(List<String> interfaces) {
+    synchronized (owners) {
+      servingBegan = true;
+      servingChanges++;
+      for (String name : interfaces) {
+        owners.merge(name, 1, Integer::sum);
+      }
     }
     boolean[] released = {false};
     return () -> {
-      synchronized (Caravan.this) {
+      synchronized (owners) {
         if (released[0]) {
           return;
         }
@@ -401,6 +420,115 @@ public final class Caravan {
   }
 
   // ----- serving -----
+
+  private final Lifecycle lifecycle = new Lifecycle(this);
+
+  /**
+   * Runs the application as its role says ({@code wire/startup-v2.md} §5, §9). With no role it runs
+   * {@code main} on this thread and returns what it returns, or throws what it throws; nothing is
+   * served and no signal handler is installed. Under {@code serve:} it serves the role's interfaces
+   * and never runs {@code main}; under {@code main+serve:} it serves them and runs {@code main} on
+   * this thread beside the server. A serving role owns the stop signals: the first {@code SIGTERM}
+   * or {@code SIGINT} drains and ends the process with {@code 0} (with {@code 1} when {@code main}
+   * raised and so began the drain, or is waited for and fails after the signal), the second ends it at
+   * once with {@code 128 + n}; then {@code run} does not return. A refusal ({@code wire/startup-v2.md}
+   * §9.3) writes one line to standard error and ends the process with {@code 2}, before any socket
+   * opens.
+   *
+   * <p>Under {@code main+serve:} two things end the process: a stop signal and the end of {@code
+   * main}, with {@code 0} when it returned and {@code 1} when it threw. Draining or closing the server
+   * from code ends the server alone ({@link ServingHandle}), and the JVM goes on until {@code main} has
+   * ended, also when {@code run} was called on a daemon or a virtual thread. Under {@code serve:} that
+   * ends the process with {@code 0}.
+   *
+   * <p>A start-up that fails, because the address cannot be bound or the before-ready hook throws, is
+   * what {@code run} throws, once the port is free again, the signal handlers are back where nothing
+   * else needs the SDK's, and {@code main}, which is interrupted, has ended. The exit is then the
+   * application's, which may also call {@code run} again: nothing of the failed run is left. When the
+   * address could not be bound, clients of this runtime go on calling where they called before.
+   *
+   * <p>A run that serves keeps its thread until the process ends. Inside one, on the thread of its
+   * {@code main} or of its before-ready hook, a second run that serves is refused: start it on a thread
+   * of its own. {@link #serve(ServeOptions)}, {@link #mount(Wagon[])} and a run with no role are not. Once
+   * a stop is decided, no run that serves begins on any thread, a stop callback's and a shutdown hook's
+   * included.
+   *
+   * @throws IllegalStateException when a run that serves is begun inside another, or while the process is
+   *     stopping: nothing is bound then, and what runs goes on
+   */
+  public <T> T run(Main<T> main) throws Exception {
+    return run(main, RunOptions.defaults());
+  }
+
+  /** {@link #run(Main)}, with arguments in code. */
+  public <T> T run(Main<T> main, RunOptions options) throws Exception {
+    Objects.requireNonNull(main, "main");
+    Objects.requireNonNull(options, "options");
+    return lifecycle.run(main, options);
+  }
+
+  /**
+   * Serves the role's interfaces standalone, as {@link #serve(ServeOptions)} does with no arguments.
+   */
+  public ServingHandle serve() {
+    return serve(ServeOptions.defaults());
+  }
+
+  /**
+   * Serves interfaces standalone, on the SDK's own listener, started in code ({@code
+   * wire/startup-v2.md} §5, §6, §9.1): the wagons given, or the role's when none is given (none and
+   * no role is {@code role-invalid}). It returns once the listener is ready, the before-ready hook
+   * having returned. Serving in code owns the stop signals as a role does: the first stop signal
+   * drains every standalone server of the process and ends it with {@code 0}, the second ends it at
+   * once with {@code 128 + n}; a refusal writes its line and ends the process with {@code 2}; and the
+   * signals cannot be owned under {@code java -Xrs}, in a run-time image without {@code
+   * jdk.unsupported} or where the launcher had {@code SIGTERM} ignored, which is the refusal {@code
+   * signals-unavailable}. When the server is closed or
+   * drained from code, the signal handlers that were there before are put back, unless another server or
+   * a running {@code main} beside one still needs the SDK's, before {@link ServingHandle#closed()} completes.
+   * {@link ServeOptions#withHostManagedSignals()} leaves the signals to the application instead.
+   *
+   * @throws StartupRefusal when the checks refuse and the application keeps the signals
+   * @throws java.io.UncheckedIOException when the address cannot be bound
+   * @throws RuntimeException what the before-ready hook threw, a checked exception wrapped: the server
+   *     is closed by then, its port free and its hold on the signals given back
+   * @throws IllegalStateException when the process is stopping, unless the application keeps the signals:
+   *     nothing is bound then
+   */
+  public ServingHandle serve(ServeOptions options) {
+    Objects.requireNonNull(options, "options");
+    return lifecycle.serve(options);
+  }
+
+  /**
+   * Mounts the wire's routes for {@code wagons} (none: the role's interfaces) in an HTTP server the
+   * application owns ({@code wire/startup-v2.md} §10). No signal handler is installed and no listen
+   * setting is read; the refusal is thrown, never turned into an exit.
+   *
+   * @throws StartupRefusal when the serving checks refuse
+   */
+  public Mounted mount(Wagon<?, ?, ?>... wagons) {
+    List<Wagon<?, ?, ?>> list = new ArrayList<>();
+    for (Wagon<?, ?, ?> wagon : wagons) {
+      list.add(Objects.requireNonNull(wagon, "wagon"));
+    }
+    return lifecycle.mount(list);
+  }
+
+  /** Makes {@code wagon} known to the checks, as a client or a provider does. */
+  void know(Caller<?, ?> wagon) {
+    known.putIfAbsent(wagon, Boolean.TRUE);
+  }
+
+  /** The provided wagon named {@code name}, or null. */
+  Wagon<?, ?, ?> providedWagon(String name) {
+    for (Map.Entry<Wagon<?, ?, ?>, Object> entry : providers.entrySet()) {
+      if (entry.getKey().name().equals(name)) {
+        return entry.getKey();
+      }
+    }
+    return null;
+  }
 
   /**
    * The route of {@code wagon} for a dispatcher: its codec, whether it has a provider now, and a

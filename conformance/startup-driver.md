@@ -15,9 +15,12 @@ The fixtures, by language:
 | Language | Fixture command |
 |---|---|
 | Go | [`drivers/go/cmd/startup_fixture`](drivers/go/cmd/startup_fixture) (binary `conformance-go-startup`) |
+| JVM | [`drivers/jvm/src/main/java/conformance/driver/StartupFixture.java`](drivers/jvm/src/main/java/conformance/driver/StartupFixture.java), started with `java -cp <classes> conformance.driver.StartupFixture` directly |
 | Python | [`drivers/python/startup_fixture.py`](drivers/python/startup_fixture.py) |
 | Rust | [`drivers/rust/src/bin/startup_fixture.rs`](drivers/rust/src/bin/startup_fixture.rs) (binary `conformance-rust-startup`) |
 | TypeScript | [`drivers/typescript/startup_fixture.ts`](drivers/typescript/startup_fixture.ts), started with `node` directly |
+
+The JVM fixture declares no `Unprovided` wagon. A JVM runtime learns a wagon only when it is provided or a client of it is built, and building a client runs the caller checks before `run`, so a refusal there would come from the fixture's own code and exit `1`. The case that names `Unprovided` still passes: the serving checks refuse an interface the runtime does not know as `no-provider`, the refusal that case expects.
 
 ## Invocation
 
@@ -45,7 +48,7 @@ Under `main+serve:`, `main` may start before or after the server is ready; no ca
 
 ### Implementation reference
 
-In a `cli` case's `args`, the placeholder `{impl}` stands for the implementation the serve command should load. The runner passes it through unchanged; the fixture replaces it with its own reference in its SDK's form (the Python fixture uses `startup_fixture:FixtureConformance`). The Go, Rust, and TypeScript SDKs have no separate serve command, so their fixtures parse the same arguments, provide the implementation they name and serve it through the in-code serving path, as a host binary would. So every SDK's fixture runs the same cases.
+In a `cli` case's `args`, the placeholder `{impl}` stands for the implementation the serve command should load. The runner passes it through unchanged; the fixture replaces it with its own reference in its SDK's form (the Python fixture uses `startup_fixture:FixtureConformance`). The Go, JVM, Rust, and TypeScript SDKs have no separate serve command, so their fixtures parse the same arguments, provide the implementation they name and serve it through the in-code serving path, as a host binary would. So every SDK's fixture runs the same cases.
 
 ### Environment
 
@@ -290,6 +293,6 @@ Every server the runner starts follows one protocol: the provider of a pair case
 | Standard output after the line | Free; the Wire 2 modes copy it to the runner's standard error. |
 | Failure | A server that exits first, writes another line first, writes a line with other fields or another port or address, or writes nothing within the start-up wait (`--startup-timeout` for the Wire 2 modes, `--startup-wait` for pair cases), fails the case with that reason. There is no fallback. |
 
-The Wire 2 modes give the server `PORT` and `CARAVAN_RPC_BIND_ADDR` (`127.0.0.1:<port>`) for the port the runner chose, `CARAVAN_RPC_SHARED_SECRET`, `CARAVAN_RPC_MAX_BODY_BYTES` and `CARAVAN_CONFORMANCE_DOWNSTREAM_URL`, beside the runner's own environment. The Go server (`conformance-go-server`), the Python servers ([`drivers/python/server.py`](drivers/python/server.py), [`drivers/python/described/server.py`](drivers/python/described/server.py)), the Rust servers (`conformance-rust-server`, `conformance-rust-described-server`), and the TypeScript server ([`drivers/typescript/server.ts`](drivers/typescript/server.ts)) each install a before-ready hook that writes the line.
+The Wire 2 modes give the server `PORT` and `CARAVAN_RPC_BIND_ADDR` (`127.0.0.1:<port>`) for the port the runner chose, `CARAVAN_RPC_SHARED_SECRET`, `CARAVAN_RPC_MAX_BODY_BYTES` and `CARAVAN_CONFORMANCE_DOWNSTREAM_URL`, beside the runner's own environment. The Go server (`conformance-go-server`), the Python servers ([`drivers/python/server.py`](drivers/python/server.py), [`drivers/python/described/server.py`](drivers/python/described/server.py)), the Rust servers (`conformance-rust-server`, `conformance-rust-described-server`), the TypeScript server ([`drivers/typescript/server.ts`](drivers/typescript/server.ts)), and the JVM server ([`drivers/jvm/src/main/java/conformance/driver/Server.java`](drivers/jvm/src/main/java/conformance/driver/Server.java)) each install a before-ready hook that writes the line.
 
 **Changed for third-party server drivers.** Before this protocol, a server command only had to serve `Conformance`. A server driver written for the earlier runner now fails with "announced no listening": install the SDK's before-ready hook and write the line above from it. `--server-url`, which points the runner at a server it does not start, is unchanged.

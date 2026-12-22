@@ -115,7 +115,7 @@ class ContentEqualityTest {
     Caravan runtime = Caravan.inProcess();
     runtime.provide(Maps.WAGON, provider);
     return new Dispatcher(new Dispatcher.Options(List.of(new Dispatcher.Served(runtime.route(Maps.WAGON), null)), "bearer", WireVectors.SHARED_TOKEN,
-        WireVectors.MAX_BODY_BYTES, () -> true, reports::add));
+        WireVectors.MAX_BODY_BYTES, () -> true, reports::add, Runnable::run));
   }
 
   private static String answer(Dispatcher dispatcher, String path, String identity, String args) {

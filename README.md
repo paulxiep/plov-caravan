@@ -268,11 +268,18 @@ The full verification suite runs inside a pinned Linux container (`Dockerfile.de
 # Run the complete verification gate (Go wire + conformance + Python + Rust + TypeScript + the SDK pairings + start-up pair cases + compiler tests)
 docker compose -f compose.dev.yaml run --build --rm verify
 
+# Run the JVM SDK as process 1 of a container with no capability, and read the exit status of every stop signal
+# (it uses the volume the verification filled, so it runs before the clean-up; it only drives the docker CLI)
+sh conformance/jvm-process-one.sh caravan-dev
+
 # Clean up containers, named volumes, and locally built verification images
 docker compose -f compose.dev.yaml down -v --rmi local
+
+# Assert that nothing of the project remains
+sh conformance/assert-teardown.sh caravan-dev verify jvm-process-one
 ```
 
-This is the exact same command executed by GitHub Actions in [`.github/workflows/rpc-conformance.yml`](.github/workflows/rpc-conformance.yml).
+These are the exact same commands executed by GitHub Actions in [`.github/workflows/rpc-conformance.yml`](.github/workflows/rpc-conformance.yml). The JVM check runs on the host because nothing in Compose can read the exit status of another service's process 1 (a service sees only whether another succeeded) and no service has the Docker socket. It needs a POSIX shell and the `docker` CLI (Git Bash on Windows works).
 
 Use a full Git checkout for verification. The Go tests run the compiler and wagon list against the current `conformance/wire` sources. The install test builds the current CLI and an external consumer with the dependencies declared in `go.mod`. Go reads the declared wire revision from local Git history. Editing wire by itself requires no change to the root dependency.
 

@@ -13,7 +13,8 @@ import java.util.OptionalLong;
  * Reads a message body as its head frames it (RFC 9112, section 6), within a bound on its bytes:
  * {@code Transfer-Encoding: chunked}, {@code Content-Length}, or, for a response only, everything
  * up to the end of the connection. A body is returned whole or not at all: a short or broken
- * transfer throws, and no prefix is handed on. Shared by the client and the listener.
+ * transfer throws, and no prefix is handed on. A body over its bound throws {@link
+ * BodyTooLargeException}, apart from broken framing. Shared by the client and the listener.
  */
 public final class BodyReader {
   /** The longest chunk-size or trailer line read. */
@@ -89,12 +90,12 @@ public final class BodyReader {
    * @param maxBytes the most body bytes accepted
    * @return the body
    * @throws EOFException when the stream ends first
-   * @throws ProtocolException when {@code length} is over {@code maxBytes}
+   * @throws BodyTooLargeException when {@code length} is over {@code maxBytes}
    * @throws IOException when reading fails
    */
   public static byte[] readFixed(InputStream in, long length, long maxBytes) throws IOException {
     if (length > maxBytes || length > Integer.MAX_VALUE - 8) {
-      throw new ProtocolException("body of " + length + " bytes is over the limit of " + maxBytes);
+      throw new BodyTooLargeException("body of " + length + " bytes is over the limit of " + maxBytes);
     }
     // The array starts at FIRST_PIECE and grows as bytes arrive, to at most twice what has arrived: a
     // peer that announces a large body and sends little costs what it sent, not what it announced.
@@ -121,7 +122,8 @@ public final class BodyReader {
    * @param maxBytes the most body bytes accepted, chunk data only
    * @return the body
    * @throws EOFException when the stream ends inside the body
-   * @throws ProtocolException when the framing is broken or the body is over {@code maxBytes}
+   * @throws BodyTooLargeException when the body is over {@code maxBytes}
+   * @throws ProtocolException when the framing is broken
    * @throws IOException when reading fails
    */
   public static byte[] readChunked(InputStream in, long maxBytes) throws IOException {
@@ -150,7 +152,7 @@ public final class BodyReader {
         return out.toByteArray();
       }
       if (out.size() + size > maxBytes || out.size() + size > Integer.MAX_VALUE - 8) {
-        throw new ProtocolException("chunked body over the limit of " + maxBytes + " bytes");
+        throw new BodyTooLargeException("chunked body over the limit of " + maxBytes + " bytes");
       }
       // Read in pieces: a chunk's announced size is not allocated before its bytes arrive.
       byte[] piece = new byte[(int) Math.min(size, FIRST_PIECE)];
@@ -174,7 +176,7 @@ public final class BodyReader {
    * @param in the stream
    * @param maxBytes the most bytes accepted
    * @return the bytes
-   * @throws ProtocolException when there are more than {@code maxBytes}
+   * @throws BodyTooLargeException when there are more than {@code maxBytes}
    * @throws IOException when reading fails
    */
   public static byte[] readToEnd(InputStream in, long maxBytes) throws IOException {
@@ -183,7 +185,7 @@ public final class BodyReader {
     int n;
     while ((n = in.read(buf)) >= 0) {
       if (out.size() + (long) n > maxBytes || out.size() + (long) n > Integer.MAX_VALUE - 8) {
-        throw new ProtocolException("body over the limit of " + maxBytes + " bytes");
+        throw new BodyTooLargeException("body over the limit of " + maxBytes + " bytes");
       }
       out.write(buf, 0, n);
     }

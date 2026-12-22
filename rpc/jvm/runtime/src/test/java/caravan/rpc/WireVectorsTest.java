@@ -33,7 +33,7 @@ class WireVectorsTest {
   static Dispatcher peer(Caravan runtime, ConformanceProvider provider, List<Throwable> reports) {
     runtime.provide(Conformance.WAGON, provider);
     return new Dispatcher(new Dispatcher.Options(List.of(new Dispatcher.Served(runtime.route(Conformance.WAGON), null)), "bearer", WireVectors.SHARED_TOKEN,
-        WireVectors.MAX_BODY_BYTES, () -> true, reports::add));
+        WireVectors.MAX_BODY_BYTES, () -> true, reports::add, Runnable::run));
   }
 
   private static Dispatcher.Response raw(Dispatcher dispatcher, JsonValue.ObjectValue vector, AtomicInteger reads) {

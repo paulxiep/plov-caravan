@@ -30,7 +30,15 @@ class RuntimeFixturesTest {
             "../../../conformance/wire/testdata/canonical/accept/nesting-256.interface.json"),
         List.of("generate", "--check", "--caller", "--package", "fixtures.other", "--output", FIXTURES + "other",
             "../../../conformance/testdata/descriptions/conformance-1.2.0.interface.json"),
-        List.of("generate", "--check", "--package", "fixtures.maps", "--output", FIXTURES + "maps", "src/test/resources/fixtures/maps.interface.json"));
+        List.of("generate", "--check", "--package", "fixtures.maps", "--output", FIXTURES + "maps", "src/test/resources/fixtures/maps.interface.json"),
+        List.of("generate", "--check", "--package", "fixtures.sequence.billing", "--output", FIXTURES + "sequence/billing",
+            "src/test/resources/fixtures/sequence/billing.interface.json"),
+        List.of("generate", "--check", "--caller", "--package", "fixtures.sequence.search", "--output", FIXTURES + "sequence/search",
+            "src/test/resources/fixtures/sequence/search.interface.json"),
+        List.of("generate", "--check", "--package", "fixtures.sequence.upper", "--output", FIXTURES + "sequence/upper",
+            "src/test/resources/fixtures/sequence/http-client-upper.interface.json"),
+        List.of("generate", "--check", "--package", "fixtures.sequence.lower", "--output", FIXTURES + "sequence/lower",
+            "src/test/resources/fixtures/sequence/http-client.interface.json"));
     List<String> failures = new ArrayList<>();
     for (List<String> command : commands) {
       ByteArrayOutputStream err = new ByteArrayOutputStream();

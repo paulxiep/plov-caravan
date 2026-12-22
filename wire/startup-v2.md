@@ -12,13 +12,13 @@
 
 | Reader | Uses |
 |---|---|
-| An SDK (Go, Python, Rust, TypeScript) | Every section. The resolver's choices are fixed by the shared vectors (§12). |
+| An SDK (Go, JVM, Python, Rust, TypeScript) | Every section. The resolver's choices are fixed by the shared vectors (§12). |
 | A host that starts a process (a compiler, Compose, a container platform, a function platform) | Settings (§3), roles (§5), binding (§6), authentication (§7), lifecycle and exit status (§9), refusal codes (§11). |
 | A caller with no SDK | Names (§2); the caller's settings in §3 (`CARAVAN_RPC_PEER_<S>`, `CARAVAN_RPC_TOKEN_<S>`, `CARAVAN_RPC_SHARED_SECRET`); the caller's token order (§7.2); the request address (§8); and the wire itself (`wire-v2.md`). |
 
 Not covered: the interface description format ([`interface.md`](interface.md)), the interface version rule (`wire-v2.md` §2 and Step 5), and how a host provisions credentials. How a description that is invalid or disagrees with the code refuses start-up is checks 15 and 16 (§4.3).
 
-**Status by SDK.** The Go, Python, Rust and TypeScript SDKs follow this contract. The Rust SDK checks an interface description when the program is built, and the Go and TypeScript SDKs generate their modules from one, so checks 15 and 16 (§4.3) are Python's only. The Go and TypeScript SDKs have no serve command and no function adapter, and they refuse to call a `function` callee, whose request they cannot sign.
+**Status by SDK.** The Go, JVM, Python, Rust and TypeScript SDKs follow this contract. The Rust SDK checks an interface description when the program is built, and the Go, JVM and TypeScript SDKs generate their modules from one, so checks 15 and 16 (§4.3) are Python's only. Check 17 is the JVM SDK's only. The Go, JVM and TypeScript SDKs have no serve command and no function adapter, and they refuse to call a `function` callee, whose request they cannot sign.
 
 ---
 
@@ -127,6 +127,7 @@ The checks run in this order; the first that fails refuses. The refusal names ev
 | 14 | `type-unsupported` | serve (boot) | interfaces |
 | 15 | `description-invalid` | serve (boot) | interfaces |
 | 16 | `description-mismatch` | serve (boot) | interfaces |
+| 17 | `signals-unavailable` | serve (boot), standalone | interfaces |
 
 Checks 5–12 run only when something is served; a process with no role that serves nothing reads no serving setting. Check 13 applies the credential grammar (§7.4) to each selected, non-empty bearer credential: at the caller, the one each client being built would send, an explicit `token` argument included; at serve, each served interface's token, and the caller's for any explicit client. An SDK registers no provider for a generated caller (Go: `caravan-gen-go --caller`; Rust: `include_interface!("…", caller)`; Python: a class written by `describe generate`; TypeScript: `caravan-rpc generate --caller`), so a process that holds an interface only as a caller is refused by check 11 when its settings ask it to serve it. Check 14 is the SDK's type binding of every served interface and every split callee, run at boot after the resolver.
 
@@ -138,6 +139,8 @@ They apply to every served interface and every split callee whose wagon names a 
 * **16, `description-mismatch`**: the code disagrees with the file. The description derived from the code, written in the exact form, is compared with the file's bytes; any difference refuses.
 
 The stderr line names the interfaces, as for every refusal (§9.3), for example `caravan-rpc: refused: description-mismatch: Billing`; it never carries the fault itself. Where the refusal is raised to the application (a mount, the function adapter), the fault (the diagnostic, or the difference) comes with it (Python: the `StartupRefusal`'s cause).
+
+Check 17, **`signals-unavailable`**, belongs to an SDK that must install handlers to own the stop signals (§9.1) and may find it cannot (the JVM SDK: under `java -Xrs`, or in a run-time image without the `jdk.unsupported` module). It runs at boot, after check 16 and before the listener binds, for standalone serving that owns the stop signals (a role of `serve:` or `main+serve:`, or serving started in code), and refuses when a handler for `SIGTERM` or `SIGINT` cannot be installed, naming the served interfaces: `caravan-rpc: refused: signals-unavailable: Billing`. A mount, a function adapter and serving whose signals the application keeps (§9.2, "Signals and threads") install no handler and are never refused by it.
 
 **A caller that never serves** is not refused. It makes the same comparison for a remote callee when it builds the client (`client(I)`), once per interface per process, and a failure there is a contract error carrying the same code (Python: `RpcContractError` with `status` `0` and `code` `description-invalid` or `description-mismatch`), not a refusal: the process keeps running and the client is not built. A local callee is not compared at the caller.
 
@@ -315,7 +318,9 @@ Table entries:
 
 *SDK note (Go):* Go schedules goroutines preemptively and cannot interrupt a running function synchronously, so `Run` passes `main` a `*MainContext` embedding `context.Context` with `WaitForMain()` and `OnCancel(fn func())`. The first stop signal cancels that context and runs every registered `OnCancel` callback before `Run` checks whether to wait for `main`. A `main` that wants `Run` to wait for its post-signal cleanup opts in deterministically before blocking — either by calling `WaitForMain()` upfront or by calling `WaitForMain()` inside an `OnCancel` callback; the process then also waits for `main` to return. Without either opt-in, the process exits `0` once drained, whatever `main` is doing.
 
-**Signals and threads.** An SDK can install signal handlers only where the platform lets it: in Python, in the main thread. Standalone serving started in another thread installs none; the host stops it through the serving handle (Python: `ServingHandle.drain()`), and the stop signals keep whatever handling the host gave them.
+*SDK note (JVM):* the interruption is `Thread.interrupt()` on the thread running `main`, and `run` passes `main` a `MainContext` with `waitForMain()` and `onStop(Runnable)`. The first stop signal begins every server's drain, then interrupts `main`, then runs every callback registered with `onStop`, on the stop's own thread, and only then does the process decide whether to wait for `main`: neither an interrupted `main` nor a callback can find the server still taking new calls. A `main` that wants the process to wait for its clean-up calls `waitForMain()` before the stop or inside an `onStop` callback; the process then also waits for `main` to return. A call made after that decision, from `main`'s own handling of the interruption for example, changes nothing: without a call in time, the process exits `0` once drained, whatever `main` is doing. A callback registered after the stop began runs at once, on the calling thread, and cannot reverse that decision. A `main` that ends by the interruption leaves the status `0`; one that is waited for and fails for another reason, a clean-up that fails as the interruption passes included, is logged and the process exits `1`. A server drained or closed from code under `main+serve:` ends that server only: it is no stop and no signal, `main` goes on, the next stop signal is the first and interrupts it, and its outcome decides the status; under `serve:`, with no `main`, it ends the process with `0`. A `main` that ends by throwing decides the status `1` as it ends: a signal that comes later changes nothing. The stop waits for every drain, for a `main` whose own end began it, and for each other `main` that asked. Inside the `main` or the before-ready hook of a run that serves, a second serving `run` on that thread raises an error before anything binds; runs on separate threads are independent. Once a stop is decided, a serving `run`, and a `serve` that owns the signals, raise an error and nothing binds. `main` may end before the server is ready: its outcome then begins the drain, and the before-ready hook is not waited for.
+
+**Signals and threads.** An SDK can install signal handlers only where the platform lets it: in Python, in the main thread. Standalone serving started in another thread installs none; the host stops it through the serving handle (Python: `ServingHandle.drain()`), and the stop signals keep whatever handling the host gave them. The JVM SDK installs none for serving started in code with no process role whose author asks to keep the signals (`ServeOptions.withHostManagedSignals()`); the host drains or closes it through its `ServingHandle` and decides the exit.
 
 ### 9.3 Refusal
 
@@ -324,6 +329,8 @@ A refusal happens before any socket opens. The process writes **one line** to st
 ```
 caravan-rpc: refused: <code>: <name>[,<name>…]
 ```
+
+A standalone server that cannot install its stop-signal handlers is refused this way (`signals-unavailable`, §4.3 check 17) rather than serve without them. *SDK note (JVM):* a JVM cannot handle a signal that was set to be ignored before it started. With `SIGTERM` ignored it is refused. With only `SIGINT` ignored it serves: that signal never reaches the process, and `SIGTERM` stops it. A shell without job control, as in a script, ignores `SIGINT` for what it starts with `&`.
 
 Mounting and the function adapter return or raise the refusal to the application instead of exiting (Go: `*caravanrpc.StartupRefusal`, Python: `caravan_rpc.StartupRefusal`, TypeScript: `StartupRefusal`; the `Line` / `line` of each is the same text).
 
@@ -349,6 +356,7 @@ Mounting adds the wire routes to an application that owns its own listener.
 * Python: `caravan_rpc.asgi.mount(app, *interfaces)` returns one framework-free ASGI 3 middleware with a `.handle`; the mount is discarded when that middleware is garbage-collected. An `async def` wagon method is awaited on the application's own event loop; a plain `def` method runs in a worker thread.
 * TypeScript: `mount(wagons)` returns an object with a `fetch` handler, a `node:http` request handler, `ready`, `draining`, `drain()` and `close()`. Each handler takes the `/_caravan/` paths and leaves every other request to the application. Node has no lifespan protocol, so the mount itself is the one owner, from mounting until `close()`.
 * Go: `Mount(wagons...)` returns a `*Mounted` implementing `http.Handler` with `Wrap(next)`, `Matches(path)`, `Ready()`, `Draining()`, `SetReady(bool)`, `SetDraining(bool)`, `Drain(bool...)` and `Close()`. `ServeHTTP` handles every `/_caravan/` path and answers `404` for other paths without reading the body, while `Wrap(next)` delegates every other path directly to `next`. Go's `net/http` has no lifespan protocol, so the mount itself is the one owner, from mounting until `Close()`.
+* JVM: `mount(wagons...)` returns a `Mounted`, a `com.sun.net.httpserver.HttpHandler` registered at `Mounted.CONTEXT` (`/_caravan/`), with `ready()`, `draining()`, `drain()`, `resume()` and `close()`. The JDK's HTTP server has no lifespan protocol, so the mount itself is the one owner, from mounting until `close()`.
 * Paths are matched below the ASGI `root_path`: with `root_path` `/api`, the wire routes are `/api/_caravan/…`. `root_path` is removed from `path` only when `path` starts with it.
 * A repeated request field is combined with `, ` as HTTP allows, never reduced to one of its values. A repeated `Authorization` fails bearer authentication (§7), and repeated `Content-Length` values must agree (`400 bad-request` otherwise); values that agree are accepted. The standalone listener does the same.
 * **The HTTP layer's boundary.** An SDK's HTTP layer may reject a malformed request before wire dispatch with its own `400`, whose body need not be a wire error envelope: for example, an HTTP server that refuses conflicting `Content-Length` values while it parses the request. Before wire dispatch, the HTTP layer may also return its own `400` for repeated `Content-Length` values that agree, whether received as separate field lines or combined into one list. A request it passes on is checked by the wire core as above.
@@ -375,6 +383,7 @@ Mounting adds the wire routes to an application that owns its own listener.
 | `type-unsupported` | A served or split interface uses a type the SDK cannot bind to the wire. |
 | `description-invalid` | A served or split interface's committed description is missing, not in the exact form, or for another interface. |
 | `description-mismatch` | A served or split interface's code disagrees with its committed description. |
+| `signals-unavailable` | A standalone server that owns the stop signals cannot install a handler for `SIGTERM` or `SIGINT`. A JVM started with only `SIGINT` ignored is not refused (§9.3). |
 
 ---
 
@@ -388,7 +397,7 @@ Mounting adds the wire routes to an application that owns its own listener.
 | `wireVersion` | `2` |
 | `casing` | `{interface, suffix}` |
 | `resolve` | `{id, description, runtime, phase, serving?, settings, registrations, explicit?, expect}`. `serving`, in phase `client` only, lists the interfaces the process serves now; absent means serving has not begun (§8). `expect` is `{outcome: "snapshot", snapshot}`, where each top-level key given is compared deeply and keys not given are not compared, or `{outcome: "refusal", code, names}`. `explicit` holds `clients: {I: {url?, token?, timeout_ms?}}` (the clients being built, §7.4) and at most one of `serve: {interfaces?, port?, host?, maxBodyBytes?}` and `mount: {interfaces?}`. |
-| `sequence` | `{id, description, runtime, settings, registrations, steps}`: several resolves in one process, in order. The settings are read at the first step, which is always a resolve, and never again. Each later step is one of `{"environment": {name: value}}` (the environment changes; an empty value unsets; every later resolve must ignore it), `{"register": [registration…]}` (adds a registration, or replaces the one with the same interface, as a later `provide` does) and `{"resolve": {phase, explicit?, expect}}`. A sequence includes a serve-phase resolve. An SDK runs it through its runtime layer, against the real environment. |
+| `sequence` | `{id, description, runtime, settings, registrations, steps}`: several resolves in one process, in order. The settings are read at the first step, which is always a resolve, and never again. Each later step is one of `{"environment": {name: value}}` (the environment changes; an empty value unsets; every later resolve must ignore it), `{"register": [registration…]}` (adds a registration, or replaces the one with the same interface, as a later `provide` does) and `{"resolve": {phase, explicit?, expect}}`. A sequence includes a serve-phase resolve. An SDK runs it through its runtime layer, against the real environment. A JVM cannot change its own environment, so the JVM SDK runs it in a fresh child JVM started with real settings and changes the map `System.getenv()` returns (a test opened with `--add-opens java.base/java.util=ALL-UNNAMED`), reading the change back through `System.getenv` to show it took effect. |
 | `process` | `{id, description, entry, args?, settings, steps, expect}`, run by the conformance runner against a start-up fixture. In a `cli` case's `args`, `{impl}` stands for the fixture's own implementation reference. |
 | `pair` | `{id, description, provider: {settings}, caller: {settings}, expect: {observed: {authorization, status}, reported}}`, run by the conformance runner with a provider command and a caller command. |
 

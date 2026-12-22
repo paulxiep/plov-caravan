@@ -6,6 +6,7 @@ import caravan.rpc.internal.codec.MethodCodec;
 import caravan.rpc.internal.codec.WagonCodec;
 import caravan.rpc.internal.json.JsonStrings;
 import caravan.rpc.internal.json.RequestEnvelope;
+import caravan.rpc.internal.report.ReportQueue;
 import caravan.rpc.internal.wire.Wire;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -130,9 +132,15 @@ public final class Dispatcher {
   /**
    * What the dispatcher serves: the interfaces, the authentication mode ({@code bearer} or {@code
    * none}), the shared token (null when not selected), the body limit, whether the server is ready
-   * (false while starting or draining), and where reports go.
+   * (false while starting or draining), where reports go, and what runs the reporter ({@code
+   * reports}). The reporter does not run on the response path: by default each report is handed to a
+   * {@link ReportQueue} of the options' own, one thread started at the first report and gone when idle, so a reporter
+   * that blocks delays no answer, only the reports after it. Those wait in order, as many as a {@link
+   * ReportQueue} holds; the reporter is told once, by an {@link IllegalStateException}, how many were
+   * lost in an overflow. {@code Runnable::run} is for a reporter that itself only queues what it has to
+   * say, and for a test that wants the reports in hand when the answer is.
    */
-  public record Options(List<Served> served, String auth, String sharedToken, long maxBodyBytes, BooleanSupplier ready, Reporter reporter) {
+  public record Options(List<Served> served, String auth, String sharedToken, long maxBodyBytes, BooleanSupplier ready, Reporter reporter, Executor reports) {
     public Options {
       served = List.copyOf(served);
       if (!auth.equals("bearer") && !auth.equals("none")) {
@@ -143,6 +151,24 @@ public final class Dispatcher {
       }
       Objects.requireNonNull(ready, "ready");
       Objects.requireNonNull(reporter, "reporter");
+      Objects.requireNonNull(reports, "reports");
+    }
+
+    /** These options with reports handed to a {@link ReportQueue} of their own. */
+    public Options(List<Served> served, String auth, String sharedToken, long maxBodyBytes, BooleanSupplier ready, Reporter reporter) {
+      this(served, auth, sharedToken, maxBodyBytes, ready, reporter, new ReportQueue(
+          lost -> reporter.report(new IllegalStateException("caravan-rpc: " + lost + " reports were lost: the reporter took them too slowly"))));
+    }
+
+    /**
+     * These options with another readiness and every other component kept, so a server that builds
+     * more than one dispatcher from one set of options drops none of them.
+     *
+     * @param value whether the server is ready
+     * @return new options
+     */
+    public Options withReady(BooleanSupplier value) {
+      return new Options(served, auth, sharedToken, maxBodyBytes, value, reporter, reports);
     }
   }
 
@@ -187,15 +213,22 @@ public final class Dispatcher {
   }
 
   /**
-   * Hands {@code error} to the host's reporter, once. Whatever the reporter throws, an {@link
-   * Error} included, is dropped here: a report never changes the answer, is never retried, and
-   * never keeps the answer from being given.
+   * Hands {@code error} to the host's reporter, once, through {@link Options#reports()}, so off the
+   * response path. Whatever the reporter throws, an {@link Error} included, is dropped: a report
+   * never changes the answer, is never retried, and never keeps the answer from being given.
    */
   private void report(Throwable error) {
+    Runnable deliver = () -> {
+      try {
+        options.reporter().report(error);
+      } catch (Throwable ignored) {
+        // What a report does is the host's; it never changes the answer.
+      }
+    };
     try {
-      options.reporter().report(error);
+      options.reports().execute(deliver);
     } catch (Throwable ignored) {
-      // What a report does is the host's; it never changes the answer.
+      // An executor that refuses the report loses it; the answer stands.
     }
   }
 

@@ -42,7 +42,8 @@ public final class Resolver {
       "token-invalid",
       "type-unsupported",
       "description-invalid",
-      "description-mismatch");
+      "description-mismatch",
+      "signals-unavailable");
 
   /** Where the process entered: as a process, or through a function adapter. */
   public enum Runtime {
@@ -122,7 +123,7 @@ public final class Resolver {
 
   // ----- settings -----
 
-  private static final String ROLE = "CARAVAN_RPC_ROLE";
+  public static final String ROLE = "CARAVAN_RPC_ROLE";
   private static final String PEERS = "CARAVAN_RPC_PEERS";
   private static final String PEER_PREFIX = "CARAVAN_RPC_PEER_";
   private static final String TOKEN_PREFIX = "CARAVAN_RPC_TOKEN_";

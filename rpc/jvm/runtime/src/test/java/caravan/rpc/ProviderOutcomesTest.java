@@ -274,4 +274,42 @@ class ProviderOutcomesTest {
         () -> rpc.client(Conformance.WAGON).ping(CallContext.background(), Conformance.PingArgs.of()).join()));
     assertSame(error, failure);
   }
+
+  @Test
+  void aHeldReporterDelaysNoAnswer() throws Exception {
+    // The dispatcher's own reporting: the answer is given while the reporter is held, and the report
+    // arrives once it is let go. Bound: the answer within 1 s of the request (it takes a few ms).
+    java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+    List<Throwable> got = new CopyOnWriteArrayList<>();
+    java.util.concurrent.CountDownLatch reported = new java.util.concurrent.CountDownLatch(2);
+    Caravan runtime = Caravan.inProcess();
+    Scripted scripted = new Scripted();
+    runtime.provide(Conformance.WAGON, scripted);
+    Dispatcher held = new Dispatcher(new Dispatcher.Options(List.of(new Dispatcher.Served(runtime.route(Conformance.WAGON), null)), "bearer",
+        WireVectors.SHARED_TOKEN, WireVectors.MAX_BODY_BYTES, () -> true, error -> {
+          try {
+            release.await();
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+          got.add(error);
+          reported.countDown();
+        }));
+    try {
+      for (String message : List.of("first", "second")) {
+        scripted.next = fails(new IllegalArgumentException(message));
+        long start = System.nanoTime();
+        String answer = answer(held, "ping", PING);
+        long ms = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        System.out.println("HELD-REPORTER answer after " + ms + " ms (bound 1000 ms) with the reporter held: " + answer);
+        assertEquals(logical("IllegalArgumentException", message), answer);
+        assertTrue(ms < 1000, "the answer took " + ms + " ms");
+      }
+      assertEquals(List.of(), got, "nothing is reported while the reporter is held");
+    } finally {
+      release.countDown();
+    }
+    assertTrue(reported.await(5, java.util.concurrent.TimeUnit.SECONDS), "the reports arrive once the reporter is let go");
+    assertEquals(List.of("first", "second"), got.stream().map(Throwable::getMessage).collect(java.util.stream.Collectors.toList()), "once each, in order");
+  }
 }

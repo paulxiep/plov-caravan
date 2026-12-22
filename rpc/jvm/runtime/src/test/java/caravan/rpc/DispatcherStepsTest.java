@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
@@ -40,7 +42,7 @@ class DispatcherStepsTest {
     Caravan runtime = Caravan.inProcess();
     runtime.provide(Conformance.WAGON, provider);
     return new Dispatcher(new Dispatcher.Options(List.of(new Dispatcher.Served(runtime.route(Conformance.WAGON), null)), "bearer", TOKEN, LIMIT, ready::get,
-        reports::add));
+        reports::add, Runnable::run));
   }
 
   /** The headers of a valid call, then {@code more}. */
@@ -273,7 +275,7 @@ class DispatcherStepsTest {
   @Test
   void every401IsTheSameAnswer() {
     Dispatcher dispatcher = dispatcher(new ConformanceProvider(null));
-    Dispatcher none = new Dispatcher(new Dispatcher.Options(List.of(), "bearer", null, LIMIT, () -> true, reports::add));
+    Dispatcher none = new Dispatcher(new Dispatcher.Options(List.of(), "bearer", null, LIMIT, () -> true, reports::add, Runnable::run));
     List<Dispatcher.Response> answers = List.of(
         dispatcher.dispatch(post(PING, with("Authorization", "Bearer wrong", valid()), 11), new Probe("", 0)).join(),
         dispatcher.dispatch(post("/_caravan/rpc/Other/ping", without("Authorization", valid()), 11), new Probe("", 0)).join(),
@@ -417,5 +419,46 @@ class DispatcherStepsTest {
     Dispatcher.Response response = dispatcher.dispatch(post("/_caravan/rpc/Conformance/echo_trace",
         valid(new Dispatcher.Header("traceparent", traceparent), new Dispatcher.Header("tracestate", "k=v")), 11), new Probe("{\"args\":{}}", 0)).join();
     assertEquals("200 {\"ok\":true,\"result\":{\"forwarded\":null,\"traceparent\":\"" + traceparent + "\",\"tracestate\":\"k=v\"}}", status(response));
+  }
+
+  @Test
+  void aReporterThatIsStuckDelaysNoAnswerAndIsToldWhatItLost() throws Exception {
+    CountDownLatch reached = new CountDownLatch(1);
+    CountDownLatch held = new CountDownLatch(1);
+    CountDownLatch told = new CountDownLatch(1);
+    Caravan runtime = Caravan.inProcess();
+    runtime.provide(Conformance.WAGON, new ConformanceProvider(null) {
+      @Override
+      public CompletionStage<Void> ping(CallContext ctx, Conformance.PingInput args) {
+        return CompletableFuture.failedFuture(new IllegalStateException("undeclared"));
+      }
+    });
+    Dispatcher dispatcher = new Dispatcher(
+        new Dispatcher.Options(List.of(new Dispatcher.Served(runtime.route(Conformance.WAGON), null)), "bearer", TOKEN, LIMIT, () -> true, error -> {
+          reports.add(error);
+          reached.countDown();
+          try {
+            assertTrue(held.await(30, TimeUnit.SECONDS));
+          } catch (InterruptedException e) {
+            throw new AssertionError(e);
+          }
+          if (String.valueOf(error.getMessage()).contains("were lost")) {
+            told.countDown();
+          }
+        }));
+    String body = "{\"args\":{}}";
+    try {
+      assertEquals(200, dispatcher.dispatch(post(PING, valid(), body.length()), new Probe(body, 0)).join().status());
+      assertTrue(reached.await(30, TimeUnit.SECONDS));
+      for (int i = 0; i < 1000; i++) {
+        assertEquals(200, dispatcher.dispatch(post(PING, valid(), body.length()), new Probe(body, 0)).join().status());
+      }
+      assertEquals(1, reports.size(), "answered with the reporter still at the first report");
+    } finally {
+      held.countDown();
+    }
+    assertTrue(told.await(30, TimeUnit.SECONDS), "never told of a loss; reports " + reports.size());
+    assertEquals(1 + 256 + 1, reports.size());
+    assertEquals("caravan-rpc: 744 reports were lost: the reporter took them too slowly", reports.get(257).getMessage());
   }
 }

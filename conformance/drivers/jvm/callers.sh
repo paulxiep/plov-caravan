@@ -4,59 +4,19 @@
 # generator, from that version's description; the runner calls the Go reference peer through it, in the described
 # run, scripted peer faults included.
 #
-#   1. The runner is built from the working copy with the Go module cache the preparation filled.
-#   2. The drivers are built from the candidate repository (the runtime and the generator come from there and from
-#      nowhere else), and their own tests run. Each generated caller is what the generator writes (`--check`).
-#   3. For each caller version and each mode, the runner runs the driver as `--client-cmd`: `described`, the
+#   1. common.sh builds the runner and the drivers.
+#   2. For each caller version and each mode, the runner runs the driver as `--client-cmd`: `described`, the
 #      calls any caller can make, and `typed`, with --typed-caller, which adds the calls that need a caller
 #      decoding by its description and asserts each declared error's "declared". The run prints the ids of the
 #      calls the driver answered; they must be exactly the ids the shared vector files give that version's call
 #      set (expected_ids.py), in order, so no call is silently left out.
-#   4. Controls: a driver whose answers are changed (a declared error reported as generic; the last call left out)
+#   3. Controls: a driver whose answers are changed (a declared error reported as generic; the last call left out)
 #      must make the runner fail, and the run must see it.
 #
-# Usage: sh conformance/drivers/jvm/callers.sh <workspace> <prepared-dir> <candidate-repository>
-#   workspace    a writable copy of the repository
-#   prepared     what conformance/consumers/jvm/prepare.sh resolved; it is only read
-#   candidate    the file repository with the runtime and the generator; it is only read
+# Usage: sh conformance/drivers/jvm/callers.sh <workspace> <prepared-dir> <candidate-repository>   (see common.sh)
 set -eu
 
-WS=$(cd "$1" && pwd)
-PREP="$2"
-CAND="$3"
-HERE=$WS/conformance/drivers/jvm
-T=$(mktemp -d)
-mkdir "$T/logs"
-export CANDIDATE_REPO="$CAND"
-fail() { echo "FAIL: $*" >&2; exit 1; }
-
-test ! -e "$PREP/m2/build/caravanserai" || fail "the prepared Maven repository holds the SDK's own artifacts"
-
-# 1. The runner.
-cp -a "$PREP/gomod" "$T/gomod"
-(cd "$WS" && GOPROXY=off GOMODCACHE="$T/gomod" GOTOOLCHAIN=local GOWORK=off GOSUMDB=off GOFLAGS=-modcacherw go -C conformance build -o "$T/runner" ./runner) > "$T/runner-build.log" 2>&1 \
-  || { cat "$T/runner-build.log" >&2; fail "the runner did not build offline"; }
-echo "OK: the runner built from the module cache with no network"
-
-# 2. The drivers.
-cd "$HERE"
-# The generator writes into folders that exist; they are the repository's ignored output folders.
-for c in 1_1_0 1_2_0 1_3_0; do mkdir -p "src/main/java/conformance/generated/caller_$c"; done
-mvn -B -ntp -s "$HERE/settings.xml" -Dmaven.repo.local="$T/m2" -Dmaven.repo.local.tail="$PREP/m2" test > "$T/mvn.log" 2>&1 || { tail -60 "$T/mvn.log" >&2; fail "the drivers did not build"; }
-grep -E 'Tests run: [0-9]+, Failures: 0, Errors: 0, Skipped: 0$' "$T/mvn.log" | tail -1
-GEN="$HERE/target/generator/caravan-rpc-generator-0.1.0.jar:$HERE/target/generator/caravan-rpc-0.1.0.jar"
-for c in 1.1.0 1.2.0 1.3.0; do
-  n=$(printf '%s' "$c" | tr . _)
-  test -s "$HERE/src/main/java/conformance/generated/caller_$n/Conformance.java" || fail "no generated caller for $c"
-  java -classpath "$GEN" caravan.rpc.generator.Main generate --check --caller --package "conformance.generated.caller_$n" \
-    --output "$HERE/src/main/java/conformance/generated/caller_$n" "$WS/conformance/testdata/descriptions/conformance-$c.interface.json" \
-    || fail "the generated caller of $c is not what the generator writes"
-done
-echo "OK: the drivers built from the candidate repository; each generated caller is what the generator writes"
-export DRIVER_CLASSES="$HERE/target/classes" RUNTIME_JAR="$HERE/target/generator/caravan-rpc-0.1.0.jar"
-
-V="--vectors $WS/conformance/vectors/wire-v2.json --versions $WS/conformance/vectors/versions.json"
-D=$WS/conformance/testdata/descriptions
+. "$(dirname "$0")/common.sh" "$@"
 
 # run_mode MODE VERSION ANSWER: the runner's verdict (its stdout, and its stderr in $T/runner.err) for one run.
 run_mode() {
@@ -65,9 +25,8 @@ run_mode() {
   "$T/runner" $V --description "$D/conformance-1.2.0.interface.json" --caller-description "$D/conformance-$version.interface.json" $flag \
     --client-cmd "sh $HERE/run-driver.sh $version $T/logs/$mode-$version.jsonl $answer"
 }
-ids_of() { grep -o '"id":"[^"]*"' "$1" | sed 's/^"id":"//; s/"$//'; }
 
-# 3. The runs.
+# 2. The runs.
 for mode in described typed; do
   expect_mode=typed; [ "$mode" != described ] || expect_mode=untyped
   for c in 1.2.0 1.1.0 1.3.0; do
@@ -84,7 +43,7 @@ for mode in described typed; do
 done
 echo "OK: the runner passed every caller version in both modes, and each driver answered exactly its call set"
 
-# 4. Controls.
+# 3. Controls.
 if run_mode typed 1.2.0 declared-generic > "$T/control.out" 2> "$T/control.err"; then
   cat "$T/control.out" >&2; fail "the runner passed a driver that reports declared errors as generic"
 fi

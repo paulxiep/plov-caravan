@@ -1,0 +1,15 @@
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "ping",
+      "params": [],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Search",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

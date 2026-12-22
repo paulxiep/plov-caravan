@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The conformance client drivers of the JVM SDK, one per caller version of Conformance. The SDK is used as an
+<!-- The conformance drivers of the JVM SDK: a client driver per caller version of Conformance, the start-up fixture
+     and the described server, both over the provider of 1.2.0. The SDK is used as an
      author uses it: the runtime is the one dependency, and the generator, a program and no part of the
      application, is fetched beside the project and run to write each version's caller from the description in
      conformance/testdata/descriptions. The generated files go to src/main/java/conformance/generated, which
@@ -174,6 +175,27 @@
                 <argument>--output</argument>
                 <argument>${generated.dir}/caller_1_3_0</argument>
                 <argument>${descriptions.dir}/conformance-1.3.0.interface.json</argument>
+              </arguments>
+            </configuration>
+          </execution>
+          <!-- The provider of 1.2.0, which the start-up fixture and the described server serve. -->
+          <execution>
+            <id>generate-provider-1.2.0</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <arguments>
+                <argument>-classpath</argument>
+                <argument>${generator.classpath}</argument>
+                <argument>caravan.rpc.generator.Main</argument>
+                <argument>generate</argument>
+                <argument>--package</argument>
+                <argument>conformance.generated.provider_1_2_0</argument>
+                <argument>--output</argument>
+                <argument>${generated.dir}/provider_1_2_0</argument>
+                <argument>${descriptions.dir}/conformance-1.2.0.interface.json</argument>
               </arguments>
             </configuration>
           </execution>

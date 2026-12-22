@@ -12,9 +12,10 @@ Caravan's JVM SDK. A Java or Scala application describes a boundary in one [inte
 - the runtime's author surface: the typed handle, the call context, optional arguments, the errors, and calls to a provider in the same process;
 - the settings and the caller's side of the [start-up contract](../../wire/startup-v2.md): each client decides its callee from the settings and from what the process serves, and a refusal is thrown as `StartupRefusal`;
 - remote calls over Wire 2, through the SDK's own HTTP/1.1 client (`caravan.rpc.internal.http`): one request per call over one new connection, never sent again, under one deadline;
-- the server's handling of one request (`caravan.rpc.internal.dispatch`), which the standalone server and the adapters will use.
+- the server's handling of one request (`caravan.rpc.internal.dispatch`);
+- serving: `run(main)` as `CARAVAN_RPC_ROLE` says, serving started in code on the SDK's own HTTP/1.1 listener (`caravan.rpc.internal.server`), the stop signals and exit statuses of the start-up contract, and a mount in an application's own `com.sun.net.httpserver.HttpServer` (see "Serving and the process").
 
-Standalone serving (a listener, `CARAVAN_RPC_ROLE`, signals) and the function adapters come next. A callee at a function address is refused with `function-unsupported` before any I/O: its requests must be signed by the platform, which this SDK does not do.
+The function adapters, and mounts for servlet containers and other servers, come later. A callee at a function address is refused with `function-unsupported` before any I/O: its requests must be signed by the platform, which this SDK does not do.
 
 The runtime depends on nothing but the JDK. Artifacts are Java 17 bytecode and run on Java 17 and later.
 
@@ -146,7 +147,14 @@ Package `caravan.rpc`:
 
 | Type | Members |
 |---|---|
-| `Caravan` | `create()` (the settings are the process's environment, read when the first client is built), `create(Map<String, String>)` (these settings instead), `inProcess()` (no settings: providers in this process, or an address given in code); `maxCallsInFlight(int)` (the bound on remote calls whose I/O runs at once, on platform and virtual threads alike; unless set, 512 on platform threads and none on virtual threads; set before the first remote call); `provide(Wagon<C, P, B>, P)` (a later call replaces the provider); `client(Caller<C, B>)`, `client(Caller<C, B>, ClientOptions)`; `blocking(Caller<C, B>)`, `blocking(Caller<C, B>, ClientOptions)` |
+| `Caravan` | `create()` (the settings are the process's environment, read when the first client is built), `create(Map<String, String>)` (these settings instead), `inProcess()` (no settings: providers in this process, or an address given in code); `maxCallsInFlight(int)` (the bound on remote calls whose I/O runs at once, on platform and virtual threads alike; unless set, 512 on platform threads and none on virtual threads; set before the first remote call); `provide(Wagon<C, P, B>, P)` (a later call replaces the provider); `client(Caller<C, B>)`, `client(Caller<C, B>, ClientOptions)`; `blocking(Caller<C, B>)`, `blocking(Caller<C, B>, ClientOptions)`; `run(Main<T>)`, `run(Main<T>, RunOptions)`; `serve()`, `serve(ServeOptions)`; `mount(Wagon...)` |
+| `Main<T>` | `main(MainContext)`, what `run` calls: it may throw any exception |
+| `MainContext` | `waitForMain()` (after a stop signal the process waits for `main` to return; honoured when called before the stop or inside a stop callback), `onStop(Runnable)` (run when the stop begins, before the decision whether to wait for `main`), `stopping()` |
+| `RunOptions` | `defaults()`, `withBeforeReady(BeforeReady)` |
+| `ServeOptions` | arguments in code for serving, which win over the settings: `defaults()`, `withWagons(Wagon...)` (instead of the role's interfaces), `withPort(int)`, `withHost(String)`, `withMaxBodyBytes(long)`, `withBeforeReady(BeforeReady)`, `withHostManagedSignals()` |
+| `BeforeReady` | `beforeReady(ServingHandle)`: runs once the listener is bound, before it is ready; until it returns, health and calls answer `503` |
+| `ServingHandle` | `address()` (`host:port`, an IPv6 host in brackets), `port()`, `ready()`, `draining()`, `drain()` (a future, done when the calls in flight are answered and the server is closed), `closed()`, `close()` (at once: it waits for no call and no provider). Under `serve:` a drain or close from code ends the process with `0`; under `main+serve:`, and for serving started in code, it ends the server only |
+| `Mounted` | an `HttpHandler` for `Mounted.CONTEXT` (`/_caravan/`): `ready()`, `draining()`, `drain()`, `resume()`, `close()` |
 | `Caller<C, B>` | the handle of a caller binding: `name()`, `version()`, `digest()`, `identity()`, `descriptionPath()`, `description()` |
 | `Wagon<C, P, B>` | a `Caller` that can be provided: `providerType()` |
 | `CallContext` | `background()`, `withDeadline(Instant)` (keeps the earlier deadline), `withTimeout(Duration)`, `withTrace(String traceparent, String tracestate)`, `deadline()`, `traceparent()`, `tracestate()` |
@@ -210,12 +218,81 @@ A body is handed on whole, so the body bound is also what one reply may hold in 
 
 **A remote call** has one deadline: the client's timeout, which runs from the call, or the context's deadline when that is earlier. The error of a call that ran out of time names which one ended it, and a context deadline already past when the call is made sends nothing. The future a remote call returns is the SDK's own: ending it from outside, by any of `CompletableFuture`'s methods (`cancel`, `complete`, `completeExceptionally`, `completeAsync`, `obtrudeValue`, `obtrudeException`, `orTimeout`, `completeOnTimeout`), closes the connection before the future completes, so before any dependent action runs; a call still waiting for a slot never sends its request. A stage derived from it is a plain `CompletableFuture`, and ending that stops nothing. A cancelled `CompletableFuture` fails with the JDK's `CancellationException`, which cannot say whether the request had been written; the blocking view's `RpcInterruptedError` can (`requestWritten()`). The first client in a JVM whose callee is remote loads, once, the classes a remote call uses, so the first call of a cold JVM does not spend its deadline loading them.
 
+## Serving and the process
+
+`run(main)` does what `CARAVAN_RPC_ROLE` says ([`wire/startup-v2.md`](../../wire/startup-v2.md) §5, §9). With no role it calls `main` on the calling thread and returns its result or throws its exception: nothing is served and no signal handler is installed. Under `serve:` it serves the role's interfaces and never calls `main`; under `main+serve:` it serves them and calls `main` beside the server. `serve(ServeOptions)` serves standalone from code, the wagons given or the role's, and returns once the listener is ready. A standalone server keeps the JVM running until it is closed, as the JDK's own HTTP server does.
+
+```java
+Caravan rpc = Caravan.create();
+rpc.provide(Billing.WAGON, new LedgerBilling());
+rpc.run(context -> {
+  // under main+serve:, the application's own work; a stop signal interrupts this thread
+  return null;
+});
+```
+
+**Stop signals.** A role that serves, and serving started in code, own `SIGTERM` and `SIGINT`. The SDK installs a handler for each through `sun.misc.Signal`, reached by reflection, before the listener binds and before it starts any thread, and registers no shutdown hook. With no role, and for a mount, the JVM keeps its own handling of the signals. A start script must `exec` the JVM so that the signals reach it.
+
+The first signal decides that the process stops, and what follows has one order:
+
+1. Every server begins its drain: health and new authenticated calls answer `503`, admitted calls are answered.
+2. `stopping()` becomes true, then the thread running `main` is interrupted.
+3. The stop callbacks `main` registered with `MainContext.onStop` run, on the stop's own thread.
+4. The process decides, once, whether to wait for `main`: it does when `main` called `waitForMain()` before the stop or inside a stop callback. A later call changes nothing.
+5. The process waits for every drain to end, for a `main` whose own end began the stop, and for each other `main` that asked to be waited for.
+6. One second in all remains for what is left: telling whether the failure of a `main` that was waited for is only its interruption, under `serve:` a before-ready hook that ended its own server and still runs, and the text queued for standard error. Then the process ends with `System.exit`, so the application's own shutdown hooks run.
+
+So code that asks `stopping()`, sees the interrupt or runs in a callback finds every server already refusing new calls, however long a callback takes. A callback that does not return holds the stop until a second signal, and so does an `interrupt()` that the class of `main`'s thread overrides and that does not return. A callback registered after the stop began runs at once, on the thread that registers it, and cannot reverse a decision already made. A second signal, at any time and also while the shutdown hooks run, ends the process at once.
+
+| What happens | Exit status |
+|---|---|
+| a stop signal | `0` once drained, whatever a `main` that is not waited for is doing |
+| a second stop signal | `128 + n` at once: `143` for `SIGTERM`, `130` for `SIGINT`. Two sent with no time between them may be delivered in either order |
+| `main` returns, also before the before-ready hook has (which is then not waited for) | `0` once drained |
+| `main` throws, whatever it throws and also before the before-ready hook has returned | logged; `1` once drained. That is decided as `main` ends: a signal that comes after it changes nothing |
+| after a signal, `main` ends because it was interrupted (an `InterruptedException`, `ClosedByInterruptException` or `RpcInterruptedError`, or a failure one of them caused) | `0` |
+| after a signal, `main` fails in any other way, a clean-up that fails while the interruption leaves a try-with-resources and an exception that does not say in time what caused it included | logged; `1` when `main` is waited for, else `0`; a `main` still running at the exit is not heard of |
+| under `serve:`, code drains or closes the server `run` started | `0`, decided before the call returns |
+| under `main+serve:`, code drains or closes the server `run` started | none: only the server ends. `main` goes on, no callback runs, a stop signal still interrupts `main`, and how `main` ends decides the status. The JVM stays up until then, also when `run` was called on a daemon or virtual thread |
+| the application calls `System.exit` | its own |
+
+**One run for each thread.** A `run` that serves does not return, so it takes over the thread it is called on. A second one inside it, called from its `main` on that thread or from its before-ready hook, throws `IllegalStateException` before anything binds, and the first goes on; start the second on a thread of its own. Runs on separate threads are independent until the process stops, which ends them all: every `main` still running is interrupted, and each that asked is waited for. Once a stop is decided no server that owns the signals starts any more: `run` with a serving role and `serve` throw `IllegalStateException` in a stop callback, in a shutdown hook and on every other thread, also where their settings would be refused. `serve` with the signals left to the application is the application's own to stop. Inside `main`, `serve` in code, a mount and a `run` with no role are ordinary calls.
+
+**What is logged.** The text of a failure or a report is made and written on a thread of its own, so an exception whose `getMessage()` never returns, or a standard error that takes nothing, holds up no answer, no callback and no stop. At most 256 reports wait to be written; the ones over that are dropped, and one line says how many were lost. The stop's own records (a callback, a drain or a `main` that failed) have 64 places besides. Logging is best effort: when the text of a failure does not come, or standard error takes nothing, within the last second of a stop, the line for that failure, or the one that says how many were lost, may never appear. The exit status is right all the same, so go by the status, not by a line, to tell whether the process failed.
+
+**A start-up that fails** before any stop began (a before-ready hook that throws, a bind that fails) is not a stop. The server is closed, the handlers are put back when nothing else needs them, and `run` throws the failure once the port is free again; under `main+serve:` `main` is then interrupted, and `run` throws once it has returned. A start whose address could not be bound has served nothing, so clients call what they called before it. A server that was bound and whose hook then failed has served: with its end its interfaces are this process's no more, as with any server that closes. The process ends with `1` unless the application catches the failure and chooses its own exit. Such a run leaves nothing behind: its callbacks never run, its `waitForMain()` is forgotten, and `run` may be called again. Whichever comes first, the stop or the failed start-up, stands: a hook that fails after the stop began, or after its role's server was drained or closed from code, is logged and changes nothing.
+
+**Refusals.** A refusal of the settings (§9.3) is one line on standard error, `caravan-rpc: refused: <code>: <names>`, and exit `2`, before any socket opens. A launch that cannot install the handlers is refused the same way as `signals-unavailable`, naming the served interfaces: under `java -Xrs`, in a run-time image built without the module `jdk.unsupported`, and when `SIGTERM` was set to be ignored before the JVM started, which no handler can undo. `SIGINT` alone ignored at launch is not refused: a shell without job control, as in a script, does that to what it starts with `&`. That signal then never reaches the process, and `SIGTERM` stops it. A mount, and serving whose signals the application keeps, throw `StartupRefusal` instead of ending the process.
+
+**Signals left to the application.** `ServeOptions.withHostManagedSignals()` serves from code without installing a handler: nothing is refused for want of one, the SDK never ends the process, and the application drains or closes the server through its `ServingHandle` and decides the exit. It applies only with no process role, and it is the one way to serve standalone under `-Xrs`. When the last server that owns the signals is closed from code, the handlers that were there before are put back, as they are when a start fails after the handlers were installed. `closed()` and the future of `drain()` complete only after that, with the port free and the interfaces given back, so a handler installed then stays, while one installed as the SDK still has the signals is replaced by the earlier one; `close()` alone does not say that the port is free when it returns. Each such future is the caller's own: what one caller attaches to it holds up no other caller and no stop. Under `main+serve:` the signals stay the SDK's until `main` has ended.
+
+**The listener's limits.** The SDK's own listener holds each phase of a connection to an absolute deadline, and a connection that passes one is closed. These defaults are fixed in this version:
+
+| Limit | Default |
+|---|---|
+| a request head, from accepting the connection or from the end of the previous answer | 60 s |
+| a whole request body, from its first read; a body that sends no byte | 60 s; 30 s |
+| one answer, from its first byte | 60 s |
+| what a caller still sends after an early refusal, dropped before the connection closes | 2 s and 16 MiB |
+| a request in progress when the drain closes the listener | 1 s |
+| one request head, line endings included | 64 KiB |
+| requests served at once, from a whole head to its answer written (a request whose head is whole waits for a place, its head deadline still running) | 256 |
+| connections open at once (each reads its heads on a thread of its own and holds no worker while it does) | 4096 on virtual threads, 512 on platform threads |
+
+Connections are read on virtual threads where the JVM has them (Java 21 and later), else on platform threads; a connection that sends nothing costs a connection, never a worker. At the connection limit, the next connection accepted makes room: the oldest open connection that has sent nothing, since it was accepted or since its last answer, is closed. When every open connection has a request in progress, the new connection is closed at once, unanswered. A drain does not wait for the head limit: once the last admitted call is answered, every connection with no request in progress is closed at once.
+
+A request is **admitted** when it gets one of the 256 places, which it can only before its head limit has passed. From then on that limit cannot end it, and it is served and answered whole, whatever begins, unless the server is closed with `close()` or the caller stops sending the body or taking the answer. A request whose head limit passes while it waits for a place is closed unanswered, and no provider is called. When a drain begins, every request not yet admitted, one that was read in full and waiting for a place included, is refused at once: `503` after authentication, `401` for a wrong credential, with no provider called and no body read. A refusal needs no place, so callers get it while every place is taken, and the drain waits only for calls that were already admitted, a provider that is still running included. `close()` waits for no provider, not even one that blocks its thread: `closed()` is done once the port and every connection are closed, also when the close comes during a drain; calls in flight lose their answers, and what a provider returns later is dropped.
+
+**The mount.** `mount(Billing.WAGON)` gives the routes for an `HttpServer` the application owns; register them with the trailing slash, `server.createContext(Mounted.CONTEXT, rpc.mount(Billing.WAGON))`. The application owns the port, the executor, the timeouts and `100 Continue`, and the SDK sets no `sun.net.httpserver` property. The JDK's server refuses a request with repeated `Content-Length` headers itself, with its own `400`. After an early refusal the mount drops what the caller still sends, up to 16 MiB or 2 s, and then closes the exchange. A caller that keeps sending is cut off then. The JDK's server reads the request itself, so for a silent one this is only an attempt: when the caller announced a body and sends nothing, the host's read is blocked, and the connection and the handler's thread stay until the caller sends or leaves, or a limit of the host's ends the read. A mount owns its interfaces from mounting until `close()`, and the JDK's server has no lifespan protocol. Two owners of one interface (two mounts, or a mount and a listener) keep it this process's own until the last of them stops; then a plain client's calls go where the settings say. `drain()` and `resume()` set and take back a drain request; `close()` drains for good. The future `drain()` returns is done when the calls admitted before that `drain()` have been answered: calls admitted after a `resume()` do not hold it, nor does an answered caller whose body is still being dropped. A call with a good credential whose body never arrives has no answer yet, so it holds that future until its caller leaves or a limit of the host's ends the read.
+
+A host that serves callers it does not trust arranges the rest itself: `-Dsun.net.httpserver.maxReqTime=<seconds>` ends a request that is not read in time (whole seconds, read once for the whole JVM before the first server starts; it also cuts the application's own slow uploads), and an executor with threads to spare keeps such callers from holding every handler (a virtual thread for each request, where the JVM has them). Neither closes a connection that never sends a request.
+
 ## Layout
 
 | Path | What it holds |
 |---|---|
 | `pom.xml` | The parent: Java 17, pinned plug-ins, a fixed archive time, JUnit for tests |
-| `runtime/` | `caravan-rpc`: `caravan.rpc` (the author surface), `caravan.rpc.generated` (what generated files call), `caravan.rpc.description`, `caravan.rpc.json`, and the internal packages `caravan.rpc.internal.json`, `.codec` (values by the description), `.settings` (the start-up contract's resolver), `.client` (a remote call and its answer), `.http` (the HTTP/1.1 client), `.dispatch` (one request on the server side) and `.wire`, with their tests; the generated files the tests call are under `src/test/java/fixtures` |
+| `runtime/` | `caravan-rpc`: `caravan.rpc` (the author surface), `caravan.rpc.generated` (what generated files call), `caravan.rpc.description`, `caravan.rpc.json`, and the internal packages `caravan.rpc.internal.json`, `.codec` (values by the description), `.settings` (the start-up contract's resolver), `.client` (a remote call and its answer), `.http` (the HTTP/1.1 client), `.dispatch` (one request on the server side), `.server` (the listener and the mount), `.process` (the stop signals and the process's stop), `.report` (what the SDK writes to standard error) and `.wire`, with their tests; the generated files the tests call are under `src/test/java/fixtures` |
 | `generator/` | `caravan-rpc-generator`: `caravan.rpc.generator`, with fixtures under `src/test/resources/fixtures` and author code compiled against generated files under `src/test/resources/authors` |
 
 The `caravan.rpc.internal` packages are public so that the SDK's own parts can use them; they are not an API for applications and carry no compatibility promise.

@@ -20,6 +20,7 @@
 #   workspace    a writable copy of the repository
 #   prepared     what prepare.sh resolved; it is only read
 #   candidate    the file repository with the runtime and the generator; it is only read
+#   EXPECT_JAVA  optional: the feature version of the JDK the scenario must have run on (the floor smoke sets 17)
 set -eu
 
 WS=$(cd "$1" && pwd)
@@ -251,6 +252,11 @@ echo "OK: the author's dependency tree holds the runtime, and no Scala, effect-l
 cd "$W/scala"
 run_sbt "root/compile|root/runMain orders.CallFromJava|root/runMain names.UseNames" || { tail -80 "$T/sbt.log" >&2; fail "the sbt consumer did not build and run"; }
 expect "$T/sbt.log" "provider orders.LedgerBilling (Scala 3.10.1)"
+# On the floor JDK (floor.sh sets EXPECT_JAVA) the caller line names the JDK the application ran on, and Maven ran on it too.
+if [ -n "${EXPECT_JAVA:-}" ]; then
+  expect "$T/sbt.log" "caller orders.CallFromJava (Java $EXPECT_JAVA)"
+  mvn -v | grep -F "Java version: $EXPECT_JAVA." || fail "Maven did not run on Java $EXPECT_JAVA"
+fi
 expect "$T/sbt.log" "charge answered r1 250 EUR, 0 signature bytes, from Scala"
 expect "$T/sbt.log" "declined charge threw CardDeclined (insufficient funds)"
 expect "$T/sbt.log" "refunded r1; from Scala: r2 900 GBP, 0 signature bytes, from Scala"
