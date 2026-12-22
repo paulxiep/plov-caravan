@@ -197,15 +197,19 @@ Both commands are required, or neither; giving one alone exits 2. The runner pri
 | Role | Command |
 |---|---|
 | Go provider | the binary `conformance-go-server` ([`drivers/go/cmd/server`](drivers/go/cmd/server)); it serves `Conformance` at `1.2.0` with its description |
-| Python provider | [`drivers/python/server.py`](drivers/python/server.py) |
-| Rust provider | the binary `conformance-rust-server` ([`drivers/rust/src/bin/server.rs`](drivers/rust/src/bin/server.rs)) |
+| JVM provider | [`drivers/jvm/src/main/java/conformance/driver/Server.java`](drivers/jvm/src/main/java/conformance/driver/Server.java), started with `java -cp <classes> conformance.driver.Server` directly; it serves `Conformance` at `1.2.0` with its description |
+| Python provider | [`drivers/python/server.py`](drivers/python/server.py); [`drivers/python/described/server.py`](drivers/python/described/server.py) serves `Conformance` at `1.2.0` with its description |
+| Rust provider | the binary `conformance-rust-server` ([`drivers/rust/src/bin/server.rs`](drivers/rust/src/bin/server.rs)); the binary `conformance-rust-described-server` ([`drivers/rust/src/bin/described_server.rs`](drivers/rust/src/bin/described_server.rs)) serves `Conformance` at `1.2.0` with its description |
 | TypeScript provider | [`drivers/typescript/server.ts`](drivers/typescript/server.ts), started with `node` directly; it serves `Conformance` at `1.2.0` with its description |
 | Go caller | the binary `conformance-go-startup-caller` ([`drivers/go/cmd/startup_caller`](drivers/go/cmd/startup_caller)), which uses only the SDK and the settings |
+| JVM caller | [`drivers/jvm/src/main/java/conformance/driver/StartupCaller.java`](drivers/jvm/src/main/java/conformance/driver/StartupCaller.java), started with `java -cp <classes> conformance.driver.StartupCaller` directly, which uses only the SDK and the settings |
 | Python caller | [`drivers/python/startup_caller.py`](drivers/python/startup_caller.py), which uses only the SDK and the settings |
 | TypeScript caller | [`drivers/typescript/startup_caller.ts`](drivers/typescript/startup_caller.ts), started with `node` directly, which uses only the SDK and the settings |
 | Caller with no SDK | [`testdata/node_caller/caller.ts`](testdata/node_caller/caller.ts), which follows the public specification alone; [`strict.ts`](testdata/node_caller/strict.ts) beside it checks the wire's JSON rules |
 
 The provider is any command that serves `Conformance` according to its settings and follows the [server-command protocol](#server-commands): it announces `listening` once it has bound its port. Each case gives it no role and no shared secret.
+
+[`described-matrix.sh`](described-matrix.sh) holds the combinations that are run: the Go, JVM and TypeScript callers, each against the five providers that serve `Conformance` with its description, and checks that every pair case ran for each. `sh conformance/described-matrix.sh startup RUNNER VECTORS COMMANDS` runs them, given how each program is started.
 
 ### Cases
 

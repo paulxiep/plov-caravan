@@ -13,11 +13,383 @@ Caravan's JVM SDK. A Java or Scala application describes a boundary in one [inte
 - the settings and the caller's side of the [start-up contract](../../wire/startup-v2.md): each client decides its callee from the settings and from what the process serves, and a refusal is thrown as `StartupRefusal`;
 - remote calls over Wire 2, through the SDK's own HTTP/1.1 client (`caravan.rpc.internal.http`): one request per call over one new connection, never sent again, under one deadline;
 - the server's handling of one request (`caravan.rpc.internal.dispatch`);
-- serving: `run(main)` as `CARAVAN_RPC_ROLE` says, serving started in code on the SDK's own HTTP/1.1 listener (`caravan.rpc.internal.server`), the stop signals and exit statuses of the start-up contract, and a mount in an application's own `com.sun.net.httpserver.HttpServer` (see "Serving and the process").
+- serving: `run(main)` as `CARAVAN_RPC_ROLE` says, serving started in code on the SDK's own HTTP/1.1 listener (`caravan.rpc.internal.server`), the stop signals and exit statuses of the start-up contract, and a mount in an application's own `com.sun.net.httpserver.HttpServer` (see "Serving and the process");
+- conformance drivers ([`conformance/drivers/jvm`](../../conformance/drivers/jvm)): typed callers, a described server and a start-up fixture, run against the shared cases;
+- consumers that use the SDK as an application does ([`conformance/consumers/jvm`](../../conformance/consumers/jvm)): a Maven and an sbt project, the guides below, one application in Java and Scala whose unchanged build moves between one process and two (`application`), and callers and providers on `Future` and on Cats Effect (`async`).
 
 The function adapters, and mounts for servlet containers and other servers, come later. A callee at a function address is refused with `function-unsupported` before any I/O: its requests must be signed by the platform, which this SDK does not do.
 
 The runtime depends on nothing but the JDK. Artifacts are Java 17 bytecode and run on Java 17 and later.
+
+## Two guides
+
+Each guide builds one small application, Orders calling Billing, from an empty folder. It runs first as one process and then, from the same build, as two. [`conformance/consumers/jvm/guide.sh`](../../conformance/consumers/jvm/guide.sh) runs both guides as written here, with no network.
+
+### Before either guide
+
+Nothing is published, so put the runtime and the generator into a Maven file repository from a checkout of this repository. Run this at the checkout's root, with a JDK (17 or later) and Maven. Both builds read the folder's address from `CARAVAN_REPO`, so keep it set in every shell you use below.
+
+<!-- guide:repository publish -->
+```sh
+export CARAVAN_REPO="$HOME/caravan-repo"
+mvn -B -q -f rpc/jvm/pom.xml -DskipTests -DaltDeploymentRepository="caravan::file://$CARAVAN_REPO" deploy
+```
+
+Make an empty folder for the application and put this description of Billing in `src/main/java/orders/billing.interface.json`. The bytes matter: two-space indentation, keys in this order, one line feed at the end ([`wire/interface.md`](../../wire/interface.md)).
+
+<!-- guide:shared src/main/java/orders/billing.interface.json -->
+```json
+{
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "charge",
+      "params": [
+        {
+          "name": "customer_id",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "amount_cents",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "type": "string"
+      }
+    }
+  ],
+  "name": "Billing",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}
+```
+
+### Java with Maven
+
+`pom.xml`:
+
+<!-- guide:java pom.xml -->
+```xml
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>orders</groupId>
+  <artifactId>orders</artifactId>
+  <version>0.1.0</version>
+
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+
+  <repositories>
+    <repository>
+      <id>caravan</id>
+      <url>file://${env.CARAVAN_REPO}</url>
+    </repository>
+  </repositories>
+
+  <dependencies>
+    <dependency>
+      <groupId>build.caravanserai</groupId>
+      <artifactId>caravan-rpc</artifactId>
+      <version>0.1.0</version>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <version>3.5.0</version>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.16.0</version>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+```
+
+`src/main/java/orders/LedgerBilling.java`, the provider:
+
+<!-- guide:java src/main/java/orders/LedgerBilling.java -->
+```java
+package orders;
+
+import caravan.rpc.CallContext;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+
+final class LedgerBilling implements Billing.Provider {
+  @Override
+  public CompletionStage<String> charge(CallContext ctx, Billing.ChargeInput args) {
+    System.out.println("billing: charging " + args.customerId() + " " + args.amountCents() + " cents");
+    return CompletableFuture.completedFuture("receipt for " + args.customerId());
+  }
+}
+```
+
+`src/main/java/orders/Main.java`, the application. `Billing` is the file the generator writes.
+
+<!-- guide:java src/main/java/orders/Main.java -->
+```java
+package orders;
+
+import caravan.rpc.CallContext;
+import caravan.rpc.Caravan;
+import caravan.rpc.RpcTransportError;
+
+public final class Main {
+  public static void main(String[] args) throws Exception {
+    Caravan rpc = Caravan.create();
+    rpc.provide(Billing.WAGON, new LedgerBilling());
+    rpc.run(context -> {
+      try {
+        String receipt = rpc.blocking(Billing.WAGON).charge(CallContext.background(), Billing.ChargeArgs.of("c1", 250));
+        System.out.println("orders: " + receipt);
+      } catch (RpcTransportError e) {
+        System.out.println("orders: no answer, status " + e.status() + ", request written " + e.requestWritten());
+      }
+      return null;
+    });
+  }
+}
+```
+
+`start.sh`, the start script. `exec` makes the JVM take the script's place, so that stop signals reach it.
+
+<!-- guide:java start.sh -->
+```sh
+#!/bin/sh
+exec java -cp 'target/classes:target/dependency/*' orders.Main
+```
+
+Generate `Billing.java`, beside the description. The generator is a program, so it is copied next to the build and is not a dependency of the application.
+
+<!-- guide:java generate -->
+```sh
+mvn -B -q org.apache.maven.plugins:maven-dependency-plugin:3.11.0:copy -Dartifact=build.caravanserai:caravan-rpc-generator:0.1.0 -DoutputDirectory=target/generator
+mvn -B -q org.apache.maven.plugins:maven-dependency-plugin:3.11.0:copy -Dartifact=build.caravanserai:caravan-rpc:0.1.0 -DoutputDirectory=target/generator
+java -cp 'target/generator/*' caravan.rpc.generator.Main generate src/main/java/orders/billing.interface.json
+```
+
+Build, once:
+
+<!-- guide:java build -->
+```sh
+mvn -B -q compile org.apache.maven.plugins:maven-dependency-plugin:3.11.0:copy-dependencies
+```
+
+**One process.** With no settings, `run` calls your code and the call to Billing stays in the process:
+
+<!-- guide:java one-process -->
+```sh
+sh start.sh
+```
+
+<!-- guide:java one-process.out -->
+```text
+billing: charging c1 250 cents
+orders: receipt for c1
+```
+
+**Two processes.** The same build, with settings only. In one terminal, serve Billing:
+
+<!-- guide:java serve -->
+```sh
+CARAVAN_RPC_ROLE=serve:Billing CARAVAN_RPC_BIND_ADDR=127.0.0.1:8081 CARAVAN_RPC_SHARED_SECRET=local-secret sh start.sh
+```
+
+In a second terminal, in the same folder, tell Orders where Billing is:
+
+<!-- guide:java call -->
+```sh
+CARAVAN_RPC_PEER_BILLING=http://127.0.0.1:8081 CARAVAN_RPC_SHARED_SECRET=local-secret sh start.sh
+```
+
+The second terminal prints the answer:
+
+<!-- guide:java call.out -->
+```text
+orders: receipt for c1
+```
+
+and the first, where Billing ran, prints:
+
+<!-- guide:java serve.out -->
+```text
+billing: charging c1 250 cents
+```
+
+**Provider stopped.** Stop Billing with Ctrl-C and run the call in the second terminal again. There is no local fallback and no second attempt: the caller gets an `RpcTransportError`, and `request written false` says that Billing did not run.
+
+<!-- guide:java stopped.out -->
+```text
+orders: no answer, status 0, request written false
+```
+
+### Scala with sbt
+
+The same application in Scala 3, with `Future` inside and the generated Java interfaces at the edge.
+
+`build.sbt`. The generator is a program, so it has a Java-only project of its own that the application does not depend on.
+
+<!-- guide:scala build.sbt -->
+```scala
+ThisBuild / scalaVersion := "3.10.1"
+ThisBuild / resolvers += "caravan" at "file://" + sys.env("CARAVAN_REPO")
+
+lazy val root = (project in file("."))
+  .settings(libraryDependencies += "build.caravanserai" % "caravan-rpc" % "0.1.0")
+
+lazy val generator = (project in file("generator"))
+  .settings(
+    autoScalaLibrary := false,
+    crossPaths := false,
+    libraryDependencies += "build.caravanserai" % "caravan-rpc-generator" % "0.1.0",
+    fork := true
+  )
+
+// The start script needs the class path that sbt built. sbt caches what a task returns, and this one writes a file.
+TaskKey[Unit]("writeClasspath") := Def.uncached {
+  val jars = (Runtime / fullClasspath).value.map(entry => fileConverter.value.toPath(entry.data))
+  IO.write(baseDirectory.value / "target" / "classpath", jars.mkString(java.io.File.pathSeparator))
+}
+```
+
+`project/build.properties`:
+
+<!-- guide:scala project/build.properties -->
+```properties
+sbt.version=2.1.3
+```
+
+`src/main/scala/orders/LedgerBilling.scala`, the provider. `asJava` turns its `Future` into the `CompletionStage` the interface asks for.
+
+<!-- guide:scala src/main/scala/orders/LedgerBilling.scala -->
+```scala
+package orders
+
+import caravan.rpc.CallContext
+import java.util.concurrent.CompletionStage
+import scala.concurrent.{ExecutionContext, Future}
+import scala.jdk.FutureConverters.*
+
+final class LedgerBilling extends Billing.Provider:
+  override def charge(ctx: CallContext, args: Billing.ChargeInput): CompletionStage[String] =
+    Future {
+      println(s"billing: charging ${args.customerId()} ${args.amountCents()} cents")
+      s"receipt for ${args.customerId()}"
+    }(using ExecutionContext.global).asJava
+```
+
+`src/main/scala/orders/Main.scala`, the application. `asScala` turns the caller's `CompletableFuture` into a `Future`. `Billing` is the file the generator writes; sbt compiles it with the Scala sources.
+
+<!-- guide:scala src/main/scala/orders/Main.scala -->
+```scala
+package orders
+
+import caravan.rpc.{CallContext, Caravan, RpcError, RpcTransportError}
+import scala.concurrent.{Await, ExecutionContext}
+import scala.concurrent.duration.Duration
+import scala.jdk.FutureConverters.*
+
+object Main:
+  def main(args: Array[String]): Unit =
+    given ExecutionContext = ExecutionContext.global
+    val rpc = Caravan.create()
+    rpc.provide(Billing.WAGON, LedgerBilling())
+    rpc.run { _ =>
+      val line = rpc.client(Billing.WAGON)
+        .charge(CallContext.background(), Billing.ChargeArgs.of("c1", 250))
+        .asScala
+        .map(receipt => s"orders: $receipt")
+        .recover { case failure =>
+          RpcError.unwrap(failure) match
+            case e: RpcTransportError => s"orders: no answer, status ${e.status()}, request written ${e.requestWritten()}"
+            case other => throw other
+        }
+      println(Await.result(line, Duration.Inf))
+    }
+```
+
+An effect library takes the same stage at the edge: with Cats Effect, `IO.fromCompletableFuture(IO(billing.charge(…)))` makes the call an `IO`, and cancelling the `IO` cancels the future, which closes the connection. The SDK has no effect library of its own, so the bridge that hands a provider's `IO` to the SDK belongs to the application, and the stage it returns must cancel the `IO` when it is cancelled; [`conformance/consumers/jvm/async`](../../conformance/consumers/jvm/async) is the worked example.
+
+`start.sh`, the start script. `exec` makes the JVM take the script's place, so that stop signals reach it.
+
+<!-- guide:scala start.sh -->
+```sh
+#!/bin/sh
+exec java -cp "$(cat target/classpath)" orders.Main
+```
+
+Generate `Billing.java`, beside the description:
+
+<!-- guide:scala generate -->
+```sh
+sbt --server "generator/runMain caravan.rpc.generator.Main generate $PWD/src/main/java/orders/billing.interface.json"
+```
+
+Build, once. `writeClasspath` compiles and writes the class path to `target/classpath`; `--server` runs sbt in the foreground.
+
+<!-- guide:scala build -->
+```sh
+sbt --server writeClasspath
+```
+
+**One process.**
+
+<!-- guide:scala one-process -->
+```sh
+sh start.sh
+```
+
+<!-- guide:scala one-process.out -->
+```text
+billing: charging c1 250 cents
+orders: receipt for c1
+```
+
+**Two processes.** The same build, with settings only. In one terminal, serve Billing:
+
+<!-- guide:scala serve -->
+```sh
+CARAVAN_RPC_ROLE=serve:Billing CARAVAN_RPC_BIND_ADDR=127.0.0.1:8081 CARAVAN_RPC_SHARED_SECRET=local-secret sh start.sh
+```
+
+In a second terminal, in the same folder:
+
+<!-- guide:scala call -->
+```sh
+CARAVAN_RPC_PEER_BILLING=http://127.0.0.1:8081 CARAVAN_RPC_SHARED_SECRET=local-secret sh start.sh
+```
+
+<!-- guide:scala call.out -->
+```text
+orders: receipt for c1
+```
+
+and in the first:
+
+<!-- guide:scala serve.out -->
+```text
+billing: charging c1 250 cents
+```
+
+**Provider stopped.** Stop Billing with Ctrl-C and run the call again. No local fallback and no second attempt:
+
+<!-- guide:scala stopped.out -->
+```text
+orders: no answer, status 0, request written false
+```
 
 ## Build and test
 
@@ -216,7 +588,7 @@ A body is handed on whole, so the body bound is also what one reply may hold in 
 
 **Where a call goes.** A client decides its callee when it is built, so a refusal of the settings is thrown at once, and decides again at a call when the set of interfaces the process serves has changed. Two distinct generated wagons of one interface in one process (two files of it, in two packages or class loaders) are refused with `setting-collision`, naming the interface.
 
-**A remote call** has one deadline: the client's timeout, which runs from the call, or the context's deadline when that is earlier. The error of a call that ran out of time names which one ended it, and a context deadline already past when the call is made sends nothing. The future a remote call returns is the SDK's own: ending it from outside, by any of `CompletableFuture`'s methods (`cancel`, `complete`, `completeExceptionally`, `completeAsync`, `obtrudeValue`, `obtrudeException`, `orTimeout`, `completeOnTimeout`), closes the connection before the future completes, so before any dependent action runs; a call still waiting for a slot never sends its request. A stage derived from it is a plain `CompletableFuture`, and ending that stops nothing. A cancelled `CompletableFuture` fails with the JDK's `CancellationException`, which cannot say whether the request had been written; the blocking view's `RpcInterruptedError` can (`requestWritten()`). The first client in a JVM whose callee is remote loads, once, the classes a remote call uses, so the first call of a cold JVM does not spend its deadline loading them.
+**A remote call** has one deadline: the client's timeout, which runs from the call, or the context's deadline when that is earlier. The error of a call that ran out of time names which one ended it, and a context deadline already past when the call is made sends nothing. The future a remote call returns is the SDK's own: ending it from outside, by any of `CompletableFuture`'s methods (`cancel`, `complete`, `completeExceptionally`, `completeAsync`, `obtrudeValue`, `obtrudeException`, `orTimeout`, `completeOnTimeout`), closes the connection before the future completes, so before any dependent action runs; a call still waiting for a slot never sends its request. Closing the connection takes nothing back: Wire 2 has no message that cancels a call, so a provider in another process that has begun runs to its end. A stage derived from it is a plain `CompletableFuture`, and ending that stops nothing. A cancelled `CompletableFuture` fails with the JDK's `CancellationException`, which cannot say whether the request had been written; the blocking view's `RpcInterruptedError` can (`requestWritten()`). The first client in a JVM whose callee is remote loads, once, the classes a remote call uses, so the first call of a cold JVM does not spend its deadline loading them.
 
 ## Serving and the process
 

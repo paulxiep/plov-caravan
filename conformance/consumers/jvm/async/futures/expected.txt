@@ -1,0 +1,13 @@
+futures: no effect library is on the class path
+futures: control: the class path check refuses one that holds an effect library
+futures: in process: a void method answers a Future of Unit
+futures: in process: a list goes and comes in order, each record taken apart by a pattern, a nullable field as an Option, bytes unchanged
+futures: in process: a map goes and comes
+futures: in process: a declared error is matched by its type inside the failed Future, details typed
+futures: in process: an ordinary exception fails the Future as the exception itself
+futures: over HTTP: a void method answers a Future of Unit
+futures: over HTTP: a list goes and comes in order, each record taken apart by a pattern, a nullable field as an Option, bytes unchanged
+futures: over HTTP: a map goes and comes
+futures: over HTTP: a declared error is matched by its type inside the failed Future, details typed
+futures: over HTTP: an ordinary exception fails the Future as a remote error named by its class
+futures: over HTTP: each of the 7 calls made one attempt

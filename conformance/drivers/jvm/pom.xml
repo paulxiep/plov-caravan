@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The conformance drivers of the JVM SDK: a client driver per caller version of Conformance, the start-up fixture
-     and the described server, both over the provider of 1.2.0. The SDK is used as an
+<!-- The conformance drivers of the JVM SDK: a client driver per caller version of Conformance, the start-up pair
+     caller, the start-up fixture
+     and the described server, these two over the provider of 1.2.0. The SDK is used as an
      author uses it: the runtime is the one dependency, and the generator, a program and no part of the
      application, is fetched beside the project and run to write each version's caller from the description in
      conformance/testdata/descriptions. The generated files go to src/main/java/conformance/generated, which

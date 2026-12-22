@@ -57,6 +57,19 @@ conformance/consumers/jvm/scala/src/main/scala/orders/Main.scala
 conformance/consumers/jvm/scala/src/main/scala/orders/Orders.java
 conformance/consumers/jvm/scala/src/main/descriptions/orders.interface.json
 conformance/consumers/jvm/scala/src/test/scala/orders/OrdersSpec.scala
+conformance/consumers/jvm/application.sh
+conformance/consumers/jvm/arrangements.sh
+conformance/consumers/jvm/application/build.sbt
+conformance/consumers/jvm/application/launcher.sh
+conformance/consumers/jvm/application/project/build.properties
+conformance/consumers/jvm/application/java/orders/Orders.java
+conformance/consumers/jvm/application/scala/orders/Orders.scala
+conformance/consumers/jvm/async/build.sbt
+conformance/consumers/jvm/async/project/build.properties
+conformance/consumers/jvm/async/effects/expected.txt
+conformance/consumers/jvm/async/effects/src/main/scala/orders/Main.scala
+conformance/consumers/jvm/async/futures/src/main/java/catalog/catalog.interface.json
+conformance/consumers/jvm/async/shared/src/main/scala/checks/Checks.scala
 "
 
 # Outputs: what Maven and sbt write while they build.
@@ -72,6 +85,10 @@ conformance/consumers/jvm/scala/project/target/config-classes/orders.class
 conformance/consumers/jvm/scala/project/project/target/streams/compile
 conformance/consumers/jvm/scala/project/project/build.properties
 conformance/consumers/jvm/scala/.bsp/sbt.json
+conformance/consumers/jvm/application/target/stage/java-only/java-only-0.1.0.jar
+conformance/consumers/jvm/application/project/target/config-classes/orders.class
+conformance/consumers/jvm/async/target/out/jvm/scala-3.10.1/effects/effects.jar
+conformance/consumers/jvm/async/.bsp/sbt.json
 "
 
 bad=0

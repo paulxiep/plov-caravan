@@ -37,9 +37,12 @@
 #   process and over the wire, where it checks the bytes of each request, and
 #   topology.ts starts the application with only settings different: as one
 #   process, as one that also serves Billing, as two, then with the provider
-#   stopped and with it frozen. It checks the answers, where each call ran and
-#   what was sent; in 5 it does so with the two projects, as two processes and
-#   with the provider stopped.
+#   stopped, with it frozen, with its answers lost on the way back, with a
+#   proxy that answers in its place with an error code of Billing's, and as one
+#   process again. It checks the answers, where each call ran and what was
+#   sent; in 5 it does so with the two projects, as two processes and with the
+#   provider stopped. Given the directory of the Go SDK's consumer, 5 also runs
+#   the Go application in all these ways, and pairs it with the projects here.
 #
 # Usage: scenario.sh <source tree> <caravan command> <consumer command> [go-sdk-out-dir]
 # Needs node and pnpm, and network access to install the package's own
