@@ -174,7 +174,8 @@ class EndingTheFutureTest {
         long t0 = System.nanoTime();
         way.getValue().accept(future);
         long until = t0 + TimeUnit.SECONDS.toNanos(6);
-        while (peer.eofAt.get() == 0 && System.nanoTime() < until) {
+        // Until both have come: the connection is closed first, and the future completes a moment after that.
+        while ((peer.eofAt.get() == 0 || !future.isDone()) && System.nanoTime() < until) {
           Thread.sleep(2);
         }
         long endedAfterMs = peer.eofAt.get() == 0 ? -1 : TimeUnit.NANOSECONDS.toMillis(peer.eofAt.get() - t0);

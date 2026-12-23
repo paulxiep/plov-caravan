@@ -5,6 +5,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import javax.net.ssl.SSLSocketFactory;
 
 /**
@@ -165,10 +166,15 @@ public final class HttpTransport implements Transport {
    * @param settings the settings
    */
   public HttpTransport(Settings settings) {
+    this(settings, null);
+  }
+
+  /** With {@code executor} to run the blocking I/O on, or null for the threads of {@code settings}. */
+  HttpTransport(Settings settings, Executor executor) {
     this.settings = Objects.requireNonNull(settings, "settings");
     this.virtual = settings.threads() == Threads.AUTO && IoThreads.VIRTUAL != null;
-    this.executor = virtual ? IoThreads.VIRTUAL : IoThreads.PLATFORM;
-    this.admission = new Admission(settings.bound(virtual), executor);
+    this.executor = executor != null ? executor : virtual ? IoThreads.VIRTUAL : IoThreads.PLATFORM;
+    this.admission = new Admission(settings.bound(virtual), this.executor);
   }
 
   /**
@@ -212,15 +218,50 @@ public final class HttpTransport implements Transport {
   public Exchange start(Request request, OutcomeListener listener) {
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(listener, "listener");
+    Call call = call(request, listener);
+    long delay = request.deadlineNanos() - System.nanoTime();
+    if (delay <= 0) { // whatever else is wrong, this is what the caller is told
+      call.expireUnsent();
+      return call;
+    }
+    String overload = Deliveries.overload();
+    if (overload != null) {
+      call.refuse(overload, null);
+      return call;
+    }
+    begin(call, delay, admission::submit);
+    return call;
+  }
+
+  /**
+   * An exchange that the timer ends at once, so that a JVM has loaded and started what ending a call at
+   * its deadline needs. It takes no slot, starts no I/O and opens no connection.
+   *
+   * @param request what a call would send
+   * @param listener receives {@link Outcome.Expired}
+   * @return the exchange
+   */
+  public Exchange rehearse(Request request, OutcomeListener listener) {
+    Call call = call(request, listener);
+    begin(call, 0, unsent -> {});
+    return call;
+  }
+
+  private Call call(Request request, OutcomeListener listener) {
     PeerAddress peer = PeerAddress.parse(request.peer());
     byte[] head = RequestHead.write(peer, request.path(), request.headers(), request.body().length);
-    Call call = new Call(this, peer, head, request, listener);
-    long delay = request.deadlineNanos() - System.nanoTime();
-    call.arm(IoThreads.TIMER.schedule(call::expire, Math.max(0, delay), TimeUnit.NANOSECONDS));
-    if (delay > 0) {
-      admission.submit(call); // a deadline already past starts nothing: the timer ends the call
+    return new Call(this, peer, head, request, listener);
+  }
+
+  /** Sets the call's deadline and then has it sent. The call is refused when that gets no thread. */
+  private static void begin(Call call, long delay, Consumer<Call> send) {
+    try {
+      Deliveries.ready();
+      call.arm(IoThreads.TIMER.schedule(call::expire, delay, TimeUnit.NANOSECONDS));
+      send.accept(call);
+    } catch (RejectedExecutionException | OutOfMemoryError e) {
+      call.refuse("no thread could be had for the call", e);
     }
-    return call;
   }
 
   Admission admission() {
@@ -231,15 +272,9 @@ public final class HttpTransport implements Transport {
     return settings.tls() != null ? settings.tls() : DefaultTls.FACTORY;
   }
 
-  /** Runs a delivery on a thread of its own: never the timer's, never one counted in flight. */
-  void complete(Runnable delivery) {
-    try {
-      executor.execute(delivery);
-    } catch (RejectedExecutionException e) {
-      Thread t = new Thread(null, delivery, IoThreads.PREFIX + "done", 0, false);
-      t.setDaemon(true);
-      t.start();
-    }
+  /** Has the call ended on a thread that is neither the timer's nor counted in flight. */
+  void complete(Delivery delivery, Runnable close) {
+    Deliveries.end(virtual, delivery, close);
   }
 
   void ioStarted() {

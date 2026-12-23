@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.util.Objects;
 
 /**
- * How one exchange ended: exactly one of six cases, delivered once (see {@link Transport}).
+ * How one exchange ended: exactly one of seven cases, delivered once (see {@link Transport}).
  *
  * <p>The status and headers are kept apart from the body (Wire 2, section 5): a head that arrived
  * is reported even when its body did not, and partial body bytes are never handed on. Whether the
@@ -72,8 +72,7 @@ public sealed interface Outcome {
    * connection (refused, unreachable; or the attempt observer threw) or the TLS handshake
    * (validation of the peer's certificate or name included). Nothing reached the peer.
    *
-   * @param stage {@link Stage#LOOKUP}, {@link Stage#CONNECT}, {@link Stage#TLS}, or {@link
-   *     Stage#QUEUED} when no thread could be had
+   * @param stage {@link Stage#LOOKUP}, {@link Stage#CONNECT} or {@link Stage#TLS}
    * @param cause the failure
    */
   record NotSent(Stage stage, IOException cause) implements Outcome {
@@ -83,6 +82,25 @@ public sealed interface Outcome {
         throw new IllegalArgumentException("not before the write: " + stage);
       }
       Objects.requireNonNull(cause, "cause");
+    }
+  }
+
+  /**
+   * The exchange was not taken: the threads that run callbacks cannot keep up, or no thread could be
+   * had for it. Decided before {@link Transport#start} returned; no attempt was made.
+   *
+   * @param why what there is too much or too little of
+   * @param cause the failure to start a thread, or null
+   */
+  record Refused(String why, Throwable cause) implements Outcome {
+    /** Checks for nulls. */
+    public Refused {
+      Objects.requireNonNull(why, "why");
+    }
+
+    @Override
+    public Stage stage() {
+      return Stage.QUEUED;
     }
   }
 

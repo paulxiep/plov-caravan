@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -53,17 +52,13 @@ class MountDrainTest {
   }
 
   /** Whether {@code drain} is done within the stated time; the time it took is printed. */
-  private static void done(String name, CompletableFuture<Void> drain, String more) throws Exception {
+  private static void done(String name, CompletableFuture<Void> drain, String more) {
     long t0 = System.nanoTime();
-    boolean done;
-    try {
-      drain.get(DONE_MS, TimeUnit.MILLISECONDS);
-      done = true;
-    } catch (TimeoutException late) {
-      done = false;
-    }
+    // Asked, not waited on: a thread in get() helps to run what else hangs on the future, so also what a test lets block.
+    boolean done = Fixture.waitFor(drain::isDone, DONE_MS);
     System.out.println("TIMING case=" + name + " jdk=" + Fixture.jdk() + " boundMs=[0," + DONE_MS + "] measuredMs=" + Fixture.since(t0) + " done=" + done + " " + more);
     assertTrue(done, name + ": the drain is not done after " + DONE_MS + " ms, " + more);
+    drain.getNow(null); // done, and without an error
   }
 
   @Test

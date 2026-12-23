@@ -537,7 +537,7 @@ Package `caravan.rpc`:
 | `RpcRemoteError`, `RpcDeclaredError` | an error the peer answered with: `code()`, `details()`; declared errors extend `RpcDeclaredError`. One can be made with an empty code; a wire response never carries one (see "What a provider's outcome becomes") |
 | `RpcContractError` | the call broke the contract and no provider ran: `status()` (`0` when refused before sending), `code()` (`no-provider`, `bad-argument`, `function-unsupported`, or the code of a `400`, `404` or `413` answer) |
 | `RpcAuthError` | a `RpcContractError` for a `401` answer |
-| `RpcTransportError` | the call did not complete as the wire states: `status()` (`0` when no response head arrived), `code()`, `requestWritten()` (if true, the provider may have run), `timedOut()`; the message names the deadline that ended a call |
+| `RpcTransportError` | the call did not complete as the wire states: `status()` (`0` when no response head arrived), `code()`, `requestWritten()` (if true, the provider may have run), `timedOut()` (the message then names the deadline that ended the call), `overloaded()` (refused before anything was sent: no status, no code, nothing written, no timeout; see "Overload") |
 | `RpcInterruptedError` | a blocking call's thread was interrupted: the call is cancelled, the interrupt status kept, and `requestWritten()` says whether the provider may have received the call |
 | `StartupRefusal` | the settings or the wagons were refused (`wire/startup-v2.md` §4.3): `code()`, `names()` (sorted, without repeats), `line()` (`caravan-rpc: refused: <code>: <names>`); not an `RpcError` |
 
@@ -588,7 +588,40 @@ A body is handed on whole, so the body bound is also what one reply may hold in 
 
 **Where a call goes.** A client decides its callee when it is built, so a refusal of the settings is thrown at once, and decides again at a call when the set of interfaces the process serves has changed. Two distinct generated wagons of one interface in one process (two files of it, in two packages or class loaders) are refused with `setting-collision`, naming the interface.
 
-**A remote call** has one deadline: the client's timeout, which runs from the call, or the context's deadline when that is earlier. The error of a call that ran out of time names which one ended it, and a context deadline already past when the call is made sends nothing. The future a remote call returns is the SDK's own: ending it from outside, by any of `CompletableFuture`'s methods (`cancel`, `complete`, `completeExceptionally`, `completeAsync`, `obtrudeValue`, `obtrudeException`, `orTimeout`, `completeOnTimeout`), closes the connection before the future completes, so before any dependent action runs; a call still waiting for a slot never sends its request. Closing the connection takes nothing back: Wire 2 has no message that cancels a call, so a provider in another process that has begun runs to its end. A stage derived from it is a plain `CompletableFuture`, and ending that stops nothing. A cancelled `CompletableFuture` fails with the JDK's `CancellationException`, which cannot say whether the request had been written; the blocking view's `RpcInterruptedError` can (`requestWritten()`). The first client in a JVM whose callee is remote loads, once, the classes a remote call uses, so the first call of a cold JVM does not spend its deadline loading them.
+**A remote call** has one deadline: the client's timeout, which runs from the call, or the context's deadline when that is earlier. The error of a call that ran out of time names which one ended it, and a deadline already past when the call is made sends nothing, and is what the error names, at overload too. The future a remote call returns is the SDK's own: ending it from outside, by any of `CompletableFuture`'s methods (`cancel`, `complete`, `completeExceptionally`, `completeAsync`, `obtrudeValue`, `obtrudeException`, `orTimeout`, `completeOnTimeout`), closes the connection before the future completes, so before any dependent action runs, also when several threads end it at once; a call still waiting for a slot never sends its request. Closing the connection takes nothing back: Wire 2 has no message that cancels a call, so a provider in another process that has begun runs to its end. A stage derived from it is a plain `CompletableFuture`, and ending that stops nothing. A cancelled `CompletableFuture` fails with the JDK's `CancellationException`, which cannot say whether the request had been written; the blocking view's `RpcInterruptedError` can (`requestWritten()`). The first client in a JVM whose callee is remote loads, once, the classes a remote call uses, so the first call of a cold JVM does not spend its deadline loading them.
+
+**The deadline and your callbacks.** The future of a remote call ends within 200 ms of its deadline, whatever the application's callbacks do: any number of them may block or compute, on this call or on others. `isDone`, `get` and `join` then show the timeout, also in a platform thread that was waiting before, and so does everything asked of the future or attached to it from then on. No callback runs on the thread that keeps the deadlines. React to a timeout with `whenComplete` or `handle`; `thenRun`, `thenAccept` and `thenApply` do not run when a call fails.
+
+```java
+rpc.client(Billing.WAGON).charge(CallContext.background(), Billing.ChargeArgs.of("c1", 250)).whenComplete((receipt, failure) -> {
+  if (RpcError.unwrap(failure) instanceof RpcTransportError error && error.overloaded()) {
+    // nothing was sent: shed the work, or try again later
+  }
+});
+```
+
+What the promise does not cover:
+
+- **A callback itself** starts when it gets a thread. The callbacks of a call run on threads of the SDK, on virtual threads where Java has them, unless the application gives an executor (`whenCompleteAsync(work, executor)`), which is right for work that blocks or computes for long.
+- **A future combined from the call beforehand** (`allOf`, `anyOf`, `copy`, `thenCompose` and the like) is, to the JDK, one more function attached to the call, and nothing tells it from the application's own. It ends as soon as a thread takes it: at once as a rule. When functions on such futures block, more threads begin the rest: within about 300 ms for 60 of them on one call. Once 64 threads are held, one more is added every 20 ms, up to 512, so it can take seconds. A thread that waits in `join()` on `allOf(call)` waits as long; one that waits on the call does not.
+- **The order of callbacks.** The JDK decides it, and the thread too: callbacks attached to one call may run side by side.
+- **A reply that is already there.** Its decoding is not cut short, so a reply that came whole just before the deadline can end the call after it: a second or more for tens of megabytes.
+- **A virtual thread that waits** goes on when it gets a carrier, which callbacks that compute can hold.
+- **A JVM out of heap.** A call whose own ending finds no memory may never end. Calls made once there is memory again are not affected.
+- **More than 1,000 deadlines at one instant.** The 200 ms are tested with 128, 512 and 1,000 calls that share one deadline, on four processors, each call with a function on itself and one on `allOf` of it. More calls than that take the processors longer: of 5,000 with one deadline, some have ended after the 200 ms. None is lost, and each callback runs once. And past 4,096 ended calls whose functions on combined futures still have no thread, such a function can hold a thread that ends calls, and the next one takes 20 ms or more to come.
+- On Java 21 and later replies are read on virtual threads, and callbacks that compute on as many of those as there are processors delay the reading of other replies.
+
+**Overload.** A new remote call whose deadline has not passed is refused at once, before anything is sent, when the application's callbacks have used up what the SDK can give them. It fails with an `RpcTransportError` whose `overloaded()` is true, whose message begins `overloaded: ` and whose `status()` is `0`, with `code()` empty and `requestWritten()` and `timedOut()` false; no attempt is observed. The SDK does not try again, and it runs no provider of this process in the callee's place. Calls accepted before go on and keep their deadlines. The conditions, provisional like the limits above:
+
+| Refused while | For at least |
+|---|---|
+| the callbacks of 10,000 ended calls or more wait for a thread | 1 s, by the one that waits longest |
+| a callback waits and the JVM can start no more threads | 1 s |
+| a function on a combined future waits, and 64 threads or more are held by others, or no more can be started | 100 ms |
+| an ended call waits to be told, with the same two causes | 100 ms |
+| the thread of the call itself cannot be started | at once |
+
+The callback threads belong to the JVM, not to one `Caravan`, so one part of an application that blocks them has calls refused in every other part. The check is made as a call begins and is not a limit on what has been accepted: calls made in the moments before it shows still go out, and their callbacks add to what waits. Calls are accepted again as soon as the condition ends. At most the SDK holds 512 threads for callbacks, 512 for functions on combined futures and 512 that end calls (one as a rule; more are added while calls wait for it), besides one thread for each call whose I/O runs on a platform thread.
 
 ## Serving and the process
 

@@ -2,10 +2,11 @@ package caravan.rpc.internal.client;
 
 import caravan.rpc.CallContext;
 import caravan.rpc.internal.http.AttemptObserver;
-import caravan.rpc.internal.http.Exchange;
+import caravan.rpc.internal.http.Ender;
 import caravan.rpc.internal.http.HttpField;
 import caravan.rpc.internal.http.HttpTransport;
 import caravan.rpc.internal.http.Outcome;
+import caravan.rpc.internal.http.OutcomeListener;
 import caravan.rpc.internal.http.Request;
 import caravan.rpc.internal.http.Transport;
 import caravan.rpc.internal.wire.Wire;
@@ -14,26 +15,22 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.Executor;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Supplier;
 
 /**
  * One call over the wire: one exchange of the transport, and the future the author receives.
  *
- * <p>The author's future is this class's own object, not a stage derived from an inner one. The
- * transport delivers the exchange's one outcome on a thread of its own (never its timer thread);
- * the outcome is decoded there and the future completed there, so the author's callbacks run on it
- * and hold no thread another call needs.
+ * <p>The author's future is the SDK's own object ({@link AuthorFuture}), not a stage derived from an inner
+ * one. The transport delivers the exchange's one outcome on a thread that is never its timer's; the
+ * outcome is decoded there and the future completed there. The author's callbacks hold up no other
+ * call's deadline, whether they block or compute.
  *
  * <p>Ending the future from outside aborts the exchange first, before the future completes and so
  * before any dependent action runs. Every way {@code CompletableFuture} offers to complete a
- * future from outside ends in one of five methods this class overrides ({@code complete}, {@code
+ * future from outside ends in one of five methods that class overrides ({@code complete}, {@code
  * completeExceptionally}, {@code cancel}, {@code obtrudeValue}, {@code obtrudeException}): {@code
  * completeAsync}, which the JDK completes by an internal path, is overridden to complete through
  * {@code complete}, and {@code orTimeout} and {@code completeOnTimeout} complete through {@code
@@ -79,7 +76,17 @@ public final class RemoteCall {
     }
     Request request = new Request(target.peer(), path, headers, body, limit.nanos(), target.observer());
     AuthorFuture<R> future = new AuthorFuture<>();
-    future.exchange = transport.start(request, outcome -> future.settle(call, limit, outcome));
+    future.runs(transport.start(request, new OutcomeListener() {
+      @Override
+      public void onOutcome(Outcome outcome) {
+        onOutcome(outcome, Ender.ALONE);
+      }
+
+      @Override
+      public void onOutcome(Outcome outcome, Ender thread) {
+        future.settle(call, limit, outcome, thread);
+      }
+    }));
     return future;
   }
 
@@ -128,7 +135,7 @@ public final class RemoteCall {
    */
   public static boolean requestWritten(Future<?> future) {
     if (future instanceof AuthorFuture) {
-      return ((AuthorFuture<?>) future).written != AuthorFuture.NOT_WRITTEN;
+      return ((AuthorFuture<?>) future).requestMayBeWritten();
     }
     return true;
   }
@@ -139,7 +146,7 @@ public final class RemoteCall {
    * Loads and initializes, once in this JVM, what a remote call uses on its way out and back: the
    * transport's timer and threads, an exchange, its delivery, the mapping of its outcome and the
    * author's future. A cold JVM can take longer to load these than a short deadline allows, and on
-   * the caller's thread that time would pass before the deadline's timer exists. Runs one exchange
+   * the caller's thread that time would pass before the deadline's timer exists. Rehearses one exchange
    * whose deadline has passed: it starts no I/O and opens no connection.
    */
   public static void prepare() {
@@ -147,7 +154,7 @@ public final class RemoteCall {
       return;
     }
     try {
-      Transport transport = new HttpTransport(HttpTransport.Settings.defaults());
+      Transport transport = new HttpTransport(HttpTransport.Settings.defaults())::rehearse;
       String url = "http://127.0.0.1:9";
       Target target = new Target(URI.create(url + "/"), url, "prepare", 1, null);
       Answers.Call call = new Answers.Call("Prepare.prepare", url, null, null);
@@ -158,115 +165,6 @@ public final class RemoteCall {
       Thread.currentThread().interrupt();
     } catch (Exception | LinkageError e) {
       // Preparing is an optimization: a call made afterwards loads what it needs as it goes.
-    }
-  }
-
-  /** The future an author receives for a remote call. */
-  static final class AuthorFuture<R> extends CompletableFuture<R> {
-    static final int UNKNOWN = 0;
-    static final int WRITTEN = 1;
-    static final int NOT_WRITTEN = 2;
-
-    volatile Exchange exchange;
-    // Whether the request may have reached the peer, from the exchange's outcome, whoever ended it.
-    volatile int written = UNKNOWN;
-    // Set by whichever ends the call first: the outcome, or the author from outside.
-    private final AtomicBoolean ended = new AtomicBoolean();
-
-    /** Completes the future from the exchange's outcome, unless the author has ended it. */
-    @SuppressWarnings("unchecked")
-    void settle(Answers.Call call, Answers.Deadline limit, Outcome outcome) {
-      written = outcome.stage().requestMayHaveArrived() ? WRITTEN : NOT_WRITTEN;
-      if (outcome instanceof Outcome.Aborted || !ended.compareAndSet(false, true)) {
-        return;
-      }
-      Answers.Settled settled;
-      try {
-        settled = Answers.settle(call, limit, outcome);
-      } catch (RuntimeException | Error fault) {
-        super.completeExceptionally(fault);
-        return;
-      }
-      if (settled.error() != null) {
-        super.completeExceptionally(settled.error());
-      } else {
-        super.complete((R) settled.result());
-      }
-    }
-
-    /** The author ends the call: the exchange is aborted before the future completes. */
-    private void end() {
-      if (!ended.compareAndSet(false, true)) {
-        return;
-      }
-      Exchange current = exchange;
-      if (current != null) {
-        current.abort();
-      }
-    }
-
-    @Override
-    public boolean cancel(boolean mayInterruptIfRunning) {
-      end();
-      return super.cancel(mayInterruptIfRunning);
-    }
-
-    @Override
-    public boolean complete(R value) {
-      end();
-      return super.complete(value);
-    }
-
-    @Override
-    public boolean completeExceptionally(Throwable ex) {
-      Objects.requireNonNull(ex);
-      end();
-      return super.completeExceptionally(ex);
-    }
-
-    @Override
-    public void obtrudeValue(R value) {
-      end();
-      super.obtrudeValue(value);
-    }
-
-    @Override
-    public void obtrudeException(Throwable ex) {
-      Objects.requireNonNull(ex);
-      end();
-      super.obtrudeException(ex);
-    }
-
-    /** As the JDK's, but completed through {@link #complete} and {@link #completeExceptionally}, which abort the exchange first. */
-    @Override
-    public CompletableFuture<R> completeAsync(Supplier<? extends R> supplier) {
-      return completeAsync(supplier, defaultExecutor());
-    }
-
-    /** As the JDK's, but completed through {@link #complete} and {@link #completeExceptionally}, which abort the exchange first. */
-    @Override
-    public CompletableFuture<R> completeAsync(Supplier<? extends R> supplier, Executor executor) {
-      Objects.requireNonNull(supplier, "supplier");
-      Objects.requireNonNull(executor, "executor");
-      executor.execute(() -> {
-        if (isDone()) {
-          return;
-        }
-        R value;
-        try {
-          value = supplier.get();
-        } catch (Throwable failure) {
-          completeExceptionally(failure instanceof CompletionException ? failure : new CompletionException(failure));
-          return;
-        }
-        complete(value);
-      });
-      return this;
-    }
-
-    @Override
-    public <U> CompletableFuture<U> newIncompleteFuture() {
-      return new CompletableFuture<>();
     }
   }
 }

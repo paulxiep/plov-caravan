@@ -97,6 +97,11 @@ public final class Answers {
       }
       return Settled.failed(new RpcTransportError(call.what() + ": HTTP 200 whose body ended early" + reason(cause), 200, "", true, false, cause));
     }
+    if (outcome instanceof Outcome.Refused) {
+      Outcome.Refused refused = (Outcome.Refused) outcome;
+      return Settled.failed(new RpcTransportError("overloaded: " + call.what() + " was not sent to " + call.url() + ": " + refused.why(), 0, "", false, false,
+          true, refused.cause()));
+    }
     if (outcome instanceof Outcome.NotSent) {
       Throwable cause = ((Outcome.NotSent) outcome).cause();
       return Settled.failed(new RpcTransportError(call.what() + ": the request to " + call.url() + " failed before it was written" + reason(cause), 0, "", false,

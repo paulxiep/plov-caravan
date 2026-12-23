@@ -2,7 +2,7 @@ package caravan.rpc.internal.http;
 
 import java.lang.reflect.Method;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -20,7 +20,31 @@ final class IoThreads {
   static final String PREFIX = "caravan-rpc-http-";
 
   /** The one timer thread: it decides an outcome at the deadline and hands its delivery on. */
-  static final ScheduledThreadPoolExecutor TIMER = timer();
+  static final Timer TIMER = new Timer(PREFIX + "timer");
+
+  /**
+   * Does what may take milliseconds or fail when the machine is short of threads: starting a thread,
+   * waking a virtual one, closing a socket (which wakes its reader). The timer and the
+   * ending thread only start virtual ones, and none for 50 ms after one failed.
+   */
+  static final Timer HELPER = new Timer(PREFIX + "helper");
+
+  private static volatile long noThreadUntil = System.nanoTime();
+
+  /**
+   * On the timer or the ending thread: starts {@code work} on a virtual thread. After a failure, which costs
+   * milliseconds, none is tried for 50 ms. A start that failed may still run its work.
+   */
+  static void startVirtual(Runnable work) {
+    if (System.nanoTime() - noThreadUntil < 0) {
+      return;
+    }
+    try {
+      VIRTUAL.execute(work);
+    } catch (RejectedExecutionException | OutOfMemoryError e) {
+      noThreadUntil = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(50);
+    }
+  }
 
   /** Platform threads for I/O and for completions, unbounded: calls in flight are bounded apart. */
   static final Executor PLATFORM = platform();
@@ -29,13 +53,6 @@ final class IoThreads {
   static final Executor VIRTUAL = virtual();
 
   private IoThreads() {}
-
-  private static ScheduledThreadPoolExecutor timer() {
-    ScheduledThreadPoolExecutor t = new ScheduledThreadPoolExecutor(1, factory(PREFIX + "timer"));
-    t.setRemoveOnCancelPolicy(true);
-    t.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
-    return t;
-  }
 
   private static Executor platform() {
     return new ThreadPoolExecutor(0, Integer.MAX_VALUE, 60, TimeUnit.SECONDS, new SynchronousQueue<>(), factory(PREFIX + "io-"));

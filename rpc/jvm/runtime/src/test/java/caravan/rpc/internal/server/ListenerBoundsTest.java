@@ -115,13 +115,22 @@ class ListenerBoundsTest {
 
   @Test
   void aCallerThatReadsNothingOfALargeAnswerIsReleasedAtTheWriteTotal() throws Exception {
-    try (Listener l = fixture.listen(Fixture.PROBE); RawClient c = new RawClient(l.address().getPort(), 4096)) {
-      c.send(Fixture.call("echo_bytes", Fixture.TOKEN, "{\"data\":\"\"}"));
+    // The head's bound is of another length than the write's, so a deadline of the write's length is the write's.
+    ListenerLimits limits = Fixture.PROBE.withHead(ListenerLimits.HEAD);
+    WatchedTimer timer = new WatchedTimer();
+    try (Listener l = fixture.listen(limits, timer); RawClient c = new RawClient(l.address().getPort(), 4096)) {
       long t0 = System.nanoTime();
-      boolean writing = Fixture.waitFor(() -> fixture.provider.runs.get() == 1, 1000);
-      long free = released(l, t0, 4000);
-      assertTrue(writing);
-      Timing.due("write.blocked", free, 2000, "writeTotalMs=2000 answerBytes>" + Fixture.Provider.BIG.length + " " + Fixture.state(l));
+      c.send(Fixture.call("echo_bytes", Fixture.TOKEN, "{\"data\":\"\"}"));
+      assertTrue(Fixture.waitFor(() -> !timer.of(limits.writeTotal()).isEmpty(), 5000), "no write deadline was armed: " + Fixture.state(l));
+      long free = released(l, t0, 10_000);
+      assertTrue(free >= 0, "not released: " + Fixture.state(l));
+      assertEquals(1, timer.of(limits.writeTotal()).size(), "one write, one deadline");
+      WatchedTimer.Deadline write = timer.of(limits.writeTotal()).get(0);
+      assertTrue(Fixture.waitFor(() -> write.endedNanos != 0, 1000), "released, but not by the write deadline: " + Fixture.state(l));
+      // From the arming, not from the request: the provider's time and the making of a large answer are under no deadline.
+      Timing.due("write.blocked", Fixture.ms(write.armedNanos, write.endedNanos), 2000, "writeTotalMs=2000 answerBytes>" + Fixture.Provider.BIG.length
+          + " armedAfterMs=" + Fixture.ms(t0, write.armedNanos) + " wentOffAfterMs=" + Fixture.ms(write.armedNanos, write.wentOffNanos)
+          + " releasedAfterCloseMs=" + (free - Fixture.ms(t0, write.endedNanos)) + " " + Fixture.state(l));
     }
   }
 

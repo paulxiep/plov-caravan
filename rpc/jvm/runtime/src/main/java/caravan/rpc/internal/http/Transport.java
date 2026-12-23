@@ -11,16 +11,19 @@ package caravan.rpc.internal.http;
  *
  * <p><b>Which thread delivers the outcome.</b> {@link OutcomeListener#onOutcome} is called once
  * for each exchange, never on the transport's timer thread and never while a lock of the
- * transport is held, and never from inside {@code start}:
+ * transport is held:
  *
  * <ul>
  *   <li>an outcome the transfer reached ({@link Outcome.Reply}, {@link Outcome.ShortReply},
- *       {@link Outcome.NotSent}, {@link Outcome.Failed}, or an {@link Outcome.Expired} that the
- *       exchange's own I/O noticed at the deadline) is delivered on the exchange's own I/O thread,
+ *       {@link Outcome.NotSent}, {@link Outcome.Failed}) is delivered on the exchange's own I/O thread,
  *       after its socket is closed and after it has stopped counting as a call in flight;
- *   <li>an {@link Outcome.Expired} the timer decided is delivered on a thread of its own (a new
- *       virtual thread where the JVM has them, otherwise a thread of the transport's unbounded
- *       completion pool), so a listener that blocks holds no thread another call needs;
+ *   <li>an {@link Outcome.Expired} is delivered on a thread that is not counted in flight: a new
+ *       virtual thread where the JVM has them, otherwise, or when that cannot begin at once because
+ *       others compute on every carrier, the one thread that ends calls. That one must stay free, and
+ *       {@link OutcomeListener#onOutcome(Outcome, Ender)} says so. A listener that does not ask, and
+ *       blocks, has further threads added beside it, up to a bound;
+ *   <li>an {@link Outcome.Refused} is delivered on the thread that called {@code start}, before
+ *       {@code start} returns;
  *   <li>an {@link Outcome.Aborted} is delivered on the thread that called {@link
  *       Exchange#abort()}, before {@code abort} returns.
  * </ul>
@@ -36,8 +39,9 @@ public interface Transport {
    * be written, or a header the transport writes itself ({@code Host}, {@code Content-Length},
    * {@code Connection}, {@code Transfer-Encoding} and the like) throws {@link
    * IllegalArgumentException} before any I/O, and then no outcome is delivered and no attempt is
-   * observed. A deadline already past is not refused: the exchange ends {@link Outcome.Expired}
-   * with no attempt made.
+   * observed. A deadline already past is not refused, at overload either: the exchange ends {@link
+   * Outcome.Expired} before this returns, with no attempt made. Otherwise, when no thread can be had, or
+   * ended calls' callbacks have waited too long for one, it ends {@link Outcome.Refused} at once.
    *
    * @param request what to send, where, and by when
    * @param listener receives the exchange's one outcome

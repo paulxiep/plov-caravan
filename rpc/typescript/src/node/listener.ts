@@ -33,7 +33,7 @@ export interface Listener {
   drain(): void;
 }
 
-/** Owns what `plan` serves and binds its address. Rejects with Node's error, owning nothing, when the address cannot be bound. */
+/** Binds the address of `plan`, then owns what it serves. Rejects with Node's error, having owned nothing, when the address cannot be bound. */
 export async function openListener(plan: ServingPlan, report: (error: unknown) => void, limits: ListenerLimits = LISTENER_LIMITS): Promise<Listener> {
   const { bind } = plan.snapshot;
   if (bind === null) throw new Error("caravan-rpc: there is no address to bind");
@@ -62,7 +62,6 @@ export async function openListener(plan: ServingPlan, report: (error: unknown) =
   server.on("checkContinue", answer);
   server.on("checkExpectation", answer);
 
-  const release = plan.own();
   const closeWhenDone = (): void => {
     if (state !== "draining" || held > 0 || closing) return;
     closing = true;
@@ -74,20 +73,19 @@ export async function openListener(plan: ServingPlan, report: (error: unknown) =
     });
   };
 
-  try {
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen({ host: bind.host.replace(/^\[(.*)\]$/, "$1"), port: bind.port }, () => {
-        server.off("error", reject);
-        // A connection that could not be accepted; the others go on.
-        server.on("error", report);
-        resolve();
-      });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen({ host: bind.host.replace(/^\[(.*)\]$/, "$1"), port: bind.port }, () => {
+      server.off("error", reject);
+      // A connection that could not be accepted; the others go on.
+      server.on("error", report);
+      resolve();
     });
-  } catch (caught) {
-    release();
-    throw caught;
-  }
+  });
+  // Only a bound address serves, and serving once begun is never undone: after a
+  // failed bind the role still decides whose a call is. No connection is accepted
+  // before this: those come in a later turn of the event loop.
+  const release = plan.own();
   const bound = server.address();
   const port = typeof bound === "object" && bound !== null ? bound.port : bind.port;
   return {

@@ -11,8 +11,10 @@ import java.net.ProtocolException;
 import java.net.Proxy;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
-import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 
@@ -33,15 +35,28 @@ final class Call implements Exchange, Runnable {
   private final HttpTransport transport;
   private final PeerAddress peer;
   private final byte[] requestHead;
-  private final byte[] body;
+  private volatile byte[] body; // let go when it has been written or the call has ended
   private final long deadline;
   private final AttemptObserver observer;
-  private final OutcomeListener listener;
-  private final AtomicBoolean ended = new AtomicBoolean();
+  private volatile OutcomeListener listener; // let go when it has been told
+
+  private static final int OPEN = 0;
+  private static final int WRITING = 1; // or past it: the request may have arrived
+  private static final int ENDED = 2;
+  private final AtomicInteger state = new AtomicInteger(OPEN);
   private volatile Stage stage = Stage.QUEUED;
   private volatile Socket socket;
   private volatile ResponseHead responseHead;
-  private volatile ScheduledFuture<?> timer;
+  private volatile Timer.Task timer;
+  private volatile Thread io;
+  private volatile boolean outside; // the I/O thread is in code that is not the transport's: a name lookup, the observer
+  private final AtomicBoolean closing = new AtomicBoolean(); // by the deadline, once
+  private final AtomicBoolean slot = new AtomicBoolean(true); // to give back, once it runs
+  private volatile boolean over; // the I/O thread is done with this call
+  volatile Admission.Launch launch; // the attempt that runs or will
+  volatile long place; // among the calls waiting for a slot
+  private volatile Stage endedAt; // by the deadline
+  private volatile Delivery delivery; // the deadline's, for this call's I/O thread to make if no other has
 
   Call(HttpTransport transport, PeerAddress peer, byte[] requestHead, Request request, OutcomeListener listener) {
     this.transport = transport;
@@ -54,15 +69,15 @@ final class Call implements Exchange, Runnable {
   }
 
   /** Keeps the deadline's timer task, so the exchange can cancel it when it ends first. */
-  void arm(ScheduledFuture<?> task) {
+  void arm(Timer.Task task) {
     timer = task;
-    if (ended.get()) {
-      task.cancel(false);
+    if (!isLive()) {
+      task.cancel();
     }
   }
 
   boolean isLive() {
-    return !ended.get();
+    return state.get() != ENDED;
   }
 
   /**
@@ -71,48 +86,94 @@ final class Call implements Exchange, Runnable {
    * outcome to the timer, which fires at that time.
    */
   private boolean mayProceed() {
-    return !ended.get() && System.nanoTime() - deadline < 0;
+    return isLive() && System.nanoTime() - deadline < 0;
   }
 
   @Override
   public boolean abort() {
-    if (!ended.compareAndSet(false, true)) {
+    Stage at = end();
+    if (at == null) {
+      closeSocket(); // whoever decided may not have come to it yet
       return false;
     }
-    Outcome outcome = new Outcome.Aborted(stage);
+    Outcome outcome = new Outcome.Aborted(at);
+    body = null;
     closeSocket();
     cancelTimer();
     transport.admission().forget(this);
+    followUp();
     deliver(outcome);
     return true;
   }
 
-  /** The deadline, on the timer thread: win, close, hand on. */
+  /** The deadline, on the timer thread: win, hand on. Run again when it ran out of heap. */
   void expire() {
-    if (!ended.compareAndSet(false, true)) {
-      return;
+    boolean virtual = transport.usesVirtualThreads();
+    Delivery d = delivery;
+    if (d == null) {
+      d =
+          new Delivery(
+              thread -> {
+                if (!virtual) {
+                  closeAtDeadline(); // cheap: it wakes a platform thread
+                }
+                deliver(new Outcome.Expired(endedAt, endedAt == Stage.BODY ? responseHead : null), thread);
+              });
+      Stage at = end();
+      if (at == null) {
+        return;
+      }
+      endedAt = at;
+      delivery = d; // before the socket closes, which wakes the I/O thread
+      body = null;
     }
-    Stage at = stage;
-    Outcome outcome = new Outcome.Expired(at, at == Stage.BODY ? responseHead : null);
-    closeSocket();
-    transport.complete(
-        () -> {
-          transport.admission().forget(this);
-          deliver(outcome);
-        });
+    if (!d.isTaken()) {
+      transport.admission().forget(this);
+      transport.complete(d, this::closeAtDeadline);
+    }
   }
 
-  /** No thread could be had to run the exchange. */
-  void notStarted(RuntimeException cause) {
-    if (ended.compareAndSet(false, true)) {
+  private void closeAtDeadline() {
+    if (closing.compareAndSet(false, true)) {
+      closeSocket();
+      followUp();
+    }
+  }
+
+  /**
+   * Ends the call, if nothing has: the stage it had reached, or null. Beginning to write is decided
+   * on the same state, so a call that ended before it never writes and one that ended after it is
+   * never said to have sent nothing.
+   */
+  private Stage end() {
+    int was = state.getAndSet(ENDED);
+    if (was == ENDED) {
+      return null;
+    }
+    Stage at = stage;
+    return was == WRITING && !at.requestMayHaveArrived() ? Stage.WRITE : at;
+  }
+
+  /** The call was made after its deadline: ended on the caller's thread, before the caller has it. */
+  void expireUnsent() {
+    if (end() != null) {
+      body = null;
+      deliver(new Outcome.Expired(Stage.QUEUED, null));
+    }
+  }
+
+  /** The call cannot be taken: ended on the caller's thread, before the caller has it. */
+  void refuse(String why, Throwable cause) {
+    if (end() != null) {
       cancelTimer();
-      Outcome outcome = new Outcome.NotSent(Stage.QUEUED, new IOException("no thread to run the call", cause));
-      transport.complete(() -> deliver(outcome));
+      body = null;
+      deliver(new Outcome.Refused(why, cause));
     }
   }
 
   @Override
   public void run() {
+    io = Thread.currentThread();
     transport.ioStarted();
     Outcome outcome = null;
     boolean decided = false;
@@ -122,21 +183,31 @@ final class Call implements Exchange, Runnable {
           outcome = exchange();
         } catch (IOException e) {
           outcome = failure(e);
-        } catch (RuntimeException | Error e) {
+        } catch (Throwable e) {
           outcome = failure(new IOException("unexpected failure in the transport", e));
         }
       }
-      decided = outcome != null && ended.compareAndSet(false, true);
+      decided = outcome != null && end() != null;
       closeSocket();
       if (decided) {
+        body = null;
         cancelTimer(); // otherwise the timer is still to decide, or another way already has
       }
     } finally {
+      over = true;
+      io = null;
       transport.ioEnded();
-      transport.admission().release();
+      giveBack();
     }
     if (decided) {
-      deliver(outcome);
+      if (outcome instanceof Outcome.Expired && !transport.usesVirtualThreads()) {
+        Outcome expired = outcome; // these threads are not bounded, and callbacks would keep them
+        Deliveries.end(new Delivery(thread -> deliver(expired, thread)));
+      } else {
+        deliver(outcome);
+      }
+    } else if (delivery != null && transport.usesVirtualThreads()) {
+      delivery.run(Deliveries.OWN_THREAD); // free now, if nobody has
     }
   }
 
@@ -148,17 +219,26 @@ final class Call implements Exchange, Runnable {
       return null;
     }
     stage = Stage.LOOKUP;
-    InetAddress address = transport.settings().resolver().resolve(peer.host());
+    InetAddress address;
+    outside = true;
+    try {
+      address = transport.settings().resolver().resolve(peer.host());
+    } finally {
+      outside = false;
+    }
     if (!mayProceed()) {
       return null; // the deadline or an abort came during the lookup: no observer, no connection
     }
     InetSocketAddress to = new InetSocketAddress(address, peer.port());
     stage = Stage.CONNECT;
     if (observer != null) {
+      outside = true;
       try {
         observer.beforeConnect(to);
-      } catch (RuntimeException e) {
+      } catch (Throwable e) { // a language without checked exceptions throws any
         throw new IOException("the attempt observer failed", e);
+      } finally {
+        outside = false;
       }
     }
     s.setTcpNoDelay(true);
@@ -168,13 +248,18 @@ final class Call implements Exchange, Runnable {
       stage = Stage.TLS;
       io = handshake(s);
     }
+    byte[] content = body;
+    if (!state.compareAndSet(OPEN, WRITING)) {
+      return null; // ended before anything was written
+    }
     stage = Stage.WRITE;
     IOException writeFailure = null;
     try {
       OutputStream out = new BufferedOutputStream(io.getOutputStream(), 16 * 1024);
       out.write(requestHead);
-      out.write(body);
+      out.write(content);
       out.flush();
+      body = null;
     } catch (IOException e) {
       if (!isLive()) {
         return null;
@@ -277,20 +362,70 @@ final class Call implements Exchange, Runnable {
         s.close();
       } catch (IOException e) {
         // closing is all that is asked; a failure to close leaves nothing to do
+      } catch (OutOfMemoryError noThread) {
+        // closed; its reader is woken by follow()
       }
     }
   }
 
+  private void followUp() {
+    if (transport.usesVirtualThreads() && launch != null && !over) {
+      follow(50);
+    }
+  }
+
+  /**
+   * On virtual threads: sees that a call that has ended gives its slot back. When the JVM can start
+   * no carrier, the JDK can lose the wake-up of a virtual thread (a closed socket's, a read
+   * timeout's) for good. So the thread is woken again, and after a second its slot is given back
+   * without it: its socket is closed, and what is left is a parked virtual thread. One that is in a
+   * name lookup or in the attempt observer has lost nothing, and keeps its slot until it returns.
+   */
+  private void follow(long afterMs) {
+    IoThreads.HELPER.schedule(
+        () -> {
+          if (over || transport.admission().withdraw(this)) {
+            return;
+          }
+          if (afterMs >= 500 && !outside) {
+            giveBack();
+            return;
+          }
+          try {
+            LockSupport.unpark(io);
+          } catch (OutOfMemoryError noThread) {
+            // tried again below
+          }
+          IoThreads.startVirtual(() -> {}); // the JVM looks for carriers again
+          follow(Math.min(2 * afterMs, 500));
+        },
+        afterMs,
+        TimeUnit.MILLISECONDS);
+  }
+
+  /** Gives the slot back, once. */
+  private void giveBack() {
+    if (slot.compareAndSet(true, false)) {
+      transport.admission().release();
+    }
+  }
+
   private void cancelTimer() {
-    ScheduledFuture<?> t = timer;
+    Timer.Task t = timer;
     if (t != null) {
-      t.cancel(false);
+      t.cancel();
     }
   }
 
   private void deliver(Outcome outcome) {
+    deliver(outcome, Deliveries.OWN_THREAD);
+  }
+
+  private void deliver(Outcome outcome, Ender thread) {
+    OutcomeListener to = listener;
+    listener = null; // whoever ended the call is the only one here
     try {
-      listener.onOutcome(outcome);
+      to.onOutcome(outcome, thread);
     } catch (Throwable t) {
       Thread self = Thread.currentThread();
       self.getUncaughtExceptionHandler().uncaughtException(self, t);

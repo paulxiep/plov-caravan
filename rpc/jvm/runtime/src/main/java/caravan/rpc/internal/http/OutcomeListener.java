@@ -14,4 +14,15 @@ public interface OutcomeListener {
    *     listener's own
    */
   void onOutcome(Outcome outcome);
+
+  /**
+   * The same, for a listener that runs the application's functions: it is told what the calling
+   * thread may do about them.
+   *
+   * @param outcome how the exchange ended
+   * @param thread the calling thread
+   */
+  default void onOutcome(Outcome outcome, Ender thread) {
+    onOutcome(outcome);
+  }
 }

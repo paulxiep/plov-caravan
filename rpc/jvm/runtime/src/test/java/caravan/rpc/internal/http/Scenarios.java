@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -100,6 +101,8 @@ final class Scenarios {
         new Scenario("held.abort", Scenarios::heldAbort),
         new Scenario("held.after-reply", Scenarios::heldAfterReply),
         new Scenario("held.twenty-on-platform-threads", Scenarios::heldManyPlatform),
+        new Scenario("held.by-computing-after-deadline", env -> heldByComputing(env, false)),
+        new Scenario("held.by-computing-after-reply", env -> heldByComputing(env, true)),
         // TLS
         new Scenario("tls.trusted", Scenarios::tlsTrusted),
         new Scenario("tls.stalled-handshake", Scenarios::tlsStalledHandshake),
@@ -549,9 +552,9 @@ final class Scenarios {
       Recorder r = Recorder.plain();
       long now = System.nanoTime();
       env.auto.start(env.request(p.uri(), id, Env.SMALL, now, -1), r);
-      Outcome o = r.await(1000);
+      Outcome o = r.await(0); // told before start returned
       check(o instanceof Outcome.Expired e && e.stage() == Stage.QUEUED, "expected Expired at QUEUED, got " + o);
-      check(!r.thread().equals(Thread.currentThread().getName()) && !r.thread().equals(timerThread()), "delivered on " + r.thread());
+      check(r.thread().equals(Thread.currentThread().getName()), "delivered on " + r.thread());
       settle();
       String got = counts(env, id, p);
       expectCounts(got, "0,0,0");
@@ -900,6 +903,47 @@ final class Scenarios {
       } finally {
         a.release();
       }
+    }
+  }
+
+  /**
+   * As many listeners as the JVM has processors compute, on the threads their outcomes came on: on
+   * virtual threads that is every carrier, which only blocking gives back. Another call still ends on time.
+   */
+  static String heldByComputing(Env env, boolean replied) throws Exception {
+    int n = Runtime.getRuntime().availableProcessors();
+    AtomicInteger computing = new AtomicInteger();
+    AtomicBoolean stop = new AtomicBoolean();
+    try (FaultPeer pa = FaultPeer.start(replied ? DELIVER : HOLD_AFTER_REQUEST);
+        FaultPeer pb = FaultPeer.start(HOLD_AFTER_REQUEST)) {
+      long t0 = System.nanoTime();
+      for (int i = 0; i < n; i++) {
+        env.auto.start(env.request(pa.uri(), env.next(), Env.SMALL, t0, replied ? 3000 : 300), o -> {
+          computing.incrementAndGet();
+          long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+          while (!stop.get() && System.nanoTime() < until) {
+            Thread.onSpinWait();
+          }
+          computing.decrementAndGet();
+        });
+      }
+      long begun = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+      while (computing.get() < n && System.nanoTime() < begun) {
+        Thread.sleep(1);
+      }
+      check(computing.get() == n, computing.get() + " of " + n + " listeners compute");
+      Recorder b = Recorder.plain();
+      long t1 = System.nanoTime();
+      env.auto.start(env.request(pb.uri(), env.next(), Env.SMALL, t1, 300), b);
+      Outcome o = b.await(6000);
+      int still = computing.get();
+      check(o instanceof Outcome.Expired, "B: expected Expired, got " + o);
+      long late = onTime("B", t1 + TimeUnit.MILLISECONDS.toNanos(300), b.at());
+      check(still == n, "only " + still + " of " + n + " listeners still computed when B ended");
+      check(!b.thread().equals(timerThread()), "B was delivered on the timer thread");
+      return "computing=" + n + " B_lateMs=" + late + " B_thread=" + b.thread();
+    } finally {
+      stop.set(true);
     }
   }
 
