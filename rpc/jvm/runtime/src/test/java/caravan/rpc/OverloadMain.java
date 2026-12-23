@@ -38,7 +38,7 @@ final class OverloadMain {
   /** 200 functions on combined futures: they hold every thread there is for them, and more wait. */
   private static void combined(HeldCalls held, Map<String, Object> facts) throws Exception {
     held.computeOnEveryCarrier();
-    long due = HeldCalls.inMs(700);
+    long due = HeldCalls.inMs(3000);
     for (int i = 0; i < 200; i++) {
       Runnable function = held.holding();
       CompletableFuture.allOf(held.call(due)).whenComplete((r, e) -> function.run());
@@ -51,7 +51,7 @@ final class OverloadMain {
   /** 11,000 functions on the calls themselves: more than 10,000 of them wait for over a second. */
   private static void callbacks(HeldCalls held, Map<String, Object> facts) throws Exception {
     held.computeOnEveryCarrier();
-    long due = HeldCalls.inMs(3500);
+    long due = HeldCalls.inMs(8000);
     for (int i = 0; i < 11_000; i++) {
       Runnable function = held.holding();
       CompletableFuture<Void> call = held.call(due);
@@ -90,7 +90,7 @@ final class OverloadMain {
   /** 64 functions hold a thread each and none waits. */
   private static void noneWaiting(HeldCalls held, Map<String, Object> facts) throws Exception {
     held.computeOnEveryCarrier();
-    long due = HeldCalls.inMs(500);
+    long due = HeldCalls.inMs(2000);
     for (int i = 0; i < 64; i++) {
       Runnable function = held.holding();
       CompletableFuture.allOf(held.call(due)).whenComplete((r, e) -> function.run());

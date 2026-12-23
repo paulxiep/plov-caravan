@@ -402,6 +402,8 @@ docker run --rm -v "$PWD":/src -v "$HOME/.m2":/root/.m2 -w /src/rpc/jvm "$MAVEN"
 
 The tests read the shared case files where they are in the repository (`conformance/vectors/*.json`, `conformance/wire/testdata/canonical/`, `testdata/interface/`, `conformance/testdata/descriptions/`, `testdata/wagons/java-heads.json`, `conformance/consumers/typescript/billing.interface.json`), so run them from a checkout. Some runtime tests start JVMs of their own with the build's JDK (the counts of each remote call in a clean JVM and in one started with the JDK's HTTP retry properties; the first remote call of a fresh JVM) and open sockets on the loopback address only. The generator's tests compile generated files with the JDK's compiler in process, at `--release 17` with `-Xlint:all -Werror`. The build refuses a runtime dependency of any scope but `test` (the enforcer's `no-runtime-dependency` rule), and two builds of one tree give the same jar bytes (`project.build.outputTimestamp` is fixed).
 
+The test classes run in alphabetical order on every machine (`surefire.runOrder` in `pom.xml`); Surefire's own default is the order in which the file system lists them, which differs between machines. To find a test class that depends on another having run or not, add `-Dsurefire.runOrder=reversealphabetical` or `-Dsurefire.runOrder=random`.
+
 To build with no network, resolve the build's plug-ins and test dependencies once, then build offline. `go-offline` does not fetch what Surefire resolves only when tests run (the JUnit Platform provider and launcher), so those are fetched by name:
 
 ```sh

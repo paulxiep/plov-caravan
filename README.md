@@ -290,6 +290,10 @@ The full verification suite runs inside a pinned Linux container (`Dockerfile.de
 # Run the complete verification gate (Go wire + conformance + Python + Rust + TypeScript + JVM + the SDK pairings + start-up pair cases + compiler tests)
 docker compose -f compose.dev.yaml run --build --rm verify
 
+# If it fails: print the logs of the services, before the clean-up removes them (the command above prints only the
+# output of `verify`, and not why a service that it waits for failed)
+docker compose -f compose.dev.yaml logs --no-color --timestamps
+
 # Run the JVM SDK as process 1 of a container with no capability, and read the exit status of every stop signal
 # (it uses the volume the verification filled, so it runs before the clean-up; it only drives the docker CLI)
 sh conformance/jvm-process-one.sh caravan-dev

@@ -24,6 +24,8 @@
   </modules>
 
   <properties>
+    <!-- One order of the test classes on every machine. The default is the order in which the file system lists them. -->
+    <surefire.runOrder>alphabetical</surefire.runOrder>
     <!-- Artifacts are Java 17 bytecode, whatever JDK builds them. -->
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>

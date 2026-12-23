@@ -47,6 +47,8 @@ final class HeldCalls implements AutoCloseable {
     }
   }
 
+  /** The thread that makes the calls and attaches the functions. */
+  private final Thread maker = Thread.currentThread();
   final RawPeer silent = new RawPeer(RawPeer.stall());
   final RawPeer answering = new RawPeer(RawPeer.reply(RawPeer.ok200("{\"ok\":true,\"result\":null}")));
   final Caravan rpc = Caravan.inProcess().maxCallsInFlight(1);
@@ -137,11 +139,20 @@ final class HeldCalls implements AutoCloseable {
     });
   }
 
-  /** One more function of the application: counted, and its thread's name kept without the number. */
+  /**
+   * One more function of the application: counted, and its thread's name kept without the number. A function attached to a
+   * call that has ended runs at once, on the thread that attaches it: then the calls were made too slowly for the case, and
+   * the JVM ends here and says so. Otherwise the function would hold the only thread that can let it go.
+   */
   Runnable counted(Runnable work) {
     AtomicInteger ran = new AtomicInteger();
     runs.add(ran);
     return () -> {
+      if (Thread.currentThread() == maker) {
+        System.out.println("the calls were made too slowly for this case: one had ended before its function was attached");
+        System.out.flush();
+        Runtime.getRuntime().halt(3);
+      }
       ran.incrementAndGet();
       threads.add(Thread.currentThread().getName().replaceAll("\\d+$", "N"));
       begun.incrementAndGet();

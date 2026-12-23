@@ -27,10 +27,10 @@ final class HeldCallbacksMain {
           deadlines(held, facts, 600, true, true, true);
           break;
         case "state":
-          state(held, facts, 64);
+          state(held, facts, 64, 4000);
           break;
         case "state-waiting":
-          state(held, facts, 300);
+          state(held, facts, 300, 500);
           break;
         case "one":
           oneHeld(held, facts, "free", false);
@@ -67,7 +67,7 @@ final class HeldCallbacksMain {
 
   /** Calls that end together, each with a function on itself and one on {@code allOf} of it, which holds its thread if {@code holds}. */
   private static void together(HeldCalls held, Map<String, Object> facts, int calls, boolean holds) throws Exception {
-    long due = HeldCalls.inMs(2000);
+    long due = HeldCalls.inMs(5000);
     for (int i = 0; i < calls; i++) {
       CompletableFuture<Void> call = held.call(due);
       Runnable onCall = held.counted(() -> {});
@@ -97,7 +97,7 @@ final class HeldCallbacksMain {
       throws Exception {
     held.computeOnEveryCarrier();
     int kinds = (combined ? 1 : 0) + (callbacks ? 1 : 0) + (none ? 1 : 0);
-    long due = HeldCalls.inMs(1000);
+    long due = HeldCalls.inMs(4000);
     for (int i = 0; i < calls; i++) {
       CompletableFuture<Void> call = held.call(due);
       int kind = i % kinds + (combined ? 0 : 1);
@@ -131,17 +131,21 @@ final class HeldCallbacksMain {
     facts.put("threads", held.threads());
   }
 
-  /** All that can be asked of one more call, with {@code fillers} functions of each kind that hold the threads that run them or wait for one. */
-  private static void state(HeldCalls held, Map<String, Object> facts, int fillers) throws Exception {
+  /**
+   * All that can be asked of one more call, with {@code fillers} functions of each kind that hold the threads that run them or
+   * wait for one. They have {@code beginMs} to begin before the call ends. The call is made before any of them begins, as a new
+   * one may be refused by then.
+   */
+  private static void state(HeldCalls held, Map<String, Object> facts, int fillers, long beginMs) throws Exception {
     held.computeOnEveryCarrier();
-    long fillersDue = HeldCalls.inMs(800);
-    long due = HeldCalls.inMs(1300);
+    long fillersDue = HeldCalls.inMs(3000);
     for (int i = 0; i < fillers; i++) {
       Runnable onCombined = held.holding();
       CompletableFuture.allOf(held.call(fillersDue)).whenComplete((r, e) -> onCombined.run());
       Runnable onCall = held.holding();
       held.call(fillersDue).whenComplete((r, e) -> onCall.run());
     }
+    long due = fillersDue + TimeUnit.MILLISECONDS.toNanos(beginMs);
     CompletableFuture<Void> call = held.call(due);
     held.watch("call", call, due);
     held.watch("before-allOf", CompletableFuture.allOf(call), due);
@@ -151,7 +155,7 @@ final class HeldCallbacksMain {
     held.watch("before-thenCompose", call.thenCompose(r -> CompletableFuture.completedFuture("reached")), due);
     facts.put("madeInTime", System.nanoTime() - fillersDue < 0);
 
-    HeldCalls.await(call::isDone, 6000);
+    HeldCalls.await(call::isDone, 12_000);
     facts.put("waitingFunctions", held.functions() - held.begun.get());
     Map<String, Callable<?>> asks = new LinkedHashMap<>();
     asks.put("get", call::get);
@@ -192,7 +196,7 @@ final class HeldCallbacksMain {
 
   /** One call with 60 functions that hold their threads, each on {@code allOf} of it, and a copy attached before them all, which comes last. */
   private static void manyOnOne(HeldCalls held, Map<String, Object> facts) throws Exception {
-    long due = HeldCalls.inMs(500);
+    long due = HeldCalls.inMs(2000);
     CompletableFuture<Void> call = held.call(due);
     held.watch("call", call, due);
     held.watch("copy", call.copy(), due);
@@ -211,7 +215,7 @@ final class HeldCallbacksMain {
   /** One call with one function that holds its thread on {@code allOf} of it, attached between others; with {@code lateWaiter} a thread begins to wait after it. */
   private static void oneHeld(HeldCalls held, Map<String, Object> facts, String round, boolean lateWaiter) throws Exception {
     int before = held.begun.get();
-    long due = HeldCalls.inMs(300);
+    long due = HeldCalls.inMs(1500);
     String name = round + "-";
     CompletableFuture<Void> call = held.call(due);
     held.watch(name + "call", call, due);
@@ -238,7 +242,7 @@ final class HeldCallbacksMain {
     held.computeOnEveryCarrier();
     AtomicInteger timedOut = new AtomicInteger();
     AtomicInteger refused = new AtomicInteger();
-    long due = HeldCalls.inMs(600);
+    long due = HeldCalls.inMs(3000);
     for (int i = 0; i < 100; i++) {
       Runnable function = held.counted(() -> {
         try {

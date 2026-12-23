@@ -32,7 +32,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -44,16 +43,12 @@ import org.junit.jupiter.api.Test;
  * still waiting for a slot under a bound of one.
  */
 class EndingTheFutureTest {
+  /** Never shut down: {@link #WAYS} hands it to other test classes too. Its threads are daemons and end when idle. */
   private static final ExecutorService EXECUTOR = Executors.newCachedThreadPool(runnable -> {
     Thread thread = new Thread(runnable, "ending-test");
     thread.setDaemon(true);
     return thread;
   });
-
-  @AfterAll
-  static void stop() {
-    EXECUTOR.shutdownNow();
-  }
 
   /** Each method that can complete the future from outside, by its signature, and a way to call it. */
   static final Map<String, Consumer<CompletableFuture<Void>>> WAYS = new LinkedHashMap<>();

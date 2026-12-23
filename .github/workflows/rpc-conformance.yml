@@ -39,6 +39,12 @@ jobs:
       - name: Check the JVM SDK as process 1 of a container
         run: sh conformance/jvm-process-one.sh caravan-dev
 
+      # `docker compose run` prints only the output of `verify`. A service that `verify` waits for fails without a word,
+      # and the clean-up removes its container, so its log is printed here first.
+      - name: Print the logs of the services
+        if: failure()
+        run: docker compose -f compose.dev.yaml logs --no-color --timestamps
+
       - name: Clean up Compose verification resources
         if: always()
         run: docker compose -f compose.dev.yaml down -v --rmi local
