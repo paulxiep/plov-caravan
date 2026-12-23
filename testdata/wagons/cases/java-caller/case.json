@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "A generated Java caller gives no row and no diagnostic when its description matches."
+}

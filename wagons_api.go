@@ -10,7 +10,7 @@ import (
 )
 
 // ListWagons lists the wagons declared in the Python, Rust, TypeScript,
-// JavaScript and Go source below opts.Dir of root, by the rules of wire/wagons.md. It
+// JavaScript, Go and Java source below opts.Dir of root, by the rules of wire/wagons.md. It
 // only reads files: it runs nothing, builds nothing and uses no network.
 //
 // Anything wrong with the tree, the starting directory included, is a

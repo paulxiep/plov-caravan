@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The conformance drivers of the JVM SDK: a client driver per caller version of Conformance, the start-up pair
+     caller, the start-up fixture
+     and the described server, these two over the provider of 1.2.0. The SDK is used as an
+     author uses it: the runtime is the one dependency, and the generator, a program and no part of the
+     application, is fetched beside the project and run to write each version's caller from the description in
+     conformance/testdata/descriptions. The generated files go to src/main/java/conformance/generated, which
+     the repository ignores, and are written again by every build; the folders must exist first, as callers.sh
+     makes them. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>build.caravanserai.conformance</groupId>
+  <artifactId>conformance-driver-jvm</artifactId>
+  <version>0.1.0</version>
+
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
+    <caravan.version>0.1.0</caravan.version>
+    <generator.dir>${project.build.directory}/generator</generator.dir>
+    <generated.dir>${project.basedir}/src/main/java/conformance/generated</generated.dir>
+    <descriptions.dir>${project.basedir}/../../testdata/descriptions</descriptions.dir>
+    <generator.classpath>${generator.dir}/caravan-rpc-generator-${caravan.version}.jar:${generator.dir}/caravan-rpc-${caravan.version}.jar</generator.classpath>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.junit</groupId>
+        <artifactId>junit-bom</artifactId>
+        <version>6.1.3</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <dependencies>
+    <dependency>
+      <groupId>build.caravanserai</groupId>
+      <artifactId>caravan-rpc</artifactId>
+      <version>${caravan.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <version>3.5.0</version>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.16.0</version>
+        <configuration>
+          <compilerArgs>
+            <arg>-Xlint:all</arg>
+            <arg>-Werror</arg>
+          </compilerArgs>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.7.0</version>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <version>3.11.0</version>
+        <executions>
+          <execution>
+            <id>fetch-generator</id>
+            <phase>initialize</phase>
+            <goals>
+              <goal>copy</goal>
+            </goals>
+            <configuration>
+              <artifactItems>
+                <artifactItem>
+                  <groupId>build.caravanserai</groupId>
+                  <artifactId>caravan-rpc-generator</artifactId>
+                  <version>${caravan.version}</version>
+                </artifactItem>
+                <artifactItem>
+                  <groupId>build.caravanserai</groupId>
+                  <artifactId>caravan-rpc</artifactId>
+                  <version>${caravan.version}</version>
+                </artifactItem>
+              </artifactItems>
+              <outputDirectory>${generator.dir}</outputDirectory>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
+      <!-- One generated caller per description, each in a package of its own; the generator ends the process
+           with an exit status, so it runs in a process of its own (exec:exec). -->
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <version>3.8.0</version>
+        <configuration>
+          <executable>java</executable>
+        </configuration>
+        <executions>
+          <execution>
+            <id>generate-caller-1.1.0</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <arguments>
+                <argument>-classpath</argument>
+                <argument>${generator.classpath}</argument>
+                <argument>caravan.rpc.generator.Main</argument>
+                <argument>generate</argument>
+                <argument>--caller</argument>
+                <argument>--package</argument>
+                <argument>conformance.generated.caller_1_1_0</argument>
+                <argument>--output</argument>
+                <argument>${generated.dir}/caller_1_1_0</argument>
+                <argument>${descriptions.dir}/conformance-1.1.0.interface.json</argument>
+              </arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>generate-caller-1.2.0</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <arguments>
+                <argument>-classpath</argument>
+                <argument>${generator.classpath}</argument>
+                <argument>caravan.rpc.generator.Main</argument>
+                <argument>generate</argument>
+                <argument>--caller</argument>
+                <argument>--package</argument>
+                <argument>conformance.generated.caller_1_2_0</argument>
+                <argument>--output</argument>
+                <argument>${generated.dir}/caller_1_2_0</argument>
+                <argument>${descriptions.dir}/conformance-1.2.0.interface.json</argument>
+              </arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>generate-caller-1.3.0</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <arguments>
+                <argument>-classpath</argument>
+                <argument>${generator.classpath}</argument>
+                <argument>caravan.rpc.generator.Main</argument>
+                <argument>generate</argument>
+                <argument>--caller</argument>
+                <argument>--package</argument>
+                <argument>conformance.generated.caller_1_3_0</argument>
+                <argument>--output</argument>
+                <argument>${generated.dir}/caller_1_3_0</argument>
+                <argument>${descriptions.dir}/conformance-1.3.0.interface.json</argument>
+              </arguments>
+            </configuration>
+          </execution>
+          <!-- The provider of 1.2.0, which the start-up fixture and the described server serve. -->
+          <execution>
+            <id>generate-provider-1.2.0</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <arguments>
+                <argument>-classpath</argument>
+                <argument>${generator.classpath}</argument>
+                <argument>caravan.rpc.generator.Main</argument>
+                <argument>generate</argument>
+                <argument>--package</argument>
+                <argument>conformance.generated.provider_1_2_0</argument>
+                <argument>--output</argument>
+                <argument>${generated.dir}/provider_1_2_0</argument>
+                <argument>${descriptions.dir}/conformance-1.2.0.interface.json</argument>
+              </arguments>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

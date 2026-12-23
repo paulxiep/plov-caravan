@@ -6,6 +6,7 @@ Fixtures for the wagon list, format `build.caravanserai.wagons` ([`wire/wagons.m
 |---|---|
 | `schema/accept/`, `schema/reject/` | Records the schema must accept, and records it must refuse, each wrong in one way its name states |
 | `cases/<name>/` | One scan: `tree/` is the source; `case.json` gives the scan; `expected.json` is the exact output |
+| `go-heads.json`, `java-heads.json` | Head vectors shared by the list's reader of a generated file's head and the SDK's generator: each has a `name`, a source and what it must give (a wagon, a caller, nothing, or the code of a finding, at a line and column); `java-heads.json` also has a `shows` line for each. An octal escape in a Java vector names a character, not a byte (`wire/wagons.md` §6.9) |
 
 ## A case
 

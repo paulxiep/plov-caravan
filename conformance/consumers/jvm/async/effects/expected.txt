@@ -1,0 +1,19 @@
+effects: Cats Effect is on this program's class path
+effects: building a remote call makes no attempt, opens no connection and runs no provider; run once it does one of each, the same value run twice two
+effects: building a call in this process runs no provider; run once it runs it once, the same value run twice twice, and nothing is sent
+effects: control: a future created outside the effect is a call already made, and the same comparison refuses it
+effects: in this process a declared error raised in the provider's effect is raised in the caller's, by type and with its details
+effects: in this process a void method is an IO of Unit, and took effect
+effects: over HTTP a declared error raised in the provider's effect is raised in the caller's, by type and with its details
+effects: over HTTP a void method is an IO of Unit, and took effect
+effects: over HTTP the provider receives the caller's trace context and no deadline: Wire 2 carries none, the caller keeps it
+effects: in this process the provider receives the caller's context as it is, deadline included
+effects: a call made after its deadline fails as RpcTransportError, timed out, and nothing is sent
+effects: a call whose deadline passes while the provider works fails the same way, its request written, and its connection closes
+effects: cancelling the fiber of a remote call closes its connection, as the peer sees it
+effects: the remote provider, already running, was not cancelled: it ran on to its end and nobody received its answer
+effects: a timeout on the effect of a remote call closes its connection too, and the remote provider runs on
+effects: cancelling the fiber of a call in this process cancels the provider's effect: its onCancel ran
+effects: while a call is held the drain waits for it, and health and a new call get 503
+effects: released, the held call is answered whole, and then the drain ends
+effects: the dispatcher closes after the drain has ended, and takes no effect any more

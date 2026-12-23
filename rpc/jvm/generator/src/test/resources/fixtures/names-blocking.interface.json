@@ -1,0 +1,39 @@
+{
+  "$defs": {
+    "Provider": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "Blocking": {}
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Blocking"
+      ],
+      "name": "block",
+      "params": [
+        {
+          "name": "p",
+          "schema": {
+            "$ref": "#/$defs/Provider"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Blocking",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

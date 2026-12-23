@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import { answersIn, callWith, head, HEALTH, Raw, sleep, until } from "./raw.ts";
 import { loadDist, readAnswer } from "./support.ts";
-import { load, runtimeModule, testHost, wagonProject } from "./wagons.ts";
+import { load, runtimeModule, testHost, wagonProject, testServer, wire } from "./wagons.ts";
 
 type ListenerModule = typeof import("../src/node/listener.ts");
 type ServingModule = typeof import("../src/serving.ts");
@@ -562,7 +562,7 @@ describe("the drain", () => {
 });
 
 describe("binding", () => {
-  test("an address in use: rejects with Node's error, owning nothing", async () => {
+  test("an address in use: rejects with Node's error, and owned nothing", async () => {
     const { port } = await start();
     const { host } = testHost({ CARAVAN_RPC_SHARED_SECRET: "secret" });
     const runtime = createRuntime(host);
@@ -579,7 +579,79 @@ describe("binding", () => {
       },
     };
     await assert.rejects(openListener(watched, host.report), (error: NodeJS.ErrnoException) => error.code === "EADDRINUSE");
-    assert.deepStrictEqual(owned, [true, false]);
+    assert.deepStrictEqual(owned, []);
+  });
+
+  describe("whose a call is, beside a start that fails", () => {
+    /** A runtime with the role `serve:Ledger`, a provider of its own and a live peer, and a port another server holds. */
+    async function process(role = "serve:Ledger") {
+      const taken = await start();
+      const peer = await testServer((_, response) => wire(response, { ok: true, result: null }));
+      after(() => peer.close());
+      const { host } = testHost({ CARAVAN_RPC_SHARED_SECRET: "secret", CARAVAN_RPC_ROLE: role, CARAVAN_RPC_PEER_LEDGER: peer.url });
+      const runtime = createRuntime(host);
+      let local = 0;
+      const nothing = (): void => {};
+      runtime.provide(Ledger as never, { add: nothing, clear: () => void (local += 1), listAll: nothing, touch: nothing } as never);
+      const client = () => runtime.client(Ledger as never) as { clear(): Promise<void> };
+      const saved = client();
+      const listen = (port: number): Promise<Listener> =>
+        openListener(prepare(runtimeInternals(runtime), { by: "serve", wagons: [Ledger], listen: { port, host: "127.0.0.1" } }), host.report);
+      return {
+        runtime,
+        listen,
+        fail: () => assert.rejects(listen(taken.port), (error: NodeJS.ErrnoException) => error.code === "EADDRINUSE"),
+        /** Where a client saved from the beginning and a new one call. */
+        async callees(): Promise<string[]> {
+          const callees: string[] = [];
+          for (const each of [saved, client()]) {
+            const before = [local, peer.requests.length] as const;
+            await each.clear();
+            callees.push(`${local - before[0]} local, ${peer.requests.length - before[1]} remote`);
+          }
+          return callees;
+        },
+      };
+    }
+    const LOCAL = ["1 local, 0 remote", "1 local, 0 remote"];
+    const REMOTE = ["0 local, 1 remote", "0 local, 1 remote"];
+
+    test("the role still decides after it; then a listener that is bound, until it closes", async () => {
+      const { listen, fail, callees } = await process();
+      assert.deepStrictEqual(await callees(), LOCAL);
+      await fail();
+      assert.deepStrictEqual(await callees(), LOCAL);
+      const listener = await listen(0);
+      assert.deepStrictEqual(await callees(), LOCAL);
+      await fail();
+      assert.deepStrictEqual(await callees(), LOCAL, "the listener that is bound still serves it");
+      listener.drain();
+      await listener.closed;
+      assert.deepStrictEqual(await callees(), REMOTE, "nothing serves it any more");
+      await fail();
+      assert.deepStrictEqual(await callees(), REMOTE);
+    });
+
+    test("with no role the peer is called after it, until a listener is bound", async () => {
+      const { listen, fail, callees } = await process("");
+      assert.deepStrictEqual(await callees(), REMOTE);
+      await fail();
+      assert.deepStrictEqual(await callees(), REMOTE);
+      const listener = await listen(0);
+      assert.deepStrictEqual(await callees(), LOCAL);
+      listener.drain();
+      await listener.closed;
+      assert.deepStrictEqual(await callees(), REMOTE);
+    });
+
+    test("a mount of the same interface keeps it, until it closes", async () => {
+      const { runtime, fail, callees } = await process();
+      const mount = runtime.mount([Ledger as never]);
+      await fail();
+      assert.deepStrictEqual(await callees(), LOCAL);
+      mount.close();
+      assert.deepStrictEqual(await callees(), REMOTE);
+    });
   });
 
   test("an IPv6 address keeps its brackets in the address a hook sees", async () => {

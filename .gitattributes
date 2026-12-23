@@ -48,3 +48,14 @@ conformance/wire/testdata/canonical/reject/** binary
 # there. The format document shows records in the same form.
 testdata/wagons/** text eol=lf
 wire/wagons.md text eol=lf
+
+# Generated Java is committed and a verifier step compares it byte for byte with
+# what the generator writes, which is LF only. The generator writes
+# `<Interface>.java` beside a description, with no suffix of its own to match on,
+# so the rule is by folder: every Java source of the SDK (its generator's expected
+# outputs among them) and of the JVM conformance drivers, and the whole of the
+# JVM consuming projects, whose scenario script edits their sources and
+# descriptions one line at a time, as the Rust consumer's does.
+rpc/jvm/**/*.java text eol=lf
+conformance/drivers/jvm/**/*.java text eol=lf
+conformance/consumers/jvm/** text eol=lf

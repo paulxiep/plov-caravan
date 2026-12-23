@@ -1,0 +1,5 @@
+{
+  "dir": ["."],
+  "exclude": [],
+  "shows": "Java marker faults at the @: a missing or extra argument and another output form give wagons.marker-malformed; a concatenation, a constant, a text block, a u escape and an unknown escape give wagons.marker-not-literal."
+}

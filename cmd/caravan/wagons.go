@@ -20,7 +20,7 @@ import (
 
 const wagonsUsage = `Usage: caravan wagons [--json] [--exclude <dir>]... [dir...]
 
-Lists the wagons that the Python, Rust, TypeScript, JavaScript and Go source
+Lists the wagons that the Python, Rust, TypeScript, JavaScript, Go and Java source
 below each directory declares, the current directory when none is given. It
 only reads files and needs no caravan.yaml.
 
@@ -34,8 +34,9 @@ Nothing is left out unless you exclude it. Usual exclusions:
   Rust     caravan wagons --exclude target .
   Node     caravan wagons --exclude node_modules --exclude dist .
   Go       caravan wagons --exclude vendor .
+  Java     caravan wagons --exclude target .   (Gradle: --exclude build)
 
-Every .ts, .js, .mjs and .go file (.d.ts, *_test.go, _*.go and .*.go excepted)
+Every .ts, .js, .mjs, .go and .java file (.d.ts, *_test.go, _*.go and .*.go excepted)
 is opened, whatever it is. A file over 4194304 bytes is not read and is an
 error, so a large file in a dependency or build directory makes the list incomplete:
 exclude them, as above.

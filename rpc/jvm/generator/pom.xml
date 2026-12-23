@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>build.caravanserai</groupId>
+    <artifactId>caravan-rpc-parent</artifactId>
+    <version>0.1.0</version>
+  </parent>
+
+  <artifactId>caravan-rpc-generator</artifactId>
+  <name>Caravan RPC generator</name>
+  <description>The generator of Caravan's JVM SDK: one Java file per interface description. A program the build runs, apart from the runtime.</description>
+
+  <dependencies>
+    <!-- The description reader and the JSON codec are the runtime's; the generator reads descriptions with them. -->
+    <dependency>
+      <groupId>build.caravanserai</groupId>
+      <artifactId>caravan-rpc</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <configuration>
+          <archive>
+            <manifest>
+              <!-- java -cp caravan-rpc-generator.jar:caravan-rpc.jar caravan.rpc.generator.Main generate … -->
+              <mainClass>caravan.rpc.generator.Main</mainClass>
+            </manifest>
+          </archive>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

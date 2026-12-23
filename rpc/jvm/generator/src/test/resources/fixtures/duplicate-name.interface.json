@@ -1,0 +1,35 @@
+{
+  "$defs": {
+    "Receipt": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "Receipt": {}
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Receipt"
+      ],
+      "name": "charge",
+      "params": [],
+      "result": {
+        "$ref": "#/$defs/Receipt"
+      }
+    }
+  ],
+  "name": "Billing",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

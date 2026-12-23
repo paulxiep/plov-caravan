@@ -86,7 +86,8 @@ func declare(ctx context.Context, descs *descriptions, f sourceFile, decl source
 	}
 	ref := wagons.Description{Path: p, Version: l.desc.Version.String(), Digest: l.desc.Digest}
 	if g := decl.Generated; g != nil && (g.Version != ref.Version || g.Digest != ref.Digest) {
-		return fail(diag.WagonsGeneratedStale, staleDescription(lit), "generate the module again"), nil
+		noun := cmp.Or(g.Noun, "module")
+		return fail(diag.WagonsGeneratedStale, staleDescription(lit, noun), "generate the "+noun+" again"), nil
 	}
 	if decl.Role == source.Calls {
 		return row{reference: &Reference{

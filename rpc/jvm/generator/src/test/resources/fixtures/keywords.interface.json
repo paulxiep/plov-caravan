@@ -1,0 +1,684 @@
+{
+  "$defs": {
+    "Fields": {
+      "additionalProperties": false,
+      "properties": {
+        "caravan": {
+          "type": "string"
+        },
+        "def": {
+          "type": "string"
+        },
+        "derives": {
+          "type": "string"
+        },
+        "end": {
+          "type": "string"
+        },
+        "export": {
+          "type": "string"
+        },
+        "exports": {
+          "type": "string"
+        },
+        "extension": {
+          "type": "string"
+        },
+        "given": {
+          "type": "string"
+        },
+        "implicit": {
+          "type": "string"
+        },
+        "java": {
+          "type": "string"
+        },
+        "javax": {
+          "type": "string"
+        },
+        "lazy": {
+          "type": "string"
+        },
+        "macro": {
+          "type": "string"
+        },
+        "match": {
+          "type": "string"
+        },
+        "module": {
+          "type": "string"
+        },
+        "object": {
+          "type": "string"
+        },
+        "open": {
+          "type": "string"
+        },
+        "opens": {
+          "type": "string"
+        },
+        "override": {
+          "type": "string"
+        },
+        "permits": {
+          "type": "string"
+        },
+        "provides": {
+          "type": "string"
+        },
+        "record": {
+          "type": "string"
+        },
+        "requires": {
+          "type": "string"
+        },
+        "scala": {
+          "type": "string"
+        },
+        "sealed": {
+          "type": "string"
+        },
+        "then": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "trait": {
+          "type": "string"
+        },
+        "transitive": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "uses": {
+          "type": "string"
+        },
+        "using": {
+          "type": "string"
+        },
+        "val": {
+          "type": "string"
+        },
+        "var": {
+          "type": "string"
+        },
+        "when": {
+          "type": "string"
+        },
+        "with": {
+          "type": "string"
+        },
+        "yield": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "caravan",
+        "def",
+        "derives",
+        "end",
+        "export",
+        "exports",
+        "extension",
+        "given",
+        "implicit",
+        "java",
+        "javax",
+        "lazy",
+        "macro",
+        "match",
+        "module",
+        "object",
+        "open",
+        "opens",
+        "override",
+        "permits",
+        "provides",
+        "record",
+        "requires",
+        "scala",
+        "sealed",
+        "then",
+        "to",
+        "trait",
+        "transitive",
+        "type",
+        "uses",
+        "using",
+        "val",
+        "var",
+        "when",
+        "with",
+        "yield"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "caravan",
+      "params": [
+        {
+          "name": "caravan",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "def",
+      "params": [
+        {
+          "name": "def",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "derives",
+      "params": [
+        {
+          "name": "derives",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "end",
+      "params": [
+        {
+          "name": "end",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "export",
+      "params": [
+        {
+          "name": "export",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "exports",
+      "params": [
+        {
+          "name": "exports",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "extension",
+      "params": [
+        {
+          "name": "extension",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "given",
+      "params": [
+        {
+          "name": "given",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "implicit",
+      "params": [
+        {
+          "name": "implicit",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "java",
+      "params": [
+        {
+          "name": "java",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "javax",
+      "params": [
+        {
+          "name": "javax",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "lazy",
+      "params": [
+        {
+          "name": "lazy",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "macro",
+      "params": [
+        {
+          "name": "macro",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "match",
+      "params": [
+        {
+          "name": "match",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "module",
+      "params": [
+        {
+          "name": "module",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "object",
+      "params": [
+        {
+          "name": "object",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "open",
+      "params": [
+        {
+          "name": "open",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "opens",
+      "params": [
+        {
+          "name": "opens",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "override",
+      "params": [
+        {
+          "name": "override",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "permits",
+      "params": [
+        {
+          "name": "permits",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "provides",
+      "params": [
+        {
+          "name": "provides",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "record",
+      "params": [
+        {
+          "name": "record",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "requires",
+      "params": [
+        {
+          "name": "requires",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "scala",
+      "params": [
+        {
+          "name": "scala",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "sealed",
+      "params": [
+        {
+          "name": "sealed",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "then",
+      "params": [
+        {
+          "name": "then",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "to",
+      "params": [
+        {
+          "name": "to",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "trait",
+      "params": [
+        {
+          "name": "trait",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "transitive",
+      "params": [
+        {
+          "name": "transitive",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "type",
+      "params": [
+        {
+          "name": "type",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "uses",
+      "params": [
+        {
+          "name": "uses",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "using",
+      "params": [
+        {
+          "name": "using",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "val",
+      "params": [
+        {
+          "name": "val",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "var",
+      "params": [
+        {
+          "name": "var",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "when",
+      "params": [
+        {
+          "name": "when",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "with",
+      "params": [
+        {
+          "name": "with",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    },
+    {
+      "name": "yield",
+      "params": [
+        {
+          "name": "yield",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Fields"
+      }
+    }
+  ],
+  "name": "Words",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

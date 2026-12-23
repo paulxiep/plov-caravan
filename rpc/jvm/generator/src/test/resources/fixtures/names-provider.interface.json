@@ -1,0 +1,39 @@
+{
+  "$defs": {
+    "Provider": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "charge",
+      "params": [
+        {
+          "name": "customer_id",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "p",
+          "schema": {
+            "$ref": "#/$defs/Provider"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Provider",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

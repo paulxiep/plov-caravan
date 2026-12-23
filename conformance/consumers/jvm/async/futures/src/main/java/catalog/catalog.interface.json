@@ -1,0 +1,110 @@
+{
+  "$defs": {
+    "Book": {
+      "additionalProperties": false,
+      "properties": {
+        "cover": {
+          "contentEncoding": "base64",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "subtitle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cover",
+        "id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "Listing": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    }
+  },
+  "errors": {
+    "AlreadyListed": {
+      "details": {
+        "$ref": "#/$defs/Listing"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "AlreadyListed"
+      ],
+      "name": "add",
+      "params": [
+        {
+          "name": "book",
+          "schema": {
+            "$ref": "#/$defs/Book"
+          }
+        }
+      ]
+    },
+    {
+      "name": "find",
+      "params": [
+        {
+          "name": "ids",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "items": {
+          "$ref": "#/$defs/Book"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "name": "restock",
+      "params": [
+        {
+          "name": "copies",
+          "schema": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "type": "object"
+      }
+    }
+  ],
+  "name": "Catalog",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

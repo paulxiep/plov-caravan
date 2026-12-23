@@ -1,0 +1,216 @@
+{
+  "$defs": {
+    "CallContext": {
+      "enum": [
+        "o"
+      ],
+      "type": "string"
+    },
+    "Deprecated": {
+      "enum": [
+        "o"
+      ],
+      "type": "string"
+    },
+    "Enum": {
+      "enum": [
+        "o"
+      ],
+      "type": "string"
+    },
+    "Invoker": {
+      "enum": [
+        "o"
+      ],
+      "type": "string"
+    },
+    "Long": {
+      "enum": [
+        "o"
+      ],
+      "type": "string"
+    },
+    "Object": {
+      "enum": [
+        "o"
+      ],
+      "type": "string"
+    },
+    "Opt": {
+      "additionalProperties": false,
+      "properties": {
+        "by_name": {
+          "additionalProperties": {
+            "$ref": "#/$defs/String"
+          },
+          "type": "object"
+        },
+        "items": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Long"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "by_name",
+        "items"
+      ],
+      "type": "object"
+    },
+    "Override": {
+      "enum": [
+        "o"
+      ],
+      "type": "string"
+    },
+    "Plumbing": {
+      "enum": [
+        "o"
+      ],
+      "type": "string"
+    },
+    "SafeVarargs": {
+      "enum": [
+        "o"
+      ],
+      "type": "string"
+    },
+    "String": {
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "type": "object"
+    },
+    "Void": {
+      "enum": [
+        "o"
+      ],
+      "type": "string"
+    },
+    "Wagon": {
+      "enum": [
+        "o"
+      ],
+      "type": "string"
+    }
+  },
+  "errors": {
+    "Exception": {
+      "details": {
+        "$ref": "#/$defs/String"
+      }
+    },
+    "RuntimeException": {
+      "details": {
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "errors": [
+        "Exception",
+        "RuntimeException"
+      ],
+      "name": "m",
+      "params": [
+        {
+          "name": "a",
+          "schema": {
+            "$ref": "#/$defs/String"
+          }
+        },
+        {
+          "name": "b",
+          "schema": {
+            "$ref": "#/$defs/Object"
+          }
+        },
+        {
+          "name": "c",
+          "schema": {
+            "$ref": "#/$defs/Override"
+          }
+        },
+        {
+          "name": "d",
+          "schema": {
+            "$ref": "#/$defs/Enum"
+          }
+        },
+        {
+          "name": "e",
+          "schema": {
+            "$ref": "#/$defs/Void"
+          }
+        },
+        {
+          "name": "f",
+          "schema": {
+            "$ref": "#/$defs/Long"
+          }
+        },
+        {
+          "name": "g",
+          "schema": {
+            "$ref": "#/$defs/CallContext"
+          }
+        },
+        {
+          "name": "h",
+          "schema": {
+            "$ref": "#/$defs/Wagon"
+          }
+        },
+        {
+          "name": "i",
+          "schema": {
+            "$ref": "#/$defs/Plumbing"
+          }
+        },
+        {
+          "name": "j",
+          "schema": {
+            "$ref": "#/$defs/Invoker"
+          }
+        },
+        {
+          "name": "k",
+          "schema": {
+            "$ref": "#/$defs/Deprecated"
+          }
+        },
+        {
+          "name": "l",
+          "schema": {
+            "$ref": "#/$defs/SafeVarargs"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/Opt"
+      }
+    }
+  ],
+  "name": "Record",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

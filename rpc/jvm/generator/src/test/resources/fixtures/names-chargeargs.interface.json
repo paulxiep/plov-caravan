@@ -1,0 +1,48 @@
+{
+  "$defs": {
+    "ChargeArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x"
+      ],
+      "type": "object"
+    },
+    "ChargeInput": {
+      "additionalProperties": false,
+      "properties": {
+        "y": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "y"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "charge",
+      "params": [
+        {
+          "name": "c",
+          "schema": {
+            "$ref": "#/$defs/ChargeArgs"
+          }
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/ChargeInput"
+      }
+    }
+  ],
+  "name": "ChargeArgs",
+  "schemaVersion": "0.1.0",
+  "version": "1.0.0"
+}

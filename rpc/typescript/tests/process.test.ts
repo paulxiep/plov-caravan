@@ -172,7 +172,8 @@ say("local", await client(Ledger).clear().then(() => "ran", (error: { name: stri
       const ended = await app.end();
       await new Promise((done) => taken.close(done));
       assert.deepStrictEqual(ended, { code: 0, signal: null });
-      assert.deepStrictEqual(app.lines, ["caught EADDRINUSE", "handlers 0 0", "local RpcTransportError"]);
+      // Nothing was served, so the role still decides: the interface is this process's own, whatever its peer.
+      assert.deepStrictEqual(app.lines, ["caught EADDRINUSE", "handlers 0 0", "local ran"]);
       quiet(app);
     });
   }

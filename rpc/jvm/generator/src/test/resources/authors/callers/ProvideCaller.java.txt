@@ -1,0 +1,9 @@
+package callers;
+
+final class ProvideCaller {
+  private ProvideCaller() {}
+
+  static void attempt(caravan.rpc.Caravan rpc, Object provider) {
+    rpc.provide(Billing.WAGON, provider);
+  }
+}

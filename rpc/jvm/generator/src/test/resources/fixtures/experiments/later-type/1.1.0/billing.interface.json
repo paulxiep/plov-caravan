@@ -1,0 +1,44 @@
+{
+  "$defs": {
+    "ChargeInput": {
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "note"
+      ],
+      "type": "object"
+    }
+  },
+  "format": "build.caravanserai.interface",
+  "methods": [
+    {
+      "name": "audit",
+      "params": [
+        {
+          "name": "entry",
+          "schema": {
+            "$ref": "#/$defs/ChargeInput"
+          }
+        }
+      ]
+    },
+    {
+      "name": "charge",
+      "params": [
+        {
+          "name": "customer_id",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "name": "Billing",
+  "schemaVersion": "0.1.0",
+  "version": "1.1.0"
+}
