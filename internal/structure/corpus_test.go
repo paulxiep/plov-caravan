@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -133,9 +134,7 @@ func (c *corpus) read(dir string) error {
 	if err != nil {
 		return err
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&c.coverage); err != nil {
+	if err := c.readCoverage(raw); err != nil {
 		return fmt.Errorf("coverage.json: %w", err)
 	}
 	root := os.DirFS(dir)
@@ -156,6 +155,83 @@ func (c *corpus) read(dir string) error {
 		c.values[name] = v
 		return nil
 	})
+}
+
+// memberNames are the names of the members of coverage and of its rows and
+// files, as coverage.json spells them.
+var memberNames = []string{"rows", "files", "key", "accept", "reject", "shows", "at", "keyword", "member", "sha256"}
+
+// readCoverage decodes coverage.json. The decoder refuses an unknown member. It
+// says nothing of text after the value, of a member written twice, or of a name
+// in other letter case, which it takes for the member; those are looked for
+// here.
+func (c *corpus) readCoverage(raw []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c.coverage); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		c.problemf("coverage.json", "has text after its JSON value")
+	}
+	members, err := membersOf(json.NewDecoder(bytes.NewReader(raw)), nil)
+	for _, m := range members {
+		// The names in "files", one step down, are paths. The decoder has
+		// refused every other name that is not one of memberNames in some case.
+		if len(m.place) != 2 && !slices.Contains(memberNames, m.name) {
+			c.problemf("coverage.json", "the member %q, at %s, is not in the letter case of the format", m.name, pointer(m.place))
+		}
+		if m.repeats != "" {
+			c.problemf("coverage.json", "the member %q is written more than once, at %s, after %q", m.name, pointer(m.place), m.repeats)
+		}
+	}
+	return err
+}
+
+// member is a member of an object in a JSON document. If its object holds an
+// earlier member of the same name, letter case aside, repeats is that name.
+type member struct {
+	name    string
+	place   []string
+	repeats string
+}
+
+// membersOf reads the next value of dec, which lies at the place at, and returns
+// every member in it.
+func membersOf(dec *json.Decoder, at []string) ([]member, error) {
+	open, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	if open != json.Delim('{') && open != json.Delim('[') {
+		return nil, nil
+	}
+	var members []member
+	var names []string // of this object, so far
+	for i := 0; dec.More(); i++ {
+		place := append(slices.Clone(at), strconv.Itoa(i))
+		if open == json.Delim('{') {
+			token, err := dec.Token()
+			if err != nil {
+				return nil, err
+			}
+			m := member{name: token.(string)}
+			place[len(at)] = m.name
+			m.place = place
+			if j := slices.IndexFunc(names, func(n string) bool { return strings.EqualFold(n, m.name) }); j >= 0 {
+				m.repeats = names[j]
+			}
+			names = append(names, m.name)
+			members = append(members, m)
+		}
+		below, err := membersOf(dec, place)
+		if err != nil {
+			return nil, err
+		}
+		members = append(members, below...)
+	}
+	_, err = dec.Token() // the closing bracket
+	return members, err
 }
 
 // checkFiles compares the files on disk with those coverage.json lists.

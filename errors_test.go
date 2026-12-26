@@ -1,8 +1,13 @@
 package caravan
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"math"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -34,6 +39,31 @@ func TestErrorKindString(t *testing.T) {
 	} {
 		if got := tc.k.String(); got != tc.want {
 			t.Errorf("ErrorKind(%d).String() = %q, want %q", int(tc.k), got, tc.want)
+		}
+	}
+}
+
+// TestErrorKindFormats checks the exact text, since package fmt turns a panic in
+// String into text of its own.
+func TestErrorKindFormats(t *testing.T) {
+	for _, tc := range []struct {
+		k             ErrorKind
+		text, decimal string
+	}{
+		{ErrInvalid, "invalid input", "1"},
+		{0, "ErrorKind(0)", "0"},
+		{9, "ErrorKind(9)", "9"},
+		{-1, "ErrorKind(-1)", "-1"},
+		{math.MaxInt, fmt.Sprintf("ErrorKind(%d)", math.MaxInt), strconv.Itoa(math.MaxInt)},
+		{math.MinInt, fmt.Sprintf("ErrorKind(%d)", math.MinInt), strconv.Itoa(math.MinInt)},
+	} {
+		got := []string{tc.k.String(), fmt.Sprintf("%v", tc.k), fmt.Sprintf("%s", tc.k), fmt.Sprintf("%q", tc.k), fmt.Sprintf("%d", tc.k)}
+		want := []string{tc.text, tc.text, tc.text, strconv.Quote(tc.text), tc.decimal}
+		if !slices.Equal(got, want) {
+			t.Errorf("ErrorKind(%s): String, %%v, %%s, %%q, %%d = %q, want %q", tc.decimal, got, want)
+		}
+		if got, err := json.Marshal(tc.k); err != nil || string(got) != tc.decimal {
+			t.Errorf("ErrorKind(%s): json.Marshal = %s, %v; want the number", tc.decimal, got, err)
 		}
 	}
 }

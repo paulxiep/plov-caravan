@@ -313,8 +313,10 @@ services:
   # The checks of the root module and of the definition, run with the network off against what was prepared (read
   # only). The Go packages of the root module are vetted and tested by the same script `verify` runs as its step 9,
   # then its controls, seven checks in six copies: an assertion turned round, a new package with a failing test,
-  # calls to panic the check must and must not report, and a forbidden dependency. The independent validator then
-  # judges the definition's fixtures by the same script `verify` runs in its step 2d, with its four controls.
+  # calls to panic the check must and must not report, and a forbidden dependency. The earlier compiler is compared
+  # with the commit it is kept at, in Git and on disk, by the script `verify` runs before its step 9, with its nine
+  # controls. The independent validator then judges the definition's fixtures by the same script `verify` runs in its
+  # step 2d, with its five controls.
   verify-root-module-offline:
     build:
       context: .
@@ -345,6 +347,8 @@ services:
           cp -a /src/. /workspace/
         fi
         cd /workspace
+        sh tools/verify/frozen-guard.sh /src /workspace
+        sh tools/verify/frozen-guard-controls.sh /src /workspace
         sh tools/verify/root-module.sh /workspace
         sh tools/verify/root-module-controls.sh /workspace
         cp -a /prepared/schema-check/node_modules tools/schema-check/node_modules
@@ -478,7 +482,7 @@ services:
         test "pnpm@$$(pnpm --version)" = "$$(sed -n 's/.*"packageManager": *"\([^"]*\)".*/\1/p' tools/schema-check/package.json)"
         pnpm -C tools/schema-check install --frozen-lockfile --ignore-scripts
         pnpm -C tools/schema-check exec tsc --noEmit -p tsconfig.json
-        (cd tools/schema-check && node --test check.test.ts)
+        (cd tools/schema-check && node --test check.test.ts listed.test.ts)
         if grep -Eq '"(dependencies|optionalDependencies|peerDependencies)"' tools/schema-check/package.json; then
           echo "FAIL: schema-check declares a runtime dependency" >&2; exit 1
         fi
@@ -839,6 +843,11 @@ services:
         env -u CARAVAN_EXPORT "$$EB" > /tmp/export-build.log 2>&1 || { cat /tmp/export-build.log >&2; exit 1; }
         cat /tmp/export-build.log
         grep -q '^test result: ok\. 8 passed; 0 failed;' /tmp/export-build.log || { echo "FAIL: expected 8 passed; 0 failed" >&2; exit 1; }
+
+        #    The earlier compiler, kept as it was while its replacement is built beside it: every path, mode and content
+        #    of internal/compiler and of cmd/caravan/up.go equals the commit the script names, in the index of the
+        #    checkout and in this copy. The script says how; `verify-root-module-offline` runs it too, with its controls.
+        sh tools/verify/frozen-guard.sh /src /workspace
 
         # 9. The Go packages of the root module, every one of them, whatever its depth: vet, tests with the race
         #    detector, and no call to panic in their hand-written non-test Go files outside the earlier compiler. The script

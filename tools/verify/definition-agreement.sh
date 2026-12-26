@@ -25,6 +25,7 @@ cd "$WS"
 CORPUS=testdata/definition
 SCHEMA=schema/definition.json
 CHECK=tools/schema-check/check.ts
+LISTED=tools/schema-check/listed.ts
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -34,8 +35,10 @@ test -d tools/schema-check/node_modules || fail "the validator's packages are no
 
 # found <folder>: the .json files below it, at any depth.
 found() { find "$CORPUS/$1" -type f -name '*.json' | wc -l | tr -d ' '; }
-# listed <folder>: the files coverage.json lists below it. Each entry of its "files" member is on a line of its own.
-listed() { grep -c "^    \"$1/[^\"]*\": {" "$CORPUS/coverage.json" || true; }
+# listed <folder>: the files coverage.json lists below it, whatever the layout of its text.
+counts="$(node "$LISTED" "$CORPUS/coverage.json" schema/accept schema/reject valid/accept)" \
+  || fail "cannot count the files $CORPUS/coverage.json lists"
+listed() { printf '%s\n' "$counts" | sed -n "s~^$1 ~~p"; }
 
 accept="$(found schema/accept)"
 reject="$(found schema/reject)"

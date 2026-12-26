@@ -9,6 +9,7 @@ type Code struct {
 	area     string
 	severity Severity
 	meaning  string
+	reserved bool
 }
 
 // String returns the code, "<area>.<name>".
@@ -23,8 +24,22 @@ func (c Code) Severity() Severity { return c.severity }
 // Meaning returns the one-line meaning of the code.
 func (c Code) Meaning() string { return c.meaning }
 
+// Reserved reports whether the code is retired: no diagnostic carries it any more,
+// and it stays in the catalog so that its name is never given another meaning.
+func (c Code) Reserved() bool { return c.reserved }
+
+// entry makes the Code of a live code. It is called only as the value of a package
+// variable, and nothing else writes a Code.
 func entry(area, name string, s Severity, meaning string) Code {
 	return Code{name: area + "." + name, area: area, severity: s, meaning: meaning}
+}
+
+// reserved marks an entry as retired. To retire a code, delete its variable and
+// put reserved(entry(...)) in its place in the catalog list. With no name bound to
+// it, no source can refer to the code by mistake, and New refuses it.
+func reserved(c Code) Code {
+	c.reserved = true
+	return c
 }
 
 // The area "wagons": the wagon list.
@@ -47,7 +62,8 @@ var (
 	WagonsMarkerNotListed        = entry("wagons", "marker-not-listed", SeverityWarning, "a marker is outside what the scan can list, so nothing is listed for it")
 )
 
-// catalog lists every code, in the order of the contract's table.
+// catalog lists every code, the reserved ones included. The codes of the area
+// "wagons" are in the order of its contract's table.
 var catalog = []Code{
 	WagonsOptionsInvalid,
 	WagonsRootUnreadable,
@@ -67,29 +83,33 @@ var catalog = []Code{
 	WagonsMarkerNotListed,
 }
 
-// areas lists the areas the catalog uses.
-var areas = []string{"wagons"}
+// areas lists the areas a code can belong to. An area may hold no code yet.
+var areas = []string{"wagons", "definition", "fate", "compose", "source", "settings", "target", "cli"}
 
-// Codes returns a copy of the catalog.
+// Codes returns a copy of the catalog, the reserved entries included.
 func Codes() []Code { return append([]Code(nil), catalog...) }
 
-// Areas returns a copy of the list of areas the catalog uses.
+// Areas returns a copy of the list of areas a code can belong to.
 func Areas() []string { return append([]string(nil), areas...) }
 
-// Lookup returns the catalog entry for a code string.
-func Lookup(code string) (Code, bool) {
+// Lookup returns the catalog entry for a code string, a reserved one included.
+func Lookup(code string) (found Code, ok bool) {
 	for _, c := range catalog {
 		if c.name == code {
 			return c, true
 		}
 	}
-	return Code{}, false
+	return found, false
 }
 
 // New builds a Diagnostic of a catalog code: Code and Severity come from the
 // catalog. The caller sets File, Line, Column, Pointer and Hint as needed. A
-// zero Code (not in the catalog) gives an empty Code and SeverityError.
+// zero Code (not in the catalog) gives an empty Code and SeverityError, and so does
+// a reserved one, however the caller came by it: a retired code is never emitted.
 func New(c Code, message string) Diagnostic {
+	if c.reserved {
+		return Diagnostic{Severity: SeverityError, Message: message}
+	}
 	sev := c.severity
 	if sev == 0 {
 		sev = SeverityError

@@ -19,5 +19,5 @@
     "types": ["node"],
     "skipLibCheck": false
   },
-  "files": ["check.ts", "check.test.ts", "wagons-bytes.ts", "wagons-bytes.test.ts"]
+  "files": ["check.ts", "check.test.ts", "listed.ts", "listed.test.ts", "wagons-bytes.ts", "wagons-bytes.test.ts"]
 }

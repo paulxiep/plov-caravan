@@ -1,6 +1,7 @@
 package structure
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,11 +11,13 @@ import (
 )
 
 // corpusCopy is a copy of the corpus for a test to change. Its coverage is the
-// decoded coverage.json, written back before the copy is checked.
+// decoded coverage.json, written back before the copy is checked, on one line
+// and then as respell, if set, changes that text.
 type corpusCopy struct {
 	t        *testing.T
 	dir      string
 	coverage map[string]any
+	respell  func(text string) string
 }
 
 func copyCorpus(t *testing.T) *corpusCopy {
@@ -35,7 +38,13 @@ func (c *corpusCopy) check(s *Schema) []string {
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	c.write("coverage.json", string(raw))
+	text := string(raw)
+	if c.respell != nil {
+		if text = c.respell(text); text == string(raw) {
+			c.t.Fatal("the text of coverage.json did not change")
+		}
+	}
+	c.write("coverage.json", text)
 	return checkCorpus(c.dir, keysFile, s).problems
 }
 
@@ -130,6 +139,75 @@ func TestCorpusCheckNotices(t *testing.T) {
 		want   []problem
 	}{
 		{"nothing changed", func(*corpusCopy) {}, nil},
+
+		{"coverage.json indented", func(c *corpusCopy) {
+			c.respell = func(text string) string {
+				var b bytes.Buffer
+				if err := json.Indent(&b, []byte(text), "", "    "); err != nil {
+					c.t.Fatal(err)
+				}
+				return b.String()
+			}
+		}, nil},
+		{"a second value after coverage.json's", func(c *corpusCopy) {
+			c.respell = func(text string) string { return text + "\n{}\n" }
+		}, []problem{{"coverage.json", "has text after its JSON value"}}},
+		{"a stray bracket after coverage.json's value", func(c *corpusCopy) {
+			c.respell = func(text string) string { return text + "}" }
+		}, []problem{{"coverage.json", "has text after its JSON value"}}},
+		{"files written twice", func(c *corpusCopy) {
+			c.respell = func(text string) string { return strings.Replace(text, `"files":{`, `"files":{},"files":{`, 1) }
+		}, []problem{{"coverage.json", `the member "files" is written more than once, at /files`}}},
+		{"a file listed twice", func(c *corpusCopy) {
+			c.respell = func(text string) string {
+				return strings.Replace(text, `"`+port+`":{`, `"`+port+`":{},"`+port+`":{`, 1)
+			}
+		}, []problem{{"coverage.json", `the member "` + port + `" is written more than once, at /files/schema~1accept~1trigger-http-port.json`}}},
+		{"a member of a row written twice", func(c *corpusCopy) {
+			c.respell = func(text string) string {
+				return strings.Replace(text, `"key":"compose"`, `"key":"name","key":"compose"`, 1)
+			}
+		}, []problem{{"coverage.json", `the member "key" is written more than once, at /rows/1/key`}}},
+		{"Files beside files", func(c *corpusCopy) {
+			c.respell = func(text string) string {
+				ghost := `{"shows":"nothing","sha256":"` + digestOf("") + `"}`
+				return strings.Replace(text, `"files":{`, `"Files":{"schema/accept/ghost.json":`+ghost+`},"files":{`, 1)
+			}
+		}, []problem{
+			{"coverage.json", `the member "Files", at /Files, is not in the letter case`},
+			{"coverage.json", `the member "files" is written more than once, at /files, after "Files"`},
+			{"schema/accept/ghost.json", "does not exist"},
+		}},
+		{"Files in place of files", func(c *corpusCopy) {
+			c.respell = func(text string) string { return strings.Replace(text, `"files":{`, `"Files":{`, 1) }
+		}, []problem{{"coverage.json", `the member "Files", at /Files, is not in the letter case`}}},
+		{"KEY beside key in a row", func(c *corpusCopy) {
+			c.respell = func(text string) string {
+				return strings.Replace(text, `"key":"compose"`, `"KEY":"name","key":"compose"`, 1)
+			}
+		}, []problem{
+			{"coverage.json", `the member "KEY", at /rows/1/KEY, is not in the letter case`},
+			{"coverage.json", `the member "key" is written more than once, at /rows/1/key, after "KEY"`},
+		}},
+		{"Shows in place of shows", func(c *corpusCopy) {
+			e := c.entry(port)
+			e["Shows"] = e["shows"]
+			delete(e, "shows")
+		}, []problem{{"coverage.json", `the member "Shows", at /files/schema~1accept~1trigger-http-port.json/Shows, is not in the letter case`}}},
+		{"a file listed twice in another letter case", func(c *corpusCopy) {
+			c.respell = func(text string) string {
+				return strings.Replace(text, `"`+port+`":{`, `"`+strings.ToUpper(port)+`":{},"`+port+`":{`, 1)
+			}
+		}, []problem{
+			{"coverage.json", `the member "` + port + `" is written more than once, at /files/schema~1accept~1trigger-http-port.json, after "SCHEMA/`},
+			{strings.ToUpper(port), "has no place in the corpus"},
+			{strings.ToUpper(port), "does not say what it shows"},
+			{strings.ToUpper(port), `gives "" for its SHA-256`},
+			{strings.ToUpper(port), "does not exist"},
+		}},
+		{"an unknown member of a row", func(c *corpusCopy) {
+			c.row(cronPath)["note"] = "any"
+		}, []problem{{"corpus", `coverage.json: json: unknown field "note"`}}},
 
 		{"an accepted file replaced by another", func(c *corpusCopy) {
 			c.write(portHighest, c.read(port))
