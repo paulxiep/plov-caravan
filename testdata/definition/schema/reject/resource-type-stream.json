@@ -1,0 +1,17 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {}
+  },
+  "resources": {
+    "events": {
+      "type": "stream"
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}

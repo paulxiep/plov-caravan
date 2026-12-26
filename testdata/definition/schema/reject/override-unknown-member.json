@@ -1,0 +1,27 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {
+      "uses": [
+        "db"
+      ]
+    }
+  },
+  "resources": {
+    "db": {
+      "type": "db.sql"
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose",
+      "composition": {
+        "db": {
+          "mode": "oss-local",
+          "kind": "postgres"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {}
+  },
+  "resources": {
+    "jobs": {
+      "type": "queue",
+      "retention": "2w"
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}

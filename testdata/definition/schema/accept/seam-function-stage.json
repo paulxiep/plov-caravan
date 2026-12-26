@@ -1,0 +1,36 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {
+      "path": ".",
+      "language": "rust"
+    },
+    "worker": {
+      "path": ".",
+      "language": "rust"
+    }
+  },
+  "seams": {
+    "Billing": {
+      "provider": "worker",
+      "callers": [
+        "api"
+      ],
+      "function_stage": "billing-function"
+    }
+  },
+  "targets": {
+    "cloud": {
+      "runtime": "aws",
+      "region": "eu-west-1",
+      "backend": {
+        "bucket": "shop-state",
+        "lock_table": "shop-locks"
+      },
+      "seams": {
+        "Billing": "function"
+      }
+    }
+  }
+}

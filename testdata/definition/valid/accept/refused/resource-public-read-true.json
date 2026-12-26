@@ -1,0 +1,18 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {}
+  },
+  "resources": {
+    "files": {
+      "type": "bucket",
+      "public_read": true
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}

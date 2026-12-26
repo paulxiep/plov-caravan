@@ -1,0 +1,17 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {}
+  },
+  "seams": {
+    "Billing": {
+      "interface": "wagons/Billing.interface.json"
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}

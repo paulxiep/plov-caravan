@@ -1,0 +1,29 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "worker": {
+      "uses": [
+        "jobs"
+      ],
+      "triggers": [
+        {
+          "queue": {
+            "from": "jobs",
+            "batch": 1
+          }
+        }
+      ]
+    }
+  },
+  "resources": {
+    "jobs": {
+      "type": "queue"
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}

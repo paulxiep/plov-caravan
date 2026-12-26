@@ -1,0 +1,25 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {
+      "uses": [
+        {
+          "resource": "disk",
+          "access": "mount"
+        }
+      ]
+    }
+  },
+  "resources": {
+    "disk": {
+      "type": "volume",
+      "size_gib": 1
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}

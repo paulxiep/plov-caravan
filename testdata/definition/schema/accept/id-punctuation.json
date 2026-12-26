@@ -1,0 +1,21 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {
+      "uses": [
+        "orders_db-2"
+      ]
+    }
+  },
+  "resources": {
+    "orders_db-2": {
+      "type": "db.sql"
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}

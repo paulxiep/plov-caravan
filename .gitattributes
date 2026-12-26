@@ -59,3 +59,10 @@ wire/wagons.md text eol=lf
 rpc/jvm/**/*.java text eol=lf
 conformance/drivers/jvm/**/*.java text eol=lf
 conformance/consumers/jvm/** text eol=lf
+
+# The definition's fixtures and the list of its key paths: tests compare the
+# paths line by line and the fixtures' names with their coverage file, and a
+# later test compares a fixture's bytes after a round trip, so a checkout must
+# not add a carriage return to any of them.
+testdata/definition/** text eol=lf
+schema/testdata/** text eol=lf

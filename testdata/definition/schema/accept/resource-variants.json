@@ -1,0 +1,42 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {
+      "uses": [
+        "db",
+        "jobs",
+        "files",
+        "sessions",
+        "index"
+      ]
+    }
+  },
+  "resources": {
+    "db": {
+      "type": "db.sql",
+      "variant": "postgres"
+    },
+    "jobs": {
+      "type": "queue",
+      "variant": "redis-streams"
+    },
+    "files": {
+      "type": "bucket",
+      "variant": "minio"
+    },
+    "sessions": {
+      "type": "cache",
+      "variant": "redis"
+    },
+    "index": {
+      "type": "search",
+      "variant": "opensearch"
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}

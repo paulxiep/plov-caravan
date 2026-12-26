@@ -1,0 +1,19 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {}
+  },
+  "resources": {
+    "jobs": {
+      "type": "queue",
+      "retention": "4d",
+      "max_message_bytes": 1
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "output_dir": "build/artifacts",
+  "entries": {
+    "api": {
+      "uses": [
+        "db"
+      ]
+    }
+  },
+  "resources": {
+    "db": {
+      "type": "db.sql"
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}
