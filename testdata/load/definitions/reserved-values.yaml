@@ -1,0 +1,23 @@
+caravan: "0.1"
+name: shop
+entries:
+  api: {}
+  resize: {}
+  worker:
+    triggers:
+      - stream: { from: events }
+resources:
+  events: { type: stream }
+  db: { type: db.sql, composition: by-id }
+  files: { type: bucket }
+targets:
+  local:
+    runtime: docker-compose
+    default_composition: by-id
+    composition:
+      db: by-id
+      files: { mode: by-id }
+    entries:
+      api: lambda
+      resize: function
+      worker: batch

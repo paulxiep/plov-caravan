@@ -23,9 +23,9 @@
 #   6. The same file without its generated-code line: the check must fail naming it.
 #
 # One runs the import check alone, tools/verify/root-module-imports.sh:
-#   7. The package of the definition's types, which no other checked package imports, is given a file, built for
-#      Windows alone, that imports os/exec: the check
-#      must fail naming that package, that dependency and that system, and no other.
+#   7. The package of the definition's types is given a file, built for Windows alone, that imports os/exec: the
+#      check must fail naming that package, for that dependency and that system. A checked package that imports
+#      it is named too, so the control allows more lines, and none for another dependency or another system.
 #
 # It needs no network once the module's dependencies are in the module cache.
 set -eu
@@ -166,7 +166,8 @@ if sh "$HERE/root-module-imports.sh" "$T/imports" "$T/panic.mod" > "$T/imports.l
   fail "control imports: the check passed"
 fi
 grep -qxF './definition depends on os/exec when built for windows' "$T/imports.log" || { cat "$T/imports.log" >&2; fail "control imports: the check did not name ./definition, os/exec and windows"; }
-test "$(grep -c ' when built for ' "$T/imports.log")" -eq 1 || { cat "$T/imports.log" >&2; fail "control imports: the check named more than one dependency"; }
+others="$(grep ' when built for ' "$T/imports.log" | grep -cv ' depends on os/exec when built for windows$' || true)"
+test "$others" -eq 0 || { cat "$T/imports.log" >&2; fail "control imports: the check named another dependency or another system"; }
 grep -qxF 'FAIL: a package that reads a definition depends on a package it must not' "$T/imports.log" || { cat "$T/imports.log" >&2; fail "control imports: the check did not fail on the dependency"; }
 echo "OK: control 7, a package that reads a definition made to depend on os/exec on Windows alone, fails the import check"
 

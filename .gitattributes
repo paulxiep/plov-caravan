@@ -66,3 +66,8 @@ conformance/consumers/jvm/** text eol=lf
 # not add a carriage return to any of them.
 testdata/definition/** text eol=lf
 schema/testdata/** text eol=lf
+
+# The fixtures the definition's reader is tested on, and the findings expected
+# of the fixtures the schema rejects: tests compare lines, columns and bytes.
+testdata/load/** text eol=lf
+internal/structure/testdata/** text eol=lf

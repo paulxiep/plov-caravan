@@ -1,0 +1,3 @@
+base: &base { type: queue }
+orders:
+  <<: [*base, queue]

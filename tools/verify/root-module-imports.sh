@@ -17,7 +17,7 @@ set -eu
 WS="${1:?usage: root-module-imports.sh <workspace> <modfile>}"
 MODFILE="${2:?usage: root-module-imports.sh <workspace> <modfile>}"
 
-PACKAGES='./schema ./definition ./internal/structure'
+PACKAGES='./schema ./definition ./internal/structure ./internal/load'
 FORBIDDEN='os/exec net/http crypto/tls'
 SYSTEMS='linux windows darwin'
 

@@ -121,6 +121,7 @@ func (c *corpusCopy) move(from, to string) {
 // TestCorpusCheckNotices makes one change to a copy of the corpus at a time and
 // requires the problems the change causes, and no others.
 func TestCorpusCheckNotices(t *testing.T) {
+	t.Parallel()
 	const (
 		port        = "schema/accept/trigger-http-port.json"
 		portHighest = "schema/accept/trigger-http-port-highest.json"

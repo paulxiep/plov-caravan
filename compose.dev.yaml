@@ -315,6 +315,7 @@ services:
   # then its controls, seven checks in six copies: an assertion turned round, a new package with a failing test,
   # calls to panic the check must and must not report, and a forbidden dependency. The earlier compiler is compared
   # with the commit it is kept at, in Git and on disk, by the script `verify` runs before its step 9, with its nine
+  # controls. The definition's reader is given made-up texts by the script `verify` runs after its step 9, with its three
   # controls. The independent validator then judges the definition's fixtures by the same script `verify` runs in its
   # step 2d, with its five controls.
   verify-root-module-offline:
@@ -351,6 +352,8 @@ services:
         sh tools/verify/frozen-guard-controls.sh /src /workspace
         sh tools/verify/root-module.sh /workspace
         sh tools/verify/root-module-controls.sh /workspace
+        sh tools/verify/reader-fuzz.sh /workspace /tmp/root-local.mod
+        sh tools/verify/reader-fuzz-controls.sh /workspace /tmp/root-local.mod
         cp -a /prepared/schema-check/node_modules tools/schema-check/node_modules
         sh tools/verify/definition-agreement.sh /workspace
         sh tools/verify/definition-agreement-controls.sh /workspace
@@ -854,6 +857,10 @@ services:
         #    says how; `verify-root-module-offline` runs the same script with the network off, and its controls. The
         #    alternate module file it writes builds against this working copy's conformance/wire, and step 9a uses it.
         sh tools/verify/root-module.sh /workspace /tmp/root-local.mod
+
+        #    The definition's reader, given a counted number of texts that Go's fuzzing engine makes from its fixtures:
+        #    none makes it fail. The script says how; `verify-root-module-offline` runs it too, with its controls.
+        sh tools/verify/reader-fuzz.sh /workspace /tmp/root-local.mod
 
         # 9a. The TypeScript package as a user gets it: packed, then installed offline from its tarball into new directories,
         #     one for each output form: TypeScript, JavaScript in an ES module package and in a CommonJS one. Its command

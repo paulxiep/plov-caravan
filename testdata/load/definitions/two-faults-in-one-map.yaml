@@ -1,0 +1,6 @@
+caravan: "0.1"
+name: shop
+entries:
+  api: { path: /srv/api, singleton: maybe }
+targets:
+  local: { runtime: docker-compose }

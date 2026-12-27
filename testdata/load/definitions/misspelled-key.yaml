@@ -1,0 +1,10 @@
+caravan: "0.1"
+name: shop
+entries:
+  api: {}
+resources:
+  jobs:
+    type: queue
+    retension: 4d
+targets:
+  local: { runtime: docker-compose }

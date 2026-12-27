@@ -62,8 +62,37 @@ var (
 	WagonsMarkerNotListed        = entry("wagons", "marker-not-listed", SeverityWarning, "a marker is outside what the scan can list, so nothing is listed for it")
 )
 
-// catalog lists every code, the reserved ones included. The codes of the area
-// "wagons" are in the order of its contract's table.
+// The area "definition": reading a definition's text.
+var (
+	DefinitionSyntax            = entry("definition", "syntax", SeverityError, "the text is not well-formed YAML or JSON, or holds invalid UTF-8, a control character or half of a surrogate pair")
+	DefinitionEmpty             = entry("definition", "empty", SeverityError, "the text holds no definition: it is empty, has comments only, or is a null")
+	DefinitionMultipleDocuments = entry("definition", "multiple-documents", SeverityError, "the text holds more than one document, or text after its one document")
+	DefinitionTooLarge          = entry("definition", "too-large", SeverityError, "the text is larger than 4 MiB, or holds more than 100,000 values or merges once its aliases are followed")
+	DefinitionTooDeep           = entry("definition", "too-deep", SeverityError, "values are nested more than 64 levels deep")
+	DefinitionDuplicateKey      = entry("definition", "duplicate-key", SeverityError, "a key is written twice in one map")
+	DefinitionKeyNotString      = entry("definition", "key-not-string", SeverityError, "a key is not a string")
+	DefinitionUnsupportedValue  = entry("definition", "unsupported-value", SeverityError, "a value of a kind a definition does not hold: an unquoted date, a tagged value, an integer with a leading zero, or a number that is not finite, is too large or too close to zero, or has more than 1,000 digits")
+	DefinitionAliasCycle        = entry("definition", "alias-cycle", SeverityError, "an alias refers to a value that contains it")
+	DefinitionMergeInvalid      = entry("definition", "merge-invalid", SeverityError, "the value of a merge key is neither a map nor a list of maps")
+)
+
+// The area "definition": the version and the structure of a definition.
+var (
+	DefinitionVersionNotString   = entry("definition", "version-not-string", SeverityError, "the value of the key caravan is not a string, as when the version is written without quotes")
+	DefinitionUnsupportedVersion = entry("definition", "unsupported-version", SeverityError, "the definition states a version this Caravan does not read")
+	DefinitionUnknownKey         = entry("definition", "unknown-key", SeverityError, "a key the format does not have at that place")
+	DefinitionInvalidName        = entry("definition", "invalid-name", SeverityError, "a name is not of the form a name takes")
+	DefinitionMissingKey         = entry("definition", "missing-key", SeverityError, "a required key is absent")
+	DefinitionWrongType          = entry("definition", "wrong-type", SeverityError, "a value is of another type than its key takes")
+	DefinitionInvalidValue       = entry("definition", "invalid-value", SeverityError, "a value is not one its key takes, or is outside its range")
+	DefinitionLaterVersion       = entry("definition", "later-version", SeverityError, "a key that belongs to a later version of the format")
+	DefinitionReserved           = entry("definition", "reserved", SeverityError, "a key or a value the format reserves, which no version reads yet")
+	DefinitionDeclined           = entry("definition", "declined", SeverityError, "a value Caravan does not support and does not plan to")
+	DefinitionInternal           = entry("definition", "internal", SeverityError, "Caravan, or the library it reads YAML with, failed on a definition, which is not a fault of the file")
+)
+
+// catalog lists every code, the reserved ones included. The codes of an area stand
+// together; those of "wagons" are in the order of its contract's table.
 var catalog = []Code{
 	WagonsOptionsInvalid,
 	WagonsRootUnreadable,
@@ -81,6 +110,27 @@ var catalog = []Code{
 	WagonsNameMismatch,
 	WagonsGeneratedStale,
 	WagonsMarkerNotListed,
+	DefinitionSyntax,
+	DefinitionEmpty,
+	DefinitionMultipleDocuments,
+	DefinitionTooLarge,
+	DefinitionTooDeep,
+	DefinitionDuplicateKey,
+	DefinitionKeyNotString,
+	DefinitionUnsupportedValue,
+	DefinitionAliasCycle,
+	DefinitionMergeInvalid,
+	DefinitionVersionNotString,
+	DefinitionUnsupportedVersion,
+	DefinitionUnknownKey,
+	DefinitionInvalidName,
+	DefinitionMissingKey,
+	DefinitionWrongType,
+	DefinitionInvalidValue,
+	DefinitionLaterVersion,
+	DefinitionReserved,
+	DefinitionDeclined,
+	DefinitionInternal,
 }
 
 // areas lists the areas a code can belong to. An area may hold no code yet.

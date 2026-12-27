@@ -1,0 +1,10 @@
+caravan: "0.1"
+name: shop
+entries:
+  api: {}
+seams:
+  Billing: {}
+targets:
+  cloud:
+    runtime: fargate
+    seams: { Billing: lambda }

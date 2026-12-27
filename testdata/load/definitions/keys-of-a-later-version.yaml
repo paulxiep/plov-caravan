@@ -1,0 +1,14 @@
+caravan: "0.1"
+name: shop
+entries:
+  api:
+    triggers:
+      - http:
+          public: true
+          domain: shop.example.com
+          health: /healthy
+          websockets: true
+targets:
+  local:
+    runtime: docker-compose
+    dns_zone: example.com

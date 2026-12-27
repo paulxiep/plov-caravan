@@ -1,0 +1,6 @@
+base: &base
+  type: queue
+  retention: 4d
+orders:
+  <<: *base
+  retention: 7d

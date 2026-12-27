@@ -1,0 +1,9 @@
+hexadecimal: 0x1F
+octal: 0o17
+binary: 0b101
+negative: -0x1F
+underscores: 1_000
+plus: +5
+no_whole_part: .5
+no_fraction: -1.
+zeros_before_a_point: 007.5

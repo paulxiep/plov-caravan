@@ -1,0 +1,5 @@
+base: &base
+  type: queue
+orders:
+  !!merge ignored: *base
+  retention: 7d

@@ -1,0 +1,8 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {"singleton": true, "Singleton": false}
+  },
+  "targets": {"local": {"runtime": "docker-compose"}}
+}

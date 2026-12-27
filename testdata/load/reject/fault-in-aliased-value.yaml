@@ -1,0 +1,6 @@
+base: &base
+  port: 010
+web: *base
+worker:
+  <<: *base
+ports: [&port 010, *port]

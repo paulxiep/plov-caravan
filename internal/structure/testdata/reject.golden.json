@@ -1,0 +1,1792 @@
+{
+  "backend-bucket-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/targets/local/backend/bucket",
+      "message": "\"backend.bucket\" of the target \"local\" cannot be \"\": text here has at least one character and no line break",
+      "hint": "write at least one character, on one line",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "backend-bucket-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/targets/local/backend/bucket",
+      "message": "\"backend.bucket\" of the target \"local\" must be text, not the number 1",
+      "hint": "put it in quotes: \"1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "backend-key-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/targets/local/backend/key",
+      "message": "\"backend.key\" of the target \"local\" cannot be \"\": text here has at least one character and no line break",
+      "hint": "write at least one character, on one line",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "backend-key-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/targets/local/backend/key",
+      "message": "\"backend.key\" of the target \"local\" must be text, not the number 1",
+      "hint": "put it in quotes: \"1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "backend-lock-table-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/targets/local/backend/lock_table",
+      "message": "\"backend.lock_table\" of the target \"local\" cannot be \"\": text here has at least one character and no line break",
+      "hint": "write at least one character, on one line",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "backend-lock-table-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/targets/local/backend/lock_table",
+      "message": "\"backend.lock_table\" of the target \"local\" must be text, not the number 1",
+      "hint": "put it in quotes: \"1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "backend-region-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/targets/local/backend/region",
+      "message": "\"backend.region\" of the target \"local\" cannot be \"\": text here has at least one character and no line break",
+      "hint": "write at least one character, on one line",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "backend-region-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/targets/local/backend/region",
+      "message": "\"backend.region\" of the target \"local\" must be text, not the number 1",
+      "hint": "put it in quotes: \"1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "backend-string.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/targets/local/backend",
+      "message": "\"backend\" of the target \"local\" must be a map, not the text \"shop-state\"",
+      "hint": "write it as a map, with each key and its value",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "backend-unknown-member.json": [
+    {
+      "code": "definition.unknown-key",
+      "pointer": "/targets/local/backend/kind",
+      "message": "unknown key \"kind\" in \"backend\" of the target \"local\"",
+      "hint": "remove it: the keys here are \"bucket\", \"key\", \"lock_table\" and \"region\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "backend-without-bucket.json": [
+    {
+      "code": "definition.missing-key",
+      "pointer": "/targets/local/backend",
+      "message": "the key \"bucket\" is missing from \"backend\" of the target \"local\"",
+      "hint": "add \"bucket\": the bucket that holds the state",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "backend-without-lock-table.json": [
+    {
+      "code": "definition.missing-key",
+      "pointer": "/targets/local/backend",
+      "message": "the key \"lock_table\" is missing from \"backend\" of the target \"local\"",
+      "hint": "add \"lock_table\": the table that holds the lock on the state",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "caravan-missing.json": [
+    {
+      "code": "definition.missing-key",
+      "pointer": "",
+      "message": "the key \"caravan\" is missing from the definition",
+      "hint": "add \"caravan\": \"0.1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "caravan-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/caravan",
+      "message": "\"caravan\" must be \"0.1\", not the number 0.1",
+      "hint": "put it in quotes: \"0.1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "caravan-other-version.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/caravan",
+      "message": "\"caravan\" cannot be \"0.2\": it takes \"0.1\"",
+      "hint": "write \"0.1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "compose-absolute.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/compose",
+      "message": "\"compose\" cannot be \"/srv/compose.yaml\": a path is relative to the definition's directory and has \"/\" between its parts",
+      "hint": "write a path from the definition's directory, which is \".\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "compose-backslash.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/compose",
+      "message": "\"compose\" cannot be \"infra\\\\compose.yaml\": a path is relative to the definition's directory and has \"/\" between its parts",
+      "hint": "write \"infra/compose.yaml\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "compose-drive-letter.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/compose",
+      "message": "\"compose\" cannot be \"C:/infra/compose.yaml\": a path is relative to the definition's directory and has \"/\" between its parts",
+      "hint": "write a path from the definition's directory, which is \".\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "compose-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/compose",
+      "message": "\"compose\" cannot be \"\": a path is relative to the definition's directory and has \"/\" between its parts",
+      "hint": "write a path from the definition's directory, which is \".\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "compose-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/compose",
+      "message": "\"compose\" must be a path, not the number 1",
+      "hint": "put it in quotes: \"1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "creds-passthrough-string.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/targets/local/creds_passthrough",
+      "message": "\"creds_passthrough\" of the target \"local\" must be true or false, not the text \"false\"",
+      "hint": "write false without the quotes",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "cron-path-without-slash.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/triggers/0/cron/path",
+      "message": "\"cron.path\" of trigger 1 of the entry \"api\" cannot be \"tick\": a URL path begins with \"/\"",
+      "hint": "write \"/tick\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "cron-schedule-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/triggers/0/cron/schedule",
+      "message": "\"cron.schedule\" of trigger 1 of the entry \"api\" cannot be \"\": text here has at least one character and no line break",
+      "hint": "write at least one character, on one line",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "cron-schedule-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/triggers/0/cron/schedule",
+      "message": "\"cron.schedule\" of trigger 1 of the entry \"api\" must be text, not the number 5",
+      "hint": "put it in quotes: \"5\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "cron-timezone-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/triggers/0/cron/timezone",
+      "message": "\"cron.timezone\" of trigger 1 of the entry \"api\" cannot be \"\": text here has at least one character and no line break",
+      "hint": "write at least one character, on one line",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "cron-timezone-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/triggers/0/cron/timezone",
+      "message": "\"cron.timezone\" of trigger 1 of the entry \"api\" must be text, not the number 1",
+      "hint": "put it in quotes: \"1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "cron-unknown-member.json": [
+    {
+      "code": "definition.unknown-key",
+      "pointer": "/entries/api/triggers/0/cron/method",
+      "message": "unknown key \"method\" in \"cron\" of trigger 1 of the entry \"api\"",
+      "hint": "remove it: the keys here are \"path\", \"schedule\" and \"timezone\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "cron-without-path.json": [
+    {
+      "code": "definition.missing-key",
+      "pointer": "/entries/api/triggers/0/cron",
+      "message": "the key \"path\" is missing from \"cron\" of trigger 1 of the entry \"api\"",
+      "hint": "add \"path\": the URL path each call is posted to",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "cron-without-schedule.json": [
+    {
+      "code": "definition.missing-key",
+      "pointer": "/entries/api/triggers/0/cron",
+      "message": "the key \"schedule\" is missing from \"cron\" of trigger 1 of the entry \"api\"",
+      "hint": "add \"schedule\": when to call, as a cron expression of five fields",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "default-target-trailing-newline.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/default_target",
+      "message": "\"default_target\" cannot be \"local\\n\": a name here is a lowercase letter, then lowercase letters, digits, \"_\" or \"-\"",
+      "hint": "write a name such as \"web\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "default-target-upper-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/default_target",
+      "message": "\"default_target\" cannot be \"Local\": a name here is a lowercase letter, then lowercase letters, digits, \"_\" or \"-\"",
+      "hint": "write \"local\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "entries-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries",
+      "message": "\"entries\" is empty: it needs an entry",
+      "hint": "add an entry",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "entries-list.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries",
+      "message": "\"entries\" must be a map, not a list",
+      "hint": "write it as a map, with each key and its value",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "entries-missing.json": [
+    {
+      "code": "definition.missing-key",
+      "pointer": "",
+      "message": "the key \"entries\" is missing from the definition",
+      "hint": "add \"entries\": the processes the backend runs, by id",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "entry-language-leading-digit.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/language",
+      "message": "\"language\" of the entry \"api\" cannot be \"9go\": a language is one lowercase word",
+      "hint": "write a language such as \"python\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "entry-language-upper-case.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/language",
+      "message": "\"language\" of the entry \"api\" cannot be \"Python\": a language is one lowercase word",
+      "hint": "write \"python\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "entry-name-too-long.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/entries/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "message": "\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\" cannot be the name of an entry: it has 64 characters, and at most 63 are allowed",
+      "hint": "shorten it to 63 characters or fewer",
+      "onKey": true,
+      "proposals": 0
+    }
+  ],
+  "entry-name-upper-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/entries/Api",
+      "message": "\"Api\" cannot be the name of an entry: a name here is a lowercase letter, then lowercase letters, digits, \"_\" or \"-\"",
+      "hint": "write \"api\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "entry-null.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api",
+      "message": "the entry \"api\" has no value: it must be a map",
+      "hint": "write {} to leave it empty",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "entry-path-absolute.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/path",
+      "message": "\"path\" of the entry \"api\" cannot be \"/app\": a path is relative to the definition's directory and has \"/\" between its parts",
+      "hint": "write a path from the definition's directory, which is \".\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "entry-path-backslash.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/path",
+      "message": "\"path\" of the entry \"api\" cannot be \"services\\\\api\": a path is relative to the definition's directory and has \"/\" between its parts",
+      "hint": "write \"services/api\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "entry-path-drive-letter.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/path",
+      "message": "\"path\" of the entry \"api\" cannot be \"C:/app\": a path is relative to the definition's directory and has \"/\" between its parts",
+      "hint": "write a path from the definition's directory, which is \".\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "entry-path-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/path",
+      "message": "\"path\" of the entry \"api\" cannot be \"\": a path is relative to the definition's directory and has \"/\" between its parts",
+      "hint": "write a path from the definition's directory, which is \".\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "entry-path-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/path",
+      "message": "\"path\" of the entry \"api\" must be a path, not the number 1",
+      "hint": "put it in quotes: \"1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "entry-unknown-member.json": [
+    {
+      "code": "definition.unknown-key",
+      "pointer": "/entries/api/dockerfile",
+      "message": "unknown key \"dockerfile\" in the entry \"api\"",
+      "hint": "remove it and leave an empty map, {}: the keys here are \"language\", \"path\", \"singleton\", \"triggers\" and \"uses\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "http-domain.json": [
+    {
+      "code": "definition.later-version",
+      "pointer": "/entries/api/triggers/0/http/domain",
+      "message": "the key \"domain\" of an http trigger belongs to a later version of the format",
+      "hint": "remove it and leave an empty map, {}: this version of the format does not have it",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "http-health.json": [
+    {
+      "code": "definition.later-version",
+      "pointer": "/entries/api/triggers/0/http/health",
+      "message": "the key \"health\" of an http trigger belongs to a later version of the format",
+      "hint": "remove it and leave an empty map, {}: this version of the format does not have it",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "http-port-fraction.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/triggers/0/http/port",
+      "message": "\"http.port\" of trigger 1 of the entry \"api\" must be a whole number from 1 to 65535, not the number 1.5",
+      "hint": "write a whole number from 1 to 65535",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "http-port-string.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/triggers/0/http/port",
+      "message": "\"http.port\" of trigger 1 of the entry \"api\" must be a whole number from 1 to 65535, not the text \"8080\"",
+      "hint": "write 8080 without the quotes",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "http-port-too-large.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/triggers/0/http/port",
+      "message": "\"http.port\" of trigger 1 of the entry \"api\" cannot be 65536: it must be a whole number from 1 to 65535",
+      "hint": "write 65535 or less",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "http-port-zero.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/triggers/0/http/port",
+      "message": "\"http.port\" of trigger 1 of the entry \"api\" cannot be 0: it must be a whole number from 1 to 65535",
+      "hint": "write 1 or more",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "http-public.json": [
+    {
+      "code": "definition.later-version",
+      "pointer": "/entries/api/triggers/0/http/public",
+      "message": "the key \"public\" of an http trigger belongs to a later version of the format",
+      "hint": "remove it and leave an empty map, {}: this version of the format does not have it",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "http-websockets.json": [
+    {
+      "code": "definition.later-version",
+      "pointer": "/entries/api/triggers/0/http/websockets",
+      "message": "the key \"websockets\" of an http trigger belongs to a later version of the format",
+      "hint": "remove it and leave an empty map, {}: this version of the format does not have it",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "max-message-bytes-fraction.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/resources/jobs/max_message_bytes",
+      "message": "\"max_message_bytes\" of the resource \"jobs\" must be a whole number from 1 to 2147483647, not the number 1.5",
+      "hint": "write a whole number from 1 to 2147483647",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "max-message-bytes-string.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/resources/jobs/max_message_bytes",
+      "message": "\"max_message_bytes\" of the resource \"jobs\" must be a whole number from 1 to 2147483647, not the text \"1024\"",
+      "hint": "write 1024 without the quotes",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "max-message-bytes-too-large.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/resources/jobs/max_message_bytes",
+      "message": "\"max_message_bytes\" of the resource \"jobs\" cannot be 2147483648: it must be a whole number from 1 to 2147483647",
+      "hint": "write 2147483647 or less",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "max-message-bytes-zero.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/resources/jobs/max_message_bytes",
+      "message": "\"max_message_bytes\" of the resource \"jobs\" cannot be 0: it must be a whole number from 1 to 2147483647",
+      "hint": "write 1 or more",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "name-missing.json": [
+    {
+      "code": "definition.missing-key",
+      "pointer": "",
+      "message": "the key \"name\" is missing from the definition",
+      "hint": "add \"name\": the backend's name, which prefixes the names of what Caravan creates",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "name-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/name",
+      "message": "\"name\" must be a name, not the number 7",
+      "hint": "write a name such as \"web\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "name-too-long.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/name",
+      "message": "\"name\" has 41 characters, and at most 40 are allowed",
+      "hint": "shorten it to 40 characters or fewer",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "name-upper-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/name",
+      "message": "\"name\" cannot be \"Shop\": a name here is a lowercase letter, then lowercase letters, digits, \"_\" or \"-\"",
+      "hint": "write \"shop\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "output-dir-absolute.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/output_dir",
+      "message": "\"output_dir\" cannot be \"/tmp/out\": a path is relative to the definition's directory and has \"/\" between its parts",
+      "hint": "write a path from the definition's directory, which is \".\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "output-dir-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/output_dir",
+      "message": "\"output_dir\" must be a path, not the number 1",
+      "hint": "put it in quotes: \"1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "override-empty-object.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/targets/local/composition/db",
+      "message": "the composition of the resource \"db\" on the target \"local\" is empty: it takes at least one of the keys \"mode\" and \"variant\"",
+      "hint": "add \"mode\" or \"variant\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "override-mode-by-id.json": [
+    {
+      "code": "definition.reserved",
+      "pointer": "/targets/local/composition/db/mode",
+      "message": "the composition \"by-id\" is reserved: no version of the format reads it yet",
+      "hint": "write \"oss-local\" or \"cloud-managed\"",
+      "onKey": false,
+      "proposals": 2
+    }
+  ],
+  "override-name-upper-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/targets/local/composition/Db",
+      "message": "\"Db\" cannot be the name of a resource: a name here is a lowercase letter, then lowercase letters, digits, \"_\" or \"-\"",
+      "hint": "write \"db\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "override-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/targets/local/composition/db",
+      "message": "the composition of the resource \"db\" on the target \"local\" must be \"oss-local\" or \"cloud-managed\", or a map with the key \"mode\", \"variant\" or both, not the number 1",
+      "hint": "write \"oss-local\" or \"cloud-managed\"",
+      "onKey": false,
+      "proposals": 2
+    }
+  ],
+  "override-string-by-id.json": [
+    {
+      "code": "definition.reserved",
+      "pointer": "/targets/local/composition/db",
+      "message": "the composition \"by-id\" is reserved: no version of the format reads it yet",
+      "hint": "write \"oss-local\" or \"cloud-managed\"",
+      "onKey": false,
+      "proposals": 2
+    }
+  ],
+  "override-unknown-member.json": [
+    {
+      "code": "definition.unknown-key",
+      "pointer": "/targets/local/composition/db/kind",
+      "message": "unknown key \"kind\" in the composition of the resource \"db\" on the target \"local\"",
+      "hint": "remove it: the keys here are \"mode\" and \"variant\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "override-variant-unknown.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/targets/local/composition/db/variant",
+      "message": "\"variant\" of the composition of the resource \"db\" on the target \"local\" cannot be \"sqlite\": it takes \"postgres\", \"mysql\", \"redis-streams\", \"rabbitmq\", \"minio\", \"redis\" or \"opensearch\"",
+      "hint": "write \"postgres\", \"mysql\", \"redis-streams\", \"rabbitmq\", \"minio\", \"redis\" or \"opensearch\"",
+      "onKey": false,
+      "proposals": 7
+    }
+  ],
+  "public-read-string.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/resources/files/public_read",
+      "message": "\"public_read\" of the resource \"files\" must be true or false, not the text \"false\"",
+      "hint": "write false without the quotes",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "queue-batch-fraction.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/triggers/0/queue/batch",
+      "message": "\"queue.batch\" of trigger 1 of the entry \"api\" must be a whole number from 1 to 100, not the number 1.5",
+      "hint": "write a whole number from 1 to 100",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "queue-batch-string.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/triggers/0/queue/batch",
+      "message": "\"queue.batch\" of trigger 1 of the entry \"api\" must be a whole number from 1 to 100, not the text \"1\"",
+      "hint": "write 1 without the quotes",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "queue-batch-too-large.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/triggers/0/queue/batch",
+      "message": "\"queue.batch\" of trigger 1 of the entry \"api\" cannot be 101: it must be a whole number from 1 to 100",
+      "hint": "write 100 or less",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "queue-batch-zero.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/triggers/0/queue/batch",
+      "message": "\"queue.batch\" of trigger 1 of the entry \"api\" cannot be 0: it must be a whole number from 1 to 100",
+      "hint": "write 1 or more",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "queue-from-upper-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/entries/api/triggers/0/queue/from",
+      "message": "\"queue.from\" of trigger 1 of the entry \"api\" cannot be \"Jobs\": a name here is a lowercase letter, then lowercase letters, digits, \"_\" or \"-\"",
+      "hint": "write \"jobs\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "queue-unknown-member.json": [
+    {
+      "code": "definition.unknown-key",
+      "pointer": "/entries/api/triggers/0/queue/window",
+      "message": "unknown key \"window\" in \"queue\" of trigger 1 of the entry \"api\"",
+      "hint": "remove it: the keys here are \"batch\" and \"from\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "queue-without-from.json": [
+    {
+      "code": "definition.missing-key",
+      "pointer": "/entries/api/triggers/0/queue",
+      "message": "the key \"from\" is missing from \"queue\" of trigger 1 of the entry \"api\"",
+      "hint": "add \"from\": the id of the queue",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "resource-composition-by-id.json": [
+    {
+      "code": "definition.reserved",
+      "pointer": "/resources/db/composition",
+      "message": "the composition \"by-id\" is reserved: no version of the format reads it yet",
+      "hint": "write \"oss-local\" or \"cloud-managed\"",
+      "onKey": false,
+      "proposals": 2
+    }
+  ],
+  "resource-database-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/resources/db/database",
+      "message": "\"database\" of the resource \"db\" cannot be \"\": text here has at least one character and no line break",
+      "hint": "write at least one character, on one line",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "resource-database-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/resources/db/database",
+      "message": "\"database\" of the resource \"db\" must be text, not the number 1",
+      "hint": "put it in quotes: \"1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "resource-extension-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/resources/db/extensions/0",
+      "message": "item 1 of \"extensions\" of the resource \"db\" cannot be \"\": text here has at least one character and no line break",
+      "hint": "write at least one character, on one line",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "resource-extension-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/resources/db/extensions/0",
+      "message": "item 1 of \"extensions\" of the resource \"db\" must be text, not the number 1",
+      "hint": "put it in quotes: \"1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "resource-extensions-string.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/resources/db/extensions",
+      "message": "\"extensions\" of the resource \"db\" must be a list, not the text \"vector\"",
+      "hint": "write it as a list: [\"vector\"]",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "resource-name-upper-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/resources/Db",
+      "message": "\"Db\" cannot be the name of a resource: a name here is a lowercase letter, then lowercase letters, digits, \"_\" or \"-\"",
+      "hint": "write \"db\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "resource-null.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/resources/db",
+      "message": "the resource \"db\" has no value: it must be a map",
+      "hint": "write a map, with each key and its value",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "resource-type-llm.json": [
+    {
+      "code": "definition.declined",
+      "pointer": "/resources/model/type",
+      "message": "the resource type \"llm\" is not supported by Caravan",
+      "hint": "a model is not a resource: an entry calls it from its own code",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "resource-type-stream.json": [
+    {
+      "code": "definition.reserved",
+      "pointer": "/resources/events/type",
+      "message": "the resource type \"stream\" is reserved: no version of the format reads it yet",
+      "hint": "write \"db.sql\", \"queue\", \"bucket\", \"cache\", \"kv\" or \"search\": \"volume\" needs another change with it",
+      "onKey": false,
+      "proposals": 6
+    }
+  ],
+  "resource-type-unknown.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/resources/db/type",
+      "message": "\"type\" of the resource \"db\" cannot be \"table\": it takes \"db.sql\", \"queue\", \"bucket\", \"cache\", \"kv\", \"search\" or \"volume\"",
+      "hint": "write \"db.sql\", \"queue\", \"bucket\", \"cache\", \"kv\" or \"search\": \"volume\" needs another change with it",
+      "onKey": false,
+      "proposals": 6
+    }
+  ],
+  "resource-unknown-member.json": [
+    {
+      "code": "definition.unknown-key",
+      "pointer": "/resources/jobs/retension",
+      "message": "unknown key \"retension\" in the resource \"jobs\"",
+      "hint": "did you mean \"retention\"?",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "resource-variant-unknown.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/resources/db/variant",
+      "message": "\"variant\" of the resource \"db\" cannot be \"sqlite\": it takes \"postgres\", \"mysql\", \"redis-streams\", \"rabbitmq\", \"minio\", \"redis\" or \"opensearch\"",
+      "hint": "write \"postgres\", \"mysql\", \"redis-streams\", \"rabbitmq\", \"minio\", \"redis\" or \"opensearch\"",
+      "onKey": false,
+      "proposals": 7
+    }
+  ],
+  "resource-version-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/resources/db/version",
+      "message": "\"version\" of the resource \"db\" cannot be \"\": text here has at least one character and no line break",
+      "hint": "write at least one character, on one line",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "resource-version-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/resources/db/version",
+      "message": "\"version\" of the resource \"db\" must be text, not the number 16",
+      "hint": "put it in quotes: \"16\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "resource-without-type.json": [
+    {
+      "code": "definition.missing-key",
+      "pointer": "/resources/db",
+      "message": "the key \"type\" is missing from the resource \"db\"",
+      "hint": "add \"type\": \"db.sql\", \"queue\", \"bucket\", \"cache\", \"kv\" or \"search\": \"volume\" needs another change with it",
+      "onKey": false,
+      "proposals": 6
+    }
+  ],
+  "resources-list.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/resources",
+      "message": "\"resources\" must be a map, not a list",
+      "hint": "write it as a map, with each key and its value",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "retention-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/resources/jobs/retention",
+      "message": "\"retention\" of the resource \"jobs\" must be a duration, not the number 3600",
+      "hint": "write a duration such as \"4d\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "retention-unknown-unit.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/resources/jobs/retention",
+      "message": "\"retention\" of the resource \"jobs\" cannot be \"2w\": a duration is a whole number above 0 and one of the units s, m, h and d",
+      "hint": "write a duration such as \"4d\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "retention-without-unit.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/resources/jobs/retention",
+      "message": "\"retention\" of the resource \"jobs\" cannot be \"3600\": a duration is a whole number above 0 and one of the units s, m, h and d",
+      "hint": "write a duration such as \"4d\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "retention-zero.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/resources/jobs/retention",
+      "message": "\"retention\" of the resource \"jobs\" cannot be \"0d\": a duration is a whole number above 0 and one of the units s, m, h and d",
+      "hint": "write a duration such as \"4d\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "root-list.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "",
+      "message": "the definition must be a map, not a list",
+      "hint": "write it as a map, with each key and its value",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "seam-caller-upper-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/seams/Billing/callers/0",
+      "message": "item 1 of \"callers\" of the wagon \"Billing\" cannot be \"Api\": a name here is a lowercase letter, then lowercase letters, digits, \"_\" or \"-\"",
+      "hint": "write \"api\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "seam-callers-string.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/seams/Billing/callers",
+      "message": "\"callers\" of the wagon \"Billing\" must be a list, not the text \"api\"",
+      "hint": "write it as a list: [\"api\"]",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "seam-function-stage-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/seams/Billing/function_stage",
+      "message": "\"function_stage\" of the wagon \"Billing\" cannot be \"\": text here has at least one character and no line break",
+      "hint": "write at least one character, on one line",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "seam-function-stage-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/seams/Billing/function_stage",
+      "message": "\"function_stage\" of the wagon \"Billing\" must be text, not the number 1",
+      "hint": "put it in quotes: \"1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "seam-interface-absolute.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/seams/Billing/interface",
+      "message": "\"interface\" of the wagon \"Billing\" cannot be \"/wagons/Billing.interface.json\": a path is relative to the definition's directory and has \"/\" between its parts",
+      "hint": "write a path from the definition's directory, which is \".\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "seam-interface-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/seams/Billing/interface",
+      "message": "\"interface\" of the wagon \"Billing\" must be a path, not the number 1",
+      "hint": "put it in quotes: \"1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "seam-name-lower-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/seams/billing",
+      "message": "\"billing\" cannot be the name of a wagon: a wagon's name is a capital letter, then letters or digits",
+      "hint": "write \"Billing\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "seam-null.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/seams/Billing",
+      "message": "the wagon \"Billing\" has no value: it must be a map",
+      "hint": "write {} to leave it empty",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "seam-provider-upper-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/seams/Billing/provider",
+      "message": "\"provider\" of the wagon \"Billing\" cannot be \"Api\": a name here is a lowercase letter, then lowercase letters, digits, \"_\" or \"-\"",
+      "hint": "write \"api\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "seam-service-name-leading-hyphen.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/seams/Billing/service_name",
+      "message": "\"service_name\" of the wagon \"Billing\" cannot be \"-billing\": a service name holds lowercase letters, digits and \"-\", and begins and ends with a letter or a digit",
+      "hint": "write \"billing\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "seam-service-name-too-long.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/seams/Billing/service_name",
+      "message": "\"service_name\" of the wagon \"Billing\" has 64 characters, and at most 63 are allowed",
+      "hint": "shorten it to 63 characters or fewer",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "seam-service-name-trailing-hyphen.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/seams/Billing/service_name",
+      "message": "\"service_name\" of the wagon \"Billing\" cannot be \"billing-\": a service name holds lowercase letters, digits and \"-\", and begins and ends with a letter or a digit",
+      "hint": "write \"billing\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "seam-service-name-underscore.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/seams/Billing/service_name",
+      "message": "\"service_name\" of the wagon \"Billing\" cannot be \"billing_api\": a service name holds lowercase letters, digits and \"-\", and begins and ends with a letter or a digit",
+      "hint": "write \"billing-api\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "seam-unknown-member.json": [
+    {
+      "code": "definition.unknown-key",
+      "pointer": "/seams/Billing/impl",
+      "message": "unknown key \"impl\" in the wagon \"Billing\"",
+      "hint": "remove it and leave an empty map, {}: the keys here are \"callers\", \"function_stage\", \"interface\", \"provider\" and \"service_name\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "seams-list.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/seams",
+      "message": "\"seams\" must be a map, not a list",
+      "hint": "write it as a map, with each key and its value",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "secret-from-unknown.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/secrets/stripe/from",
+      "message": "\"from\" of the secret \"stripe\" cannot be \"file\": it takes \"env\" or \"store\"",
+      "hint": "write \"env\": \"store\" needs another change with it",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "secret-id-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/secrets/stripe/id",
+      "message": "\"id\" of the secret \"stripe\" cannot be \"\": text here has at least one character and no line break",
+      "hint": "write at least one character, on one line",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "secret-id-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/secrets/stripe/id",
+      "message": "\"id\" of the secret \"stripe\" must be text, not the number 7",
+      "hint": "put it in quotes: \"7\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "secret-name-upper-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/secrets/Stripe",
+      "message": "\"Stripe\" cannot be the name of a secret: a name here is a lowercase letter, then lowercase letters, digits, \"_\" or \"-\"",
+      "hint": "write \"stripe\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "secret-null.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/secrets/stripe",
+      "message": "the secret \"stripe\" has no value: it must be a map",
+      "hint": "write {} to leave it empty",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "secret-setting-lower-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/secrets/stripe/name",
+      "message": "\"name\" of the secret \"stripe\" cannot be \"stripe_key\": a setting name is a capital letter or \"_\", then capital letters, digits or \"_\"",
+      "hint": "write \"STRIPE_KEY\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "secret-store-without-id.json": [
+    {
+      "code": "definition.missing-key",
+      "pointer": "/secrets/stripe",
+      "message": "the key \"id\" is missing from the secret \"stripe\"",
+      "hint": "add \"id\": the existing entry of the store",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "secret-unknown-member.json": [
+    {
+      "code": "definition.unknown-key",
+      "pointer": "/secrets/stripe/path",
+      "message": "unknown key \"path\" in the secret \"stripe\"",
+      "hint": "remove it and leave an empty map, {}: the keys here are \"from\", \"id\" and \"name\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "secrets-list.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/secrets",
+      "message": "\"secrets\" must be a map, not a list",
+      "hint": "write it as a map, with each key and its value",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "setting-detail-hyphen.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/resources/db/settings/read-url",
+      "message": "\"read-url\" cannot be the name of a detail: a detail's name is a lowercase letter, then lowercase letters, digits or \"_\"",
+      "hint": "write \"read_url\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "setting-detail-upper-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/resources/db/settings/Url",
+      "message": "\"Url\" cannot be the name of a detail: a detail's name is a lowercase letter, then lowercase letters, digits or \"_\"",
+      "hint": "write \"url\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "setting-leading-digit.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/resources/db/settings/url",
+      "message": "the setting for \"url\" of the resource \"db\" cannot be \"1DATABASE_URL\": a setting name is a capital letter or \"_\", then capital letters, digits or \"_\"",
+      "hint": "write a setting name such as \"DATABASE_URL\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "setting-lower-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/resources/db/settings/url",
+      "message": "the setting for \"url\" of the resource \"db\" cannot be \"database_url\": a setting name is a capital letter or \"_\", then capital letters, digits or \"_\"",
+      "hint": "write \"DATABASE_URL\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "setting-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/resources/db/settings/url",
+      "message": "the setting for \"url\" of the resource \"db\" must be a setting name, not the number 1",
+      "hint": "write a setting name such as \"DATABASE_URL\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "setting-too-long.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/resources/db/settings/url",
+      "message": "the setting for \"url\" of the resource \"db\" has 129 characters, and at most 128 are allowed",
+      "hint": "shorten it to 128 characters or fewer",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "settings-list.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/resources/db/settings",
+      "message": "\"settings\" of the resource \"db\" must be a map, not a list",
+      "hint": "write it as a map, with each key and its value",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "singleton-null.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/singleton",
+      "message": "\"singleton\" of the entry \"api\" has no value: it must be true or false",
+      "hint": "write true or false",
+      "onKey": false,
+      "proposals": 2
+    }
+  ],
+  "singleton-string.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/singleton",
+      "message": "\"singleton\" of the entry \"api\" must be true or false, not the text \"true\"",
+      "hint": "write true without the quotes",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "size-gib-fraction.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/resources/disk/size_gib",
+      "message": "\"size_gib\" of the resource \"disk\" must be a whole number from 1 to 65536, not the number 1.5",
+      "hint": "write a whole number from 1 to 65536",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "size-gib-string.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/resources/disk/size_gib",
+      "message": "\"size_gib\" of the resource \"disk\" must be a whole number from 1 to 65536, not the text \"1\"",
+      "hint": "write 1 without the quotes",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "size-gib-too-large.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/resources/disk/size_gib",
+      "message": "\"size_gib\" of the resource \"disk\" cannot be 65537: it must be a whole number from 1 to 65536",
+      "hint": "write 65536 or less",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "size-gib-zero.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/resources/disk/size_gib",
+      "message": "\"size_gib\" of the resource \"disk\" cannot be 0: it must be a whole number from 1 to 65536",
+      "hint": "write 1 or more",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "target-composition-list.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/targets/local/composition",
+      "message": "\"composition\" of the target \"local\" must be a map, not a list",
+      "hint": "write it as a map, with each key and its value",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "target-default-composition-by-id.json": [
+    {
+      "code": "definition.reserved",
+      "pointer": "/targets/local/default_composition",
+      "message": "the composition \"by-id\" is reserved: no version of the format reads it yet",
+      "hint": "write \"oss-local\" or \"cloud-managed\"",
+      "onKey": false,
+      "proposals": 2
+    }
+  ],
+  "target-dns-zone.json": [
+    {
+      "code": "definition.later-version",
+      "pointer": "/targets/local/dns_zone",
+      "message": "the key \"dns_zone\" of a target belongs to a later version of the format",
+      "hint": "remove it: this version of the format does not have it",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "target-entries-list.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/targets/local/entries",
+      "message": "\"entries\" of the target \"local\" must be a map, not a list",
+      "hint": "write it as a map, with each key and its value",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "target-entry-batch.json": [
+    {
+      "code": "definition.reserved",
+      "pointer": "/targets/local/entries/api",
+      "message": "the placement \"batch\" for an entry is reserved: no version of the format reads it yet",
+      "hint": "write \"container\" or \"external\"",
+      "onKey": false,
+      "proposals": 2
+    }
+  ],
+  "target-entry-function.json": [
+    {
+      "code": "definition.reserved",
+      "pointer": "/targets/local/entries/api",
+      "message": "the placement \"function\" for an entry is reserved: no version of the format reads it yet",
+      "hint": "write \"container\" or \"external\"",
+      "onKey": false,
+      "proposals": 2
+    }
+  ],
+  "target-entry-lambda.json": [
+    {
+      "code": "definition.reserved",
+      "pointer": "/targets/local/entries/api",
+      "message": "the placement \"lambda\" for an entry is reserved: no version of the format reads it yet",
+      "hint": "write \"container\" or \"external\"",
+      "onKey": false,
+      "proposals": 2
+    }
+  ],
+  "target-entry-name-upper-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/targets/local/entries/Api",
+      "message": "\"Api\" cannot be the name of an entry: a name here is a lowercase letter, then lowercase letters, digits, \"_\" or \"-\"",
+      "hint": "write \"api\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "target-name-upper-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/targets/Local",
+      "message": "\"Local\" cannot be the name of a target: a name here is a lowercase letter, then lowercase letters, digits, \"_\" or \"-\"",
+      "hint": "write \"local\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "target-null.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/targets/local",
+      "message": "the target \"local\" has no value: it must be a map",
+      "hint": "write a map, with each key and its value",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "target-region-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/targets/local/region",
+      "message": "\"region\" of the target \"local\" cannot be \"\": text here has at least one character and no line break",
+      "hint": "write at least one character, on one line",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "target-region-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/targets/local/region",
+      "message": "\"region\" of the target \"local\" must be text, not the number 1",
+      "hint": "put it in quotes: \"1\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "target-runtime-fargate.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/targets/local/runtime",
+      "message": "\"runtime\" of the target \"local\" cannot be \"fargate\": it takes \"docker-compose\" or \"aws\"",
+      "hint": "write \"aws\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "target-seam-lambda.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/targets/local/seams/Billing",
+      "message": "the placement of the wagon \"Billing\" on the target \"local\" cannot be \"lambda\": it takes \"inproc\", \"container\", \"function\" or \"external\"",
+      "hint": "write \"function\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "target-seam-name-lower-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/targets/local/seams/billing",
+      "message": "\"billing\" cannot be the name of a wagon: a wagon's name is a capital letter, then letters or digits",
+      "hint": "write \"Billing\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "target-seams-list.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/targets/local/seams",
+      "message": "\"seams\" of the target \"local\" must be a map, not a list",
+      "hint": "write it as a map, with each key and its value",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "target-unknown-member.json": [
+    {
+      "code": "definition.unknown-key",
+      "pointer": "/targets/local/aws_profile",
+      "message": "unknown key \"aws_profile\" in the target \"local\"",
+      "hint": "remove it: the keys here are \"backend\", \"composition\", \"creds_passthrough\", \"default_composition\", \"entries\", \"region\", \"runtime\" and \"seams\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "target-without-runtime.json": [
+    {
+      "code": "definition.missing-key",
+      "pointer": "/targets/local",
+      "message": "the key \"runtime\" is missing from the target \"local\"",
+      "hint": "add \"runtime\": \"docker-compose\" or \"aws\"",
+      "onKey": false,
+      "proposals": 2
+    }
+  ],
+  "targets-empty.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/targets",
+      "message": "\"targets\" is empty: it needs a target",
+      "hint": "add a target",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "targets-list.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/targets",
+      "message": "\"targets\" must be a map, not a list",
+      "hint": "write it as a map, with each key and its value",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "targets-missing.json": [
+    {
+      "code": "definition.missing-key",
+      "pointer": "",
+      "message": "the key \"targets\" is missing from the definition",
+      "hint": "add \"targets\": the places the backend runs in, by id",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "trigger-cron-string.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/triggers/0/cron",
+      "message": "\"cron\" of trigger 1 of the entry \"api\" must be a map, not the text \"0 * * * *\"",
+      "hint": "write it as a map, with each key and its value",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "trigger-cron-unknown-member.json": [
+    {
+      "code": "definition.unknown-key",
+      "pointer": "/entries/api/triggers/0/x",
+      "message": "unknown key \"x\" in trigger 1 of the entry \"api\"",
+      "hint": "remove it: \"cron\" is there, and only one of \"cron\", \"http\" and \"queue\" can be",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "trigger-http-and-cron.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/triggers/0",
+      "message": "trigger 1 of the entry \"api\" has the keys \"cron\" and \"http\": it takes only one",
+      "hint": "give each of them an item of its own in the list",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "trigger-http-null.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/triggers/0/http",
+      "message": "\"http\" of trigger 1 of the entry \"api\" has no value: it must be a map",
+      "hint": "write {} to leave it empty",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "trigger-no-kind.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/triggers/0",
+      "message": "trigger 1 of the entry \"api\" has none of the keys \"cron\", \"http\" and \"queue\": it takes exactly one",
+      "hint": "add one of them",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "trigger-queue-string.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/triggers/0/queue",
+      "message": "\"queue\" of trigger 1 of the entry \"api\" must be a map, not the text \"jobs\"",
+      "hint": "write it as a map, with each key and its value",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "trigger-stream.json": [
+    {
+      "code": "definition.reserved",
+      "pointer": "/entries/api/triggers/0/stream",
+      "message": "the trigger \"stream\" is reserved: no version of the format reads it yet",
+      "hint": "the keys here are \"cron\", \"http\" and \"queue\"",
+      "onKey": true,
+      "proposals": 0
+    }
+  ],
+  "trigger-string.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/triggers/0",
+      "message": "trigger 1 of the entry \"api\" must be a map with one of the keys \"cron\", \"http\" and \"queue\", not the text \"http\"",
+      "hint": "write a map with one of the keys \"cron\", \"http\" and \"queue\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "trigger-two-kinds.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/triggers/0",
+      "message": "trigger 1 of the entry \"api\" has the keys \"http\" and \"queue\": it takes only one",
+      "hint": "give each of them an item of its own in the list",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "triggers-object.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/triggers",
+      "message": "\"triggers\" of the entry \"api\" must be a list, not a map",
+      "hint": "write a list, in which each item is a map with one of the keys \"cron\", \"http\" and \"queue\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "unknown-member-root.json": [
+    {
+      "code": "definition.unknown-key",
+      "pointer": "/extra",
+      "message": "unknown key \"extra\" in the definition",
+      "hint": "remove it: the keys here are \"caravan\", \"compose\", \"default_target\", \"entries\", \"name\", \"output_dir\", \"resources\", \"seams\", \"secrets\" and \"targets\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "uses-item-number.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/uses/0",
+      "message": "item 1 of \"uses\" of the entry \"api\" must be the name of a resource or a secret, or a map with the keys \"resource\" and \"access\", not the number 1",
+      "hint": "write the name of a resource or a secret, or a map with the keys \"resource\" and \"access\"",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "uses-item-upper-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/entries/api/uses/0",
+      "message": "item 1 of \"uses\" of the entry \"api\" cannot be \"Db\": a name here is a lowercase letter, then lowercase letters, digits, \"_\" or \"-\"",
+      "hint": "write \"db\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "uses-null.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/uses",
+      "message": "\"uses\" of the entry \"api\" has no value: it must be a list",
+      "hint": "write a list",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "uses-object-resource-upper-case.json": [
+    {
+      "code": "definition.invalid-name",
+      "pointer": "/entries/api/uses/0/resource",
+      "message": "\"resource\" of item 1 of \"uses\" of the entry \"api\" cannot be \"Files\": a name here is a lowercase letter, then lowercase letters, digits, \"_\" or \"-\"",
+      "hint": "write \"files\"",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "uses-object-unknown-access.json": [
+    {
+      "code": "definition.invalid-value",
+      "pointer": "/entries/api/uses/0/access",
+      "message": "\"access\" of item 1 of \"uses\" of the entry \"api\" cannot be \"write\": it takes \"read\", \"read-write\", \"producer\", \"consumer\" or \"mount\"",
+      "hint": "write \"read\", \"read-write\", \"producer\", \"consumer\" or \"mount\"",
+      "onKey": false,
+      "proposals": 5
+    }
+  ],
+  "uses-object-unknown-member.json": [
+    {
+      "code": "definition.unknown-key",
+      "pointer": "/entries/api/uses/0/prefix",
+      "message": "unknown key \"prefix\" in item 1 of \"uses\" of the entry \"api\"",
+      "hint": "remove it: the keys here are \"access\" and \"resource\"",
+      "onKey": true,
+      "proposals": 1
+    }
+  ],
+  "uses-object-without-access.json": [
+    {
+      "code": "definition.missing-key",
+      "pointer": "/entries/api/uses/0",
+      "message": "the key \"access\" is missing from item 1 of \"uses\" of the entry \"api\"",
+      "hint": "add \"access\": \"read\", \"read-write\", \"producer\", \"consumer\" or \"mount\"",
+      "onKey": false,
+      "proposals": 5
+    }
+  ],
+  "uses-object-without-resource.json": [
+    {
+      "code": "definition.missing-key",
+      "pointer": "/entries/api/uses/0",
+      "message": "the key \"resource\" is missing from item 1 of \"uses\" of the entry \"api\"",
+      "hint": "add \"resource\": the id of the resource",
+      "onKey": false,
+      "proposals": 0
+    }
+  ],
+  "uses-string.json": [
+    {
+      "code": "definition.wrong-type",
+      "pointer": "/entries/api/uses",
+      "message": "\"uses\" of the entry \"api\" must be a list, not the text \"db\"",
+      "hint": "write it as a list: [\"db\"]",
+      "onKey": false,
+      "proposals": 1
+    }
+  ],
+  "volume-without-size.json": [
+    {
+      "code": "definition.missing-key",
+      "pointer": "/resources/disk",
+      "message": "the key \"size_gib\" is missing from the resource \"disk\"",
+      "hint": "add \"size_gib\": a whole number from 1 to 65536",
+      "onKey": false,
+      "proposals": 0
+    }
+  ]
+}

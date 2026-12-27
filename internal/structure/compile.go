@@ -36,6 +36,25 @@
 // The order is that of the pointers, then of the keywords, the members and the
 // schema locations, each compared byte by byte. It does not depend on the order
 // in which a map is read.
+//
+// # Diagnostics
+//
+// Diagnose turns the failures of a definition into what its author reads, and
+// Report.Advise says what to do about one of them. They add to the rules above:
+//
+//   - An unknown key is reported at the key itself, and a missing one at the
+//     object that lacks it.
+//   - An unknown key gets the key it was likely meant to be as its hint. If that
+//     key is required and missing, the two failures are one problem, reported at
+//     the misspelled key, whatever the value there.
+//   - A key of a map of names that does not have the form of a name is an invalid
+//     name, not an unknown key, and so is a value that is a name.
+//   - A hint tells its author to make an edit only if the schema accepts the value
+//     after it. Otherwise it says what the place takes.
+//   - Where the caller says that an edit of a part would change more than the part,
+//     the hint states what the schema asks of it and tells no edit.
+//   - A key of a later version, a reserved value and a declined one get a code of
+//     their own.
 package structure
 
 import (
@@ -54,6 +73,9 @@ import (
 // Schema is a compiled JSON Schema. It is safe for concurrent use.
 type Schema struct {
 	compiled *jsonschema.Schema
+	doc      any      // the schema as JSON, which Diagnose reads for what a place takes
+	members  []string // the names of the members it states
+	kinds    []string // of them, those that tell the alternatives of a choice apart
 }
 
 // Definition returns the schema of a definition, compiled on the first call.
@@ -90,7 +112,9 @@ func compile(schema []byte, loader jsonschema.URLLoader) (*Schema, error) {
 	if err != nil {
 		return nil, fmt.Errorf("compiling the schema: %w", err)
 	}
-	return &Schema{compiled: compiled}, nil
+	s := &Schema{compiled: compiled, doc: doc, members: namesIn(doc)}
+	s.kinds = s.kindsIn(doc)
+	return s, nil
 }
 
 // LoadRefusedError says that a schema refers to documents outside itself.
