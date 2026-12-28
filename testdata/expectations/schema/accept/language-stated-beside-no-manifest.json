@@ -1,0 +1,12 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-api-only.yaml",
+      "source": "none",
+      "reads": ["."],
+      "rules": [],
+      "rules_without_source": null,
+      "refusals": "not yet judged"
+    }
+  ]
+}

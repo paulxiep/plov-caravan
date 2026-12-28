@@ -1,0 +1,14 @@
+services:
+  api:
+    image: shop
+    image: other
+    healthcheck: {}
+    healthcheck: {}
+    environment:
+      LEVEL: info
+      LEVEL: debug
+    build:
+      args:
+        VERSION: 1
+        VERSION: 2
+  api: { image: shop }

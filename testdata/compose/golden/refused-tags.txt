@@ -1,0 +1,24 @@
+3:5 compose.syntax "/services/api/image"
+  a value here has a YAML tag that is not read
+  hint: the tags that are read in a compose file are !reset and !override
+4:13 compose.syntax "/services/api/ports/0"
+  a value here has a YAML tag that is not read
+  hint: the tags that are read in a compose file are !reset and !override
+4:23 compose.syntax "/services/api/ports/1"
+  a value here has a YAML tag that is not read
+  hint: the tags that are read in a compose file are !reset and !override
+6:7 compose.syntax "/services/api/environment"
+  a value here has a YAML tag that is not read
+  hint: the tags that are read in a compose file are !reset and !override
+7:7 compose.syntax "/services/api/environment"
+  a key, or what a merge key brings in, has a YAML tag
+  hint: keys and the values of << are written without a tag, the word that starts with !
+8:21 compose.syntax "/services/api/build/args"
+  a value here has a YAML tag that is not read
+  hint: the tags that are read in a compose file are !reset and !override
+9:3 compose.syntax "/services/worker"
+  a value here has a YAML tag that is not read
+  hint: the tags that are read in a compose file are !reset and !override
+10:1 compose.syntax "/include"
+  a value here has a YAML tag that is not read
+  hint: the tags that are read in a compose file are !reset and !override

@@ -1,0 +1,14 @@
+service "first" 4:3 name shared
+  key image 4:12
+  image "shop" literal true 4:12
+  replicas not stated 0 - 4:3
+service "second" 5:3 name shared
+  key image 5:18
+  image "shop" literal true 5:18
+  replicas not stated 0 - 5:3
+service "with/slash" 6:3
+  key image 6:19
+  image "shop" literal true 6:19
+  replicas not stated 0 - 6:3
+service "third" 7:3
+  replicas not stated 0 - 7:3

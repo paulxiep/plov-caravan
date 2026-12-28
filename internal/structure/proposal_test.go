@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/paulxiep/caravan/internal/display"
 )
 
 // TestHintsThatWouldNotDo holds the cases in which the obvious change is refused
@@ -125,7 +127,7 @@ func TestProposalMustPassTheSchema(t *testing.T) {
 	s := definition(t)
 	v := with(t, `"output_dir":5,"nmae":"x"`)
 	var number, key fault
-	r := s.Diagnose(v, Given{})
+	r := s.Diagnose(v, Given{View: display.Built()})
 	for _, f := range s.Check(v) {
 		if f.Member == "" {
 			number = r.fault(problem{Failure: f})
@@ -186,7 +188,7 @@ func TestRemovalThatEmptiesAMap(t *testing.T) {
 	}
 	// A key that leaves an item with nothing in it has no item of its own to go to.
 	v := with(t, `"entries":{"web":{"triggers":[{"http":{}}]}}`)
-	r := definition(t).Diagnose(v, Given{})
+	r := definition(t).Diagnose(v, Given{View: display.Built()})
 	f := r.fault(problem{Failure: Failure{Pointer: "/entries/web/triggers/0", Keyword: "additionalProperties", Member: "http"}})
 	if got := f.try(proposal{action: moveKey, key: "http"}); got != refused {
 		t.Errorf("the only key of an item, moved: %d, want refused", got)
@@ -269,7 +271,7 @@ func TestSpelling(t *testing.T) {
 	} {
 		v := with(t, "").(map[string]any)
 		v["output_dir"] = path
-		if got := advised(definition(t).Diagnose(v, Given{})); len(got) != 1 || got[0].Hint != want {
+		if got := advised(definition(t).Diagnose(v, Given{View: display.Built()})); len(got) != 1 || got[0].Hint != want {
 			t.Errorf("%q: got %q, want the hint %q", path, lines(got), want)
 		}
 	}
@@ -303,7 +305,7 @@ func TestProposalsInALargeValue(t *testing.T) {
 	entries["junk"] = junk
 	v := with(t, "").(map[string]any)
 	v["entries"] = entries
-	r := definition(t).Diagnose(v, Given{})
+	r := definition(t).Diagnose(v, Given{View: display.Built()})
 	got := advise(r)
 	proposals := 0
 	for _, f := range got {

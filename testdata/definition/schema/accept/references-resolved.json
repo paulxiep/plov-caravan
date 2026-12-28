@@ -1,0 +1,8 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {"uses": ["db"], "triggers": [{"queue": {"from": "jobs"}}]}},
+  "seams": {"Billing": {"provider": "api", "callers": ["api"]}},
+  "resources": {"db": {"type": "db.sql"}, "jobs": {"type": "queue"}},
+  "targets": {"local": {"runtime": "docker-compose", "entries": {"api": "container"}, "seams": {"Billing": "inproc"}, "composition": {"db": "oss-local"}}}
+}

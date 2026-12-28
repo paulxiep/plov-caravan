@@ -1,0 +1,14 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "definition.name-collision", "pointer": "/seams/Processing", "severity": "error", "target": "local"}
+      ],
+      "rules_without_source": null,
+      "refusals": "not yet judged"
+    }
+  ]
+}

@@ -101,18 +101,18 @@
   ]},
   "definitions/fault-in-aliased-scalar.yaml": {"version": "current", "findings": [
     {"code": "definition.invalid-value", "pointer": "/resources/jobs/retention", "line": 6, "column": 24,
-     "message": "\"retention\" of the resource \"jobs\" cannot be \"4 days\": a duration is a whole number above 0 and one of the units s, m, h and d",
+     "message": "\"retention\" of the resource \"jobs\" does not take the value it has: a duration is a whole number above 0 and one of the units s, m, h and d",
      "hint": "a duration is a whole number above 0 and one of the units s, m, h and d; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
     {"code": "definition.invalid-value", "pointer": "/resources/mail/retention", "line": 6, "column": 35,
-     "message": "\"retention\" of the resource \"mail\" cannot be \"4 days\": a duration is a whole number above 0 and one of the units s, m, h and d",
+     "message": "\"retention\" of the resource \"mail\" does not take the value it has: a duration is a whole number above 0 and one of the units s, m, h and d",
      "hint": "a duration is a whole number above 0 and one of the units s, m, h and d; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
   ]},
   "definitions/fault-in-aliased-trigger.yaml": {"version": "current", "findings": [
     {"code": "definition.invalid-value", "pointer": "/entries/api/triggers/0/http/port", "line": 6, "column": 17,
-     "message": "\"http.port\" of trigger 1 of the entry \"api\" cannot be 0: it must be a whole number from 1 to 65535",
+     "message": "\"http.port\" of trigger 1 of the entry \"api\" does not take the value it has: it must be a whole number from 1 to 65535",
      "hint": "this place takes a whole number from 1 to 65535; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
     {"code": "definition.invalid-value", "pointer": "/entries/worker/triggers/0/http/port", "line": 6, "column": 17,
-     "message": "\"http.port\" of trigger 1 of the entry \"worker\" cannot be 0: it must be a whole number from 1 to 65535",
+     "message": "\"http.port\" of trigger 1 of the entry \"worker\" does not take the value it has: it must be a whole number from 1 to 65535",
      "hint": "this place takes a whole number from 1 to 65535; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
   ]},
   "definitions/fault-in-the-text.yaml": {"version": "current", "findings": [
@@ -242,19 +242,19 @@
      "hint": "a definition is a map that states its version under the key \"caravan\", and the one this Caravan reads is \"0.1\""}
   ]},
   "reject/cyclic-alias.yaml": {"findings": [
-    {"code": "definition.alias-cycle", "pointer": "/resources/more/0", "line": 3, "column": 10,
-     "message": "the alias \"*all\" stands inside the value it refers to",
+    {"code": "definition.alias-cycle", "pointer": "/resources", "line": 3, "column": 10,
+     "message": "the alias here stands inside the value it refers to",
      "hint": "an alias stands for a value that is complete without it; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
   ]},
   "reject/cyclic-merge.yaml": {"findings": [
     {"code": "definition.alias-cycle", "pointer": "/orders/<<", "line": 2, "column": 3,
-     "message": "the alias \"*orders\" stands inside the value it refers to",
+     "message": "the alias here stands inside the value it refers to",
      "hint": "an alias stands for a value that is complete without it; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
   ]},
   "reject/date.yaml": {"findings": [
     {"code": "definition.unsupported-value", "pointer": "/settings/SINCE", "line": 2, "column": 3,
-     "message": "2026-12-25 without quotes is a date",
-     "hint": "put it in quotes: \"2026-12-25\""}
+     "message": "a date stands here without quotes",
+     "hint": "put it in quotes"}
   ]},
   "reject/document-after-document-end.yaml": {"findings": [
     {"code": "definition.multiple-documents", "pointer": "", "line": 4, "column": 1,
@@ -298,32 +298,32 @@
   ]},
   "reject/fault-after-the-version.yaml": {"version": "current", "findings": [
     {"code": "definition.unsupported-value", "pointer": "/since", "line": 2, "column": 1,
-     "message": "2026-12-25 without quotes is a date",
-     "hint": "put it in quotes: \"2026-12-25\""}
+     "message": "a date stands here without quotes",
+     "hint": "put it in quotes"}
   ]},
   "reject/fault-in-aliased-value.yaml": {"findings": [
-    {"code": "definition.unsupported-value", "pointer": "/base/port", "line": 2, "column": 3,
-     "message": "the integer 010 has a zero as its first digit",
+    {"code": "definition.unsupported-value", "pointer": "/base", "line": 2, "column": 3,
+     "message": "the integer here has a zero as its first digit",
      "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
-    {"code": "definition.unsupported-value", "pointer": "/web/port", "line": 2, "column": 3,
-     "message": "the integer 010 has a zero as its first digit",
+    {"code": "definition.unsupported-value", "pointer": "/web", "line": 2, "column": 3,
+     "message": "the integer here has a zero as its first digit",
      "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
-    {"code": "definition.unsupported-value", "pointer": "/worker/port", "line": 2, "column": 3,
-     "message": "the integer 010 has a zero as its first digit",
+    {"code": "definition.unsupported-value", "pointer": "/worker", "line": 2, "column": 3,
+     "message": "the integer here has a zero as its first digit",
      "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
     {"code": "definition.unsupported-value", "pointer": "/ports/0", "line": 6, "column": 9,
-     "message": "the integer 010 has a zero as its first digit",
+     "message": "the integer here has a zero as its first digit",
      "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
     {"code": "definition.unsupported-value", "pointer": "/ports/1", "line": 6, "column": 9,
-     "message": "the integer 010 has a zero as its first digit",
+     "message": "the integer here has a zero as its first digit",
      "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
   ]},
   "reject/fault-in-overridden-merge.yaml": {"findings": [
-    {"code": "definition.unsupported-value", "pointer": "/web/a", "line": 3, "column": 9,
-     "message": "the integer 010 has a zero as its first digit",
+    {"code": "definition.unsupported-value", "pointer": "/web", "line": 3, "column": 9,
+     "message": "the integer here has a zero as its first digit",
      "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
-    {"code": "definition.unsupported-value", "pointer": "/worker/a", "line": 6, "column": 17,
-     "message": "the integer 011 has a zero as its first digit",
+    {"code": "definition.unsupported-value", "pointer": "/worker", "line": 6, "column": 17,
+     "message": "the integer here has a zero as its first digit",
      "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
   ]},
   "reject/key-list.yaml": {"findings": [
@@ -332,8 +332,8 @@
      "hint": "write a string as the key"}
   ]},
   "reject/key-number-by-alias.yaml": {"findings": [
-    {"code": "definition.key-not-string", "pointer": "/ports/80", "line": 3, "column": 3,
-     "message": "the key 80 is not a string",
+    {"code": "definition.key-not-string", "pointer": "/ports", "line": 3, "column": 3,
+     "message": "the key here is not a string",
      "hint": "a key is a string; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
   ]},
   "reject/key-number.yaml": {"findings": [
@@ -343,7 +343,7 @@
   ]},
   "reject/leading-zero.yaml": {"findings": [
     {"code": "definition.unsupported-value", "pointer": "/web/port", "line": 2, "column": 3,
-     "message": "the integer 010 has a zero as its first digit",
+     "message": "the integer here has a zero as its first digit",
      "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes"}
   ]},
   "reject/lone-low-surrogate.json": {"findings": [
@@ -370,11 +370,11 @@
     {"code": "definition.duplicate-key", "pointer": "/both/<<", "line": 4, "column": 3,
      "message": "the key \"<<\" is already written on line 3",
      "hint": "a map has at most one key <<, and its value can be a list of maps; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
-    {"code": "definition.unsupported-value", "pointer": "/both/x", "line": 4, "column": 9,
-     "message": "the integer 010 has a zero as its first digit",
+    {"code": "definition.unsupported-value", "pointer": "/both", "line": 4, "column": 9,
+     "message": "the integer here has a zero as its first digit",
      "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
-    {"code": "definition.unsupported-value", "pointer": "/both/z/v", "line": 4, "column": 28,
-     "message": "the integer 010 has a zero as its first digit",
+    {"code": "definition.unsupported-value", "pointer": "/both", "line": 4, "column": 28,
+     "message": "the integer here has a zero as its first digit",
      "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
   ]},
   "reject/merge-key-twice.yaml": {"findings": [
@@ -389,7 +389,7 @@
   ]},
   "reject/not-finite.yaml": {"findings": [
     {"code": "definition.unsupported-value", "pointer": "/batch", "line": 1, "column": 1,
-     "message": "the number -.inf is not finite",
+     "message": "the number here is not finite",
      "hint": "put it in quotes if it is text"}
   ]},
   "reject/null.json": {"findings": [
@@ -404,17 +404,17 @@
   ]},
   "reject/number-too-large.json": {"findings": [
     {"code": "definition.unsupported-value", "pointer": "/batch", "line": 1, "column": 2,
-     "message": "the number 1e400 is too large",
+     "message": "the number here is too large",
      "hint": "put it in quotes if it is text"}
   ]},
   "reject/number-too-large.yaml": {"findings": [
     {"code": "definition.unsupported-value", "pointer": "/batch", "line": 1, "column": 1,
-     "message": "the number 1e400 is too large",
+     "message": "the number here is too large",
      "hint": "put it in quotes if it is text"}
   ]},
   "reject/number-too-small.json": {"findings": [
     {"code": "definition.unsupported-value", "pointer": "/batch", "line": 1, "column": 2,
-     "message": "the number 1e-999999 is too close to zero",
+     "message": "the number here is too close to zero",
      "hint": "put it in quotes if it is text"}
   ]},
   "reject/root-list.json": {"findings": [
@@ -429,12 +429,12 @@
   ]},
   "reject/root-scalar.json": {"findings": [
     {"code": "definition.wrong-type", "pointer": "", "line": 1, "column": 1,
-     "message": "the definition must be a map, not the number 0.1",
+     "message": "the definition must be a map, not a number",
      "hint": "write it as a map, with each key and its value"}
   ]},
   "reject/root-scalar.yaml": {"findings": [
     {"code": "definition.wrong-type", "pointer": "", "line": 1, "column": 1,
-     "message": "the definition must be a map, not the text \"name shop\"",
+     "message": "the definition must be a map, not a text",
      "hint": "write it as a map, with each key and its value"}
   ]},
   "reject/second-document-not-valid.yaml": {"findings": [
@@ -452,14 +452,14 @@
      "message": "the key \"name\" is already written on line 1",
      "hint": "remove one of the two"},
     {"code": "definition.unsupported-value", "pointer": "/web/port", "line": 3, "column": 8,
-     "message": "the integer 010 has a zero as its first digit",
+     "message": "the integer here has a zero as its first digit",
      "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes"},
     {"code": "definition.duplicate-key", "pointer": "/web/port", "line": 3, "column": 19,
      "message": "the key \"port\" is already written on line 3",
      "hint": "remove one of the two"},
     {"code": "definition.unsupported-value", "pointer": "/since", "line": 4, "column": 1,
-     "message": "2026-12-25 without quotes is a date",
-     "hint": "put it in quotes: \"2026-12-25\""}
+     "message": "a date stands here without quotes",
+     "hint": "put it in quotes"}
   ]},
   "reject/syntax-in-a-block.yaml": {"findings": [
     {"code": "definition.syntax", "pointer": "", "line": 5, "column": 3,
@@ -542,9 +542,18 @@
      "message": "lists and maps are nested more than 64 levels deep here",
      "hint": "write what stands here with fewer levels"}
   ]},
+  "reject/unfinished-map-after-a-document.yaml": {"findings": [
+    {"code": "definition.multiple-documents", "pointer": "", "line": 6, "column": 1,
+     "message": "the file goes on after the end of its one document",
+     "hint": "keep the definition you want to use in this file as a single document"}
+  ]},
+  "reject/unfinished-map-before-a-document.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 3, "column": 1,
+     "message": "the file is not valid YAML: did not find expected ',' or '}', in the map that begins on line 2"}
+  ]},
   "reject/unknown-alias.yaml": {"findings": [
     {"code": "definition.syntax", "pointer": "", "line": 2, "column": 7,
-     "message": "the file is not valid YAML: unknown anchor 'orders' referenced",
+     "message": "the file is not valid YAML: an alias stands here for an anchor that the file does not have before it",
      "hint": "an alias stands for a value earlier in the file that has & and the same name before it; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
   ]},
   "reject/yaml-1-2.yaml": {"findings": [

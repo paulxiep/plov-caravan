@@ -1,0 +1,14 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": null,
+      "reads": [],
+      "rules": [
+        {"code": "definition.caller-outside-code-set", "pointer": "/seams/Billing", "severity": "error", "target": "local"}
+      ],
+      "rules_without_source": null,
+      "refusals": "not yet judged"
+    }
+  ]
+}

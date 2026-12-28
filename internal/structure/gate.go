@@ -117,7 +117,7 @@ func (r *Report) judge(tree any, changes []change) verdict {
 	name := func(tree any, x Failure) [4]string {
 		message := ""
 		if x.Member == "" && above[x.Pointer] {
-			_, message = r.faultIn(tree, problem{Failure: x}).words()
+			_, message = r.faultIn(tree, problem{Failure: x}).telling().words()
 		}
 		return [4]string{x.Pointer, x.Keyword, x.Member, message}
 	}

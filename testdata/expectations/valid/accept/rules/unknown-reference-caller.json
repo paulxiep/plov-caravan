@@ -1,0 +1,14 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-api-only.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "definition.unknown-reference", "pointer": "/seams/Billing/callers/0", "severity": "error", "target": null}
+      ],
+      "rules_without_source": null,
+      "refusals": "not yet judged"
+    }
+  ]
+}

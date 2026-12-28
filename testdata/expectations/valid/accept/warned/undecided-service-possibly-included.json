@@ -1,0 +1,14 @@
+{
+  "contexts": [
+    {
+      "compose": "rules-include.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "compose.undecided", "pointer": "/entries/worker", "severity": "warning", "target": "local"}
+      ],
+      "rules_without_source": null,
+      "refusals": "not yet judged"
+    }
+  ]
+}

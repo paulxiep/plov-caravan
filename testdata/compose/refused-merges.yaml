@@ -1,0 +1,12 @@
+x-list: &list [a]
+services:
+  api:
+    <<: 7
+  worker:
+    environment:
+      <<: *list
+  twice:
+    <<: { image: a }
+    <<: { scale: 1 }
+  tagged:
+    <<: !reset { image: a }

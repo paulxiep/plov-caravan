@@ -71,3 +71,9 @@ schema/testdata/** text eol=lf
 # of the fixtures the schema rejects: tests compare lines, columns and bytes.
 testdata/load/** text eol=lf
 internal/structure/testdata/** text eol=lf
+
+# The compose files a definition's fixtures are judged with, and what the
+# compose reader makes of each: tests compare lines, columns and bytes. The list
+# of time zones is compared byte for byte with what its script writes.
+testdata/compose/** text eol=lf
+internal/resolve/zones/*.txt text eol=lf

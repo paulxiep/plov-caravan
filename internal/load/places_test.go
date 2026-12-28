@@ -11,6 +11,9 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/paulxiep/caravan/internal/display"
+	"github.com/paulxiep/caravan/internal/structure"
 )
 
 // TestPlain names the parts of a text that are not plain. A pointer by itself stands
@@ -81,6 +84,79 @@ func TestPlainOfNothing(t *testing.T) {
 		if (Places{}).Plain("", onKey) {
 			t.Error("the zero Places has a plain part")
 		}
+	}
+}
+
+// TestOwn names the parts of a text whose text is not their own, as TestPlain does for
+// what is not plain. Here a value can be shared under a key that is not.
+func TestOwn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		text string
+		not  []string
+	}{
+		"nothing of the kind":                {"a: 1\nb: {c: [1]}\n", nil},
+		"JSON":                               {`{"a": {"x": 1}, "<<": {"x": 1}, "&c": "*c"}`, nil},
+		"an anchor":                          {"a: {b: &x 1, c: 2}\n", []string{"value /a/b"}},
+		"an anchor of a map, at its place":   {"a: &a {b: {c: [1]}}\nd: 1\n", []string{"value /a", "/a/b", "/a/b/c", "value /a/b/c/0"}},
+		"an alias far below a name":          {"a: &x 1\napi: {b: {c: *x, d: 1}}\n", []string{"value /a", "value /api/b/c"}},
+		"what an alias brings in":            {"a: &a {b: 1}\nc: {d: *a}\n", []string{"value /a", "/a/b", "value /c/d", "/c/d/b"}},
+		"what a merge key brings in":         {"a: {<<: {b: {c: 1}}, d: {e: 1}}\n", []string{"/a/b", "/a/b/c"}},
+		"a member that wins":                 {"a: &a {b: 1}\nc: {<<: *a, b: 2}\n", []string{"value /a", "/a/b"}},
+		"a key with an anchor, and as alias": {"a: {&k b: 1}\nc: {*k : 1}\n", []string{"key /a/b", "key /c/b"}},
+		"an alias as an item":                {"a: &x 1\nb: [*x, 1]\n", []string{"value /a", "value /b/0"}},
+	} {
+		res, found := Read("", []byte(tc.text))
+		if len(found) > 0 {
+			t.Fatalf("%s: %v", name, found)
+		}
+		var not []string
+		for pointer := range res.Places.All() {
+			value, key := res.Places.Own(pointer, false), res.Places.Own(pointer, true)
+			switch {
+			case !value && !key:
+				not = append(not, pointer)
+			case !key:
+				not = append(not, "key "+pointer)
+			case !value:
+				not = append(not, "value "+pointer)
+			}
+			for _, onKey := range []bool{false, true} {
+				if res.Places.Plain(pointer, onKey) && !res.Places.Own(pointer, onKey) {
+					t.Errorf("%s: %q, %v is plain and not its own", name, pointer, onKey)
+				}
+			}
+		}
+		slices.Sort(not)
+		slices.Sort(tc.not)
+		if !slices.Equal(not, tc.not) {
+			t.Errorf("%s: %q, want %q", name, not, tc.not)
+		}
+	}
+	res, _ := Read("", []byte(`{"a": [1]}`))
+	for _, pointer := range []string{"a", "/b", "/a/1", "/a/0/0", "/"} {
+		if res.Places.Own(pointer, false) || res.Places.Own(pointer, true) || (Places{}).Own(pointer, true) {
+			t.Errorf("%q: its own, and there is none", pointer)
+		}
+	}
+}
+
+// TestOwnIsNotPlain: an entry with one alias below it keeps its name in the message and
+// the pointer, and no edit is told. The answer for an edit does not do for this: with
+// it, the name would be withheld.
+func TestOwnIsNotPlain(t *testing.T) {
+	text := []byte("caravan: \"0.1\"\nname: shop\nentries: { Api: { path: &p ./api }, web: { path: *p } }\ntargets: { local: { runtime: docker-compose } }\n")
+	_, found := Definition("", text)
+	if len(found) != 1 || found[0].Pointer != "/entries/Api" || !strings.HasPrefix(found[0].Message, `"Api" cannot be`) || !strings.HasSuffix(found[0].Hint, display.EditReachesFurther) || strings.Contains(found[0].Hint, `write "api"`) {
+		t.Errorf("%+v", found)
+	}
+	read, _ := Read("", text)
+	schema, err := structure.Definition()
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := schema.Diagnose(read.Tree, structure.Given{Plain: read.Places.Plain, View: display.Written(read.Places.Plain)})
+	if f := report.Finding(0); f.Pointer != "/entries" || strings.Contains(f.Message, "Api") || f.Exact != "/entries/Api" {
+		t.Errorf("with the answer for an edit: %+v", f)
 	}
 }
 

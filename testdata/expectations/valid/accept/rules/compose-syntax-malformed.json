@@ -1,0 +1,14 @@
+{
+  "contexts": [
+    {
+      "compose": "refused-syntax.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "compose.syntax", "pointer": "", "severity": "error", "target": null}
+      ],
+      "rules_without_source": null,
+      "refusals": "not yet judged"
+    }
+  ]
+}

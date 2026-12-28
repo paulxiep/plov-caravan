@@ -1,0 +1,20 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [],
+      "rules_without_source": null,
+      "refusals": "not yet judged"
+    },
+    {
+      "compose": "corpus-api-only.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [],
+      "rules_without_source": null,
+      "refusals": "not yet judged"
+    }
+  ]
+}

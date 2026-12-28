@@ -1,0 +1,7 @@
+# A name with an anchor or an alias is marked, since its text may stand elsewhere too.
+x-name: &one first
+services:
+  *one : { image: shop }
+  &two second: { image: shop }
+  "with/slash": { image: shop }
+  third:

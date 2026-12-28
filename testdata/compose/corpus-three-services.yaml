@@ -1,0 +1,13 @@
+services:
+  api:
+    image: example/api:1
+    expose:
+      - "8080"
+  worker:
+    image: example/worker:1
+    expose:
+      - "1"
+  processing:
+    image: example/processing:1
+    expose:
+      - "65535"

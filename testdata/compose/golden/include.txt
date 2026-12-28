@@ -1,0 +1,11 @@
+include 1:1
+service "api" 4:3
+  key image 4:10
+  image "shop" literal true 4:10
+  replicas unsettled 0 include 1:1
+service "stated" 5:3
+  key image 5:13
+  key scale 5:26
+  key deploy 5:36
+  image "shop" literal true 5:13
+  replicas one 1 - 5:64

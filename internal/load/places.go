@@ -25,8 +25,11 @@ type Places struct{ root *node }
 type node struct {
 	Place
 	tiedKey, tiedValue bool // the key, or the value, is not plain
-	members            map[string]*node
-	items              []*node
+	// The key, or the value, is not this part's own text. An item of a list and the
+	// whole value have no key, and none that is shared.
+	sharedKey, sharedValue bool
+	members                map[string]*node
+	items                  []*node
 }
 
 // Plain says whether an edit of what is written for a part changes that part and
@@ -56,13 +59,44 @@ type node struct {
 // for their value. For a pointer that names nothing the answer is no.
 func (p Places) Plain(pointer string, onKey bool) bool {
 	n := p.find(pointer)
-	switch {
-	case n == nil:
-		return false
-	case onKey:
+	return n != nil && n.plain(onKey)
+}
+
+func (n *node) plain(onKey bool) bool {
+	if onKey {
 		return !n.tiedKey
 	}
 	return !n.tiedValue
+}
+
+// Own says whether the text written at a part is that part's own, and so may be
+// shown as what stands there. With onKey it is asked about the key written at the
+// pointer, and without it about the value there, of which a scalar is the text.
+//
+// A key or a value is its place's own unless
+//
+//   - it is an alias, or has an anchor;
+//   - it is inside a value that has an anchor, was reached through an alias or was
+//     brought in by a merge key. That holds at the anchor's own place too: what is
+//     written there is as much the text of every other place that reads it.
+//
+// This asks less than Plain does. An entry with one alias somewhere below it is not
+// plain, since an edit of it could take away more than the entry, and its name is its
+// own all the same. Whatever is plain is its place's own.
+//
+// In JSON everything is. An item of a list and the whole value have no key, and the
+// answer for it is yes, since the number of an item is no text. For a pointer that
+// names nothing the answer is no.
+func (p Places) Own(pointer string, onKey bool) bool {
+	n := p.find(pointer)
+	return n != nil && n.own(onKey)
+}
+
+func (n *node) own(onKey bool) bool {
+	if onKey {
+		return !n.sharedKey
+	}
+	return !n.sharedValue
 }
 
 // At returns the place of the part a JSON Pointer names. The empty pointer names

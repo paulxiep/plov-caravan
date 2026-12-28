@@ -1,0 +1,63 @@
+service "numbers" 2:3
+  key ports 2:14
+  port 80-80/tcp from ports 2:22
+  port 31-31/tcp from ports 2:26
+  port 8080-8080/tcp from ports 2:32
+    only 0 false, open false -
+  replicas not stated 0 - 2:3
+service "texts" 3:3
+  key ports 3:12
+  port 80-80/tcp from ports 3:20
+  port 80-80/tcp from ports 3:26
+  port 81-81/tcp from ports 3:37
+  port 82-82/tcp from ports 3:58
+    only 0 false, open false -
+  replicas not stated 0 - 3:3
+service "unquoted" 4:3
+  key ports 5:5
+  port 80-80/tcp from ports 6:9
+  port 22-22/tcp from ports 7:9
+    only 0 false, open false -
+  replicas not stated 0 - 4:3
+service "address" 8:3
+  key ports 8:14
+  port 6001-6001/tcp from ports 8:22
+  port 6002-6002/tcp from ports 8:41
+    only 0 false, open false -
+  replicas not stated 0 - 8:3
+service "protocols" 9:3
+  key ports 9:16
+  port 53-53/udp from ports 9:24
+  port 80-80/tcp from ports 9:37
+  port 9-9/sctp from ports 9:50
+    only 0 false, open false -
+  replicas not stated 0 - 9:3
+service "ranges" 10:3
+  key ports 10:13
+  port 3000-3005/tcp from ports 10:21
+  port 8080-8081/tcp from ports 10:34
+  port 80-80/tcp from ports 10:57
+    only 0 false, open false -
+  replicas not stated 0 - 10:3
+service "host_variable" 11:3
+  key ports 11:20
+  port 80-80/tcp from ports 11:28
+  port 81-81/tcp from ports 11:48
+  port 82-82/tcp from ports 11:66
+    only 0 false, open false -
+  replicas not stated 0 - 11:3
+service "container_variable" 12:3
+  key ports 12:25
+  port not settled from ports 12:33
+  port not settled from ports 12:49
+  port not settled from ports 12:66
+  port not settled from ports 12:82
+  port 81-81/tcp from ports 12:103
+    only 81 true, open true variable
+  replicas not stated 0 - 12:3
+service "none" 13:3
+  key ports 13:11
+  replicas not stated 0 - 13:3
+service "nothing" 14:3
+  key ports 14:14
+  replicas not stated 0 - 14:3

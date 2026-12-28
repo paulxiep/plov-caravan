@@ -1,0 +1,6 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {"path": ".", "language": "python"}},
+  "targets": {"local": {"runtime": "docker-compose"}}
+}

@@ -1,0 +1,2 @@
+# Time zones that a release of the IANA database had and a later one dropped, each still accepted in a definition.
+# Kept by hand, one name a line. When zone-list.sh writes a list without a name it had before, the name moves here.

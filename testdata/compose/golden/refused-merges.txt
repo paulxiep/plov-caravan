@@ -1,0 +1,12 @@
+1:16 compose.syntax "/services/worker/environment"
+  the value of << is not a map or a list of maps
+  hint: << takes a map, an alias of one, or a list of these
+4:5 compose.syntax "/services/api"
+  the value of << is not a map or a list of maps
+  hint: << takes a map, an alias of one, or a list of these
+10:5 compose.syntax "/services/twice"
+  a key is written twice in one map
+  hint: a map has each key once
+12:5 compose.syntax "/services/tagged"
+  a key, or what a merge key brings in, has a YAML tag
+  hint: keys and the values of << are written without a tag, the word that starts with !

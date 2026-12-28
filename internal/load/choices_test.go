@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/paulxiep/caravan/internal/diag"
+	"github.com/paulxiep/caravan/internal/display"
 )
 
 // This file holds the hints to one rule: a hint tells an edit only when what the
@@ -141,7 +142,7 @@ func TestVersionHints(t *testing.T) {
 	yamlOnly := map[string]want{
 		".1": {notString, rule}, "+0.1": {notString, rule}, "00.1": {notString, rule}, "0_0.1": {notString, rule},
 		"~": {notString, rule}, "": {notString, rule}, "\n  - 0.1": {notString, rule},
-		"&v 0.1": {notString, rule + "; " + tiedPart}, "&v 0.2": {notString, rule + "; " + tiedPart},
+		"&v 0.1": {notString, rule + "; " + display.EditReachesFurther}, "&v 0.2": {notString, rule + "; " + display.EditReachesFurther},
 	}
 	test := func(text string, want want) {
 		_, found := Read("", []byte(text))
@@ -158,7 +159,7 @@ func TestVersionHints(t *testing.T) {
 	}
 	// A merged member that loses is not the version, and one that is brought in is.
 	test("<<: {caravan: 0.1}\ncaravan: 0.2\n", want{notString, rule})
-	test("<<: {caravan: 0.1}\nname: shop\n", want{notString, rule + "; " + tiedPart})
+	test("<<: {caravan: 0.1}\nname: shop\n", want{notString, rule + "; " + display.EditReachesFurther})
 	test("caravan: .1\n<<: {caravan: 0.1}\n", want{notString, rule})
 	// Of a key that is there twice the first counts, and the hint is about how that one
 	// is written, whatever the second is.
@@ -184,7 +185,7 @@ func TestVersionHints(t *testing.T) {
 func TestLeadingZeros(t *testing.T) {
 	for _, s := range []string{"010", "-010", "+010", "0_7", "0_1_0", "00", "-00", "08", "0123456789", "0" + strings.Repeat("9", 40)} {
 		_, found := Read("", []byte("a: "+s+"\n"))
-		if len(found) != 1 || found[0].Hint != leadingZero(s).hint || found[0].Message != "the integer "+s+" has a zero as its first digit" {
+		if len(found) != 1 || found[0].Hint != leadingZero().hint || found[0].Message != "the integer here has a zero as its first digit" {
 			t.Errorf("%s: %+v", s, found)
 		}
 	}
@@ -232,9 +233,14 @@ func TestRepairs(t *testing.T) {
 			t.Errorf("the key %s: %v", key, tree)
 		}
 	}
+	// The hint for a date does not repeat it, and says what to do with it.
 	for _, date := range []string{"2026-12-25", "2026-12-25T10:00:00Z", "2026-12-25 10:00:00"} {
-		if tree, _ := repaired("a: "+date+"\n", date, date).(map[string]any); tree["a"] != date {
-			t.Errorf("the date %s: %v", date, tree)
+		_, found := Read("", []byte("a: "+date+"\n"))
+		if len(found) != 1 || found[0].Hint != putInQuotes {
+			t.Errorf("the date %s: %+v", date, found)
+		}
+		if res, found := Read("", []byte("a: \""+date+"\"\n")); len(found) > 0 || res.Tree.(map[string]any)["a"] != date {
+			t.Errorf("the date %s in quotes: %v, %+v", date, res.Tree, found)
 		}
 	}
 	for _, c := range []rune{0, 7, 0x1b, 0x7f, 0x85, 0x9f, 0x2028, 0x2029, 0xfeff, 0xfffe, 0xffff} {

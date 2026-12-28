@@ -3,6 +3,9 @@ package load
 import (
 	"encoding/json"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"math"
 	"os"
 	"path/filepath"
@@ -10,12 +13,14 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/paulxiep/caravan/internal/diag"
+	"github.com/paulxiep/caravan/internal/display"
 	"github.com/paulxiep/caravan/internal/structure"
 )
 
@@ -47,7 +52,7 @@ func TestSyntaxPlaces(t *testing.T) {
 		{"a: 1\nb\nc: 1\n", Position{2, 1}, "could not find expected ':' in what begins here", 0},
 		{"a: 1\nb: \"c\\qd\"\n", Position{2, 6}, "found unknown escape character", 0},
 		// No error to either.
-		{"a: 1\nb: [*c]\n", Position{2, 5}, "unknown anchor 'c' referenced", 0},
+		{"a: 1\nb: [*c]\n", Position{2, 5}, "an alias stands here for an anchor that the file does not have before it", 0},
 	} {
 		for prefix, lines := range map[string]int{"": 0, "# é\n\n# ü\n": 3, "\r\n\r\n": 2} {
 			_, found := Read("", []byte(prefix+tc.text))
@@ -107,8 +112,8 @@ func TestTags(t *testing.T) {
 			"b: &x\nTAG a: 1\n":              {"/a", Position{2, 1}},
 			"? b\nTAG a: 1\n":                {"/a", Position{2, 1}},
 			"c:\n  ? b\nTAG a: 1\n":          {"/a", Position{3, 1}},
-			"b: &x\n  TAG a: 1\n":            {"/b/a", Position{2, 3}},
-			"b: &x\n  c: 1\n  TAG a: 1\n":    {"/b/a", Position{3, 3}},
+			"b: &x\n  TAG a: 1\n":            {"/b", Position{2, 3}},
+			"b: &x\n  c: 1\n  TAG a: 1\n":    {"/b", Position{3, 3}},
 			"b: TAG\n  a: 1\n":               {"/b", Position{1, 1}},
 			"b: TAG {a: 1}\n":                {"/b", Position{1, 1}},
 			"b: &x TAG\n  - 1\n":             {"/b", Position{1, 1}},
@@ -177,6 +182,73 @@ func TestLibraryMessages(t *testing.T) {
 		if !strings.Contains(scanner, `"`+message+`"`) {
 			t.Errorf("the library has no error %q", message)
 		}
+	}
+}
+
+// TestLibraryMessagesListed: every error that is passed on is a whole constant in the
+// library's source, so none can hold a part of a text, and a text gives it.
+func TestLibraryMessagesListed(t *testing.T) {
+	file, _ := runtime.FuncForPC(reflect.ValueOf(yaml.Unmarshal).Pointer()).FileLine(0)
+	constants := map[string]bool{}
+	for _, name := range []string{"parserc.go", "scannerc.go"} {
+		tokens := token.NewFileSet()
+		parsed, err := parser.ParseFile(tokens, filepath.Join(filepath.Dir(file), name), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			// Each function that sets an error takes its text as a string by itself.
+			if f, ok := call.Fun.(*ast.Ident); !ok || !strings.HasPrefix(f.Name, "yaml_parser_set_") {
+				return true
+			}
+			for _, x := range call.Args {
+				if s, ok := x.(*ast.BasicLit); ok && s.Kind == token.STRING {
+					text, err := strconv.Unquote(s.Value)
+					if err != nil {
+						t.Fatal(err)
+					}
+					constants[text] = true
+				}
+			}
+			return true
+		})
+	}
+	given := map[string]bool{}
+	for _, text := range []string{
+		"%TAG !a! b\n{a: 1}\n", "- a\nb: 1\n", "a: 1\nb: 2\n- c\n", "a: [1, 2\nb: 3\n", "a: {b: 1 d: 3}\n", "a: ]\n", "a: !x!y 3\n",
+		"%YAML 1.1\n%YAML 1.1\n---\na: 1\n", "%TAG !a! b\n%TAG !a! c\n---\na: 1\n",
+		"b: c: d\n", "a: ? b\n", "a: - b\n", "a: @b\n", "a: 1\nb\nc: 1\n", "a: \"b\n", "a: \"b\n--- c\"\n", "a: \"\\q\"\n", "a: \"\\xzz\"\n", "a: \"\\ud800\"\n",
+		"a:\n  b\n\tc\n", "a: |\n\tb\n", "a: |0\n  b\n", "a: |x\n", "a: &\n", "%FOO x\n---\na: 1\n", "% x\n---\na: 1\n", "%FO! x\n---\na: 1\n",
+		"%YAML\n---\na: 1\n", "%TAG !a!b c\n---\na: 1\n", "a: !<x>y 1\n", "%TAG a b\n---\na: 1\n", "a: !<x 1\n", "a: !<> 1\n",
+		"a: !<%zz> 1\n", "a: !<%ff> 1\n", "a: !<%c3%41> 1\n",
+	} {
+		_, err := decode(newDecoder([]byte(text)))
+		if err == nil {
+			t.Errorf("%q: no error", text)
+			continue
+		}
+		message := errorLine.ReplaceAllString(strings.TrimPrefix(err.Error(), "yaml: "), "")
+		if given[message] = true; !libraryMessages[message] {
+			t.Errorf("%q: %q is not listed", text, message)
+		}
+	}
+	for message := range libraryMessages {
+		if !constants[message] || !given[message] {
+			t.Errorf("%q: a constant of the library %t, given by a text %t", message, constants[message], given[message])
+		}
+	}
+	for message := range unfinished {
+		if !libraryMessages[message] {
+			t.Errorf("%q is not listed", message)
+		}
+	}
+	// A message that has a text in it is no constant.
+	if constants["unknown anchor '%s' referenced"] || len(constants) < len(libraryMessages) {
+		t.Errorf("%d constants", len(constants))
 	}
 }
 
@@ -354,6 +426,10 @@ func TestKeySpellings(t *testing.T) {
 			"&a TAG <<": "<<", "TAG &a <<": "<<", "&a TAG x": "x", "? TAG <<\n  ": "<<", "? TAG |-\n    <<\n  ": "<<", "? &a TAG |-\n    x\n  ": "x",
 		} {
 			key = strings.ReplaceAll(key, "TAG", tag)
+			shown := "/m/" + name
+			if strings.Contains(key, "&a") { // the text of an anchor is not shown
+				shown = "/m"
+			}
 			at, colon := Position{4, 3}, " : "
 			if key[0] == '?' {
 				at.Column, colon = 5, ": "
@@ -361,7 +437,7 @@ func TestKeySpellings(t *testing.T) {
 			for value, more := range map[string]int{"*base": 0, "{p: 1}": 0, "[*base]": 0, "010": 1} {
 				text := before + "\n  " + key + colon + value + "\n"
 				_, found := Read("", []byte(text))
-				if len(found) != 1+more || !aboutTag(found[0]) || found[0].Pointer != "/m/"+name || (Position{found[0].Line, found[0].Column}) != at {
+				if len(found) != 1+more || !aboutTag(found[0]) || found[0].Pointer != shown || (Position{found[0].Line, found[0].Column}) != at {
 					t.Errorf("%q: %+v", text, found)
 				}
 			}
@@ -398,12 +474,13 @@ func TestSecondMergeKey(t *testing.T) {
 		"{<<: *a, <<: *a}": {{diag.DefinitionDuplicateKey, "/m/<<", Position{4, 16}}},
 	} {
 		text := "a: &a {x: 1}\nm: &m\n  <<: *a\n  <<: " + value + "\n"
-		_, found := Read("", []byte(text))
+		r := &reading{}
+		r.read([]byte(text))
 		var got []fault
-		for _, d := range found {
+		for i, d := range r.found {
 			for _, code := range diag.Codes() {
 				if code.String() == d.Code {
-					got = append(got, fault{code, d.Pointer, Position{d.Line, d.Column}})
+					got = append(got, fault{code, r.exact[i], Position{d.Line, d.Column}})
 				}
 			}
 		}
@@ -412,15 +489,15 @@ func TestSecondMergeKey(t *testing.T) {
 		slices.SortFunc(want, func(a, b fault) int { return a.at.Column - b.at.Column })
 		for _, f := range want {
 			if !slices.Contains(got, f) {
-				t.Errorf("%q: no %v in %+v", text, f, found)
+				t.Errorf("%q: no %v in %+v", text, f, r.found)
 			}
 		}
 		if len(got) != len(want) {
-			t.Errorf("%q: %+v, want %v", text, found, want)
+			t.Errorf("%q: %+v, want %v", text, r.found, want)
 		}
 	}
 	text := "a: &a {x: 1}\nb: &b {q: 010}\nm:\n  <<: *a\n  <<: *b\n"
-	if _, found := Read("", []byte(text)); len(found) != 2 || found[0].Pointer != "/b/q" || found[1].Code != diag.DefinitionDuplicateKey.String() {
+	if _, found := Read("", []byte(text)); len(found) != 2 || found[0].Pointer != "/b" || found[1].Code != diag.DefinitionDuplicateKey.String() {
 		t.Errorf("%q: %+v", text, found)
 	}
 }
@@ -432,7 +509,7 @@ func TestSecondMergeKey(t *testing.T) {
 func TestAliasesAsKeys(t *testing.T) {
 	const text = "port: &port 80\nports:\n  *port : web\n"
 	_, found := Read("", []byte(text))
-	if len(found) != 1 || found[0].Code != diag.DefinitionKeyNotString.String() || (Position{found[0].Line, found[0].Column}) != (Position{3, 3}) || found[0].Hint != keyRule+"; "+tiedPart {
+	if len(found) != 1 || found[0].Code != diag.DefinitionKeyNotString.String() || (Position{found[0].Line, found[0].Column}) != (Position{3, 3}) || found[0].Hint != keyRule+"; "+display.EditReachesFurther {
 		t.Fatalf("%+v", found)
 	}
 	res, found := Read("", []byte(strings.Replace(text, "*port", `"80"`, 1)))
@@ -446,7 +523,7 @@ func TestAliasesAsKeys(t *testing.T) {
 	}
 	// A tag has to go from the text, so every finding about it stands there.
 	_, found = Read("", []byte("text: &text !!merge x\nm: {*text : {p: 1}}\n"))
-	if len(found) != 2 || !aboutTag(found[0]) || !aboutTag(found[1]) || found[0].Pointer != "/text" || found[1].Pointer != "/m/x" || (Position{found[1].Line, found[1].Column}) != (Position{1, 7}) {
+	if len(found) != 2 || !aboutTag(found[0]) || !aboutTag(found[1]) || found[0].Pointer != "/text" || found[1].Pointer != "/m" || (Position{found[1].Line, found[1].Column}) != (Position{1, 7}) {
 		t.Errorf("%+v", found)
 	}
 }

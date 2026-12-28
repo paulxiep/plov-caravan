@@ -1,0 +1,10 @@
+service "api" 1:15
+  key image 1:23
+  key ports 1:40
+  key environment 1:78
+  image "shop" literal true 1:23
+  environment "PORT" placeholder ${N} text 1:94
+  port 80-80/tcp from ports 1:50
+  port 81-81/tcp from ports 1:62
+    only 0 false, open false -
+  replicas not stated 0 - 1:15

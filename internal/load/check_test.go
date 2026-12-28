@@ -13,6 +13,8 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/paulxiep/caravan/internal/diag"
+	"github.com/paulxiep/caravan/internal/display"
+	"github.com/paulxiep/caravan/internal/structure"
 )
 
 // check holds one result to what is true of every result.
@@ -104,6 +106,9 @@ func sizeUnder(v any, length int) size {
 func sameShape(v any, n *node, lines []int, size int) error {
 	if n == nil {
 		return fmt.Errorf("%v has no place", v)
+	}
+	if n.sharedKey && !n.tiedKey || n.sharedValue && !n.tiedValue {
+		return fmt.Errorf("the place at %v is plain, and its text is not its own", n.Key)
 	}
 	for _, at := range []Position{n.Key, n.Value} {
 		if at.Line < 1 || at.Line > len(lines) || at.Column < 1 || lines[at.Line-1]+at.Column-1 > size {
@@ -200,10 +205,42 @@ func checkDefinition(res Result, found diag.Diagnostics, loaded Loaded, foundLoa
 		}
 		return nil
 	}
-	for _, d := range foundLoading {
-		at, ok := res.Places.At(d.Pointer)
-		if where := (Position{d.Line, d.Column}); !ok || d.File != "f" || where != at.Key && where != at.Value || d.Line < 1 {
-			return fmt.Errorf("finding %+v, with its place at %v, %v", d, at, ok)
+	return foundInPlace(res, foundLoading)
+}
+
+// foundInPlace requires that each finding stands at the place it is about, or at the
+// key there. That place is looked up by the exact pointer: the public one can be that
+// of a part further out, and two findings can have the same.
+func foundInPlace(res Result, found diag.Diagnostics) error {
+	schema, err := structure.Definition()
+	if err != nil {
+		return err
+	}
+	exact := map[diag.Diagnostic][]string{}
+	bare := func(d diag.Diagnostic) diag.Diagnostic {
+		return diag.Diagnostic{Code: d.Code, Pointer: d.Pointer, Message: d.Message}
+	}
+	report := schema.Diagnose(res.Tree, structure.Given{Plain: res.Places.Plain, View: display.Written(res.Places.Own)})
+	for i := range report.Len() {
+		f := report.Finding(i)
+		if !strings.HasPrefix(f.Exact, f.Pointer) {
+			return fmt.Errorf("the pointer %q for %q", f.Pointer, f.Exact)
+		}
+		exact[bare(f.Diagnostic)] = append(exact[bare(f.Diagnostic)], f.Exact)
+	}
+	for _, d := range found {
+		if d.Code == diag.DefinitionFindingsCut.String() {
+			if d.Severity != diag.SeverityWarning || d.File != "f" || d.Pointer != "" || d.Line != 0 || d.Column != 0 {
+				return fmt.Errorf("the notice is %+v", d)
+			}
+			continue
+		}
+		where := Position{d.Line, d.Column}
+		if d.File != "f" || d.Line < 1 || !slices.ContainsFunc(exact[bare(d)], func(pointer string) bool {
+			at, ok := res.Places.At(pointer)
+			return ok && (where == at.Key || where == at.Value)
+		}) {
+			return fmt.Errorf("finding %+v, with its place among %q", d, exact[bare(d)])
 		}
 	}
 	return nil

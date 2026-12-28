@@ -1,0 +1,14 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-api-only.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "compose.port", "pointer": "/entries/api/triggers/0/http/port", "severity": "error", "target": "local"}
+      ],
+      "rules_without_source": null,
+      "refusals": "not yet judged"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+# The map of the first document has no end, and a definition follows it.
+{name: shop, entries: {api: {}}
+---
+caravan: "0.1"
+name: shop
+entries: { api: {} }
+targets: { local: { runtime: docker-compose } }

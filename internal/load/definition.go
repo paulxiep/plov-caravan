@@ -1,14 +1,14 @@
 package load
 
 import (
-	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"slices"
 
 	"github.com/paulxiep/caravan/definition"
+	"github.com/paulxiep/caravan/internal/bound"
 	"github.com/paulxiep/caravan/internal/diag"
+	"github.com/paulxiep/caravan/internal/display"
 	"github.com/paulxiep/caravan/internal/structure"
 )
 
@@ -31,7 +31,8 @@ type Loaded struct {
 // definition and no finding: it may be a definition from before the format had a
 // version, and what is said of it is the caller's to decide.
 //
-// The findings are sorted, and there are at most maxFindings of them.
+// The findings are sorted, and there are at most maxFindings of them, of which one says
+// so where there were more, see bound.Bounded.
 func Definition(name string, data []byte, hints ...structure.KeyHint) (Loaded, diag.Diagnostics) {
 	read, found := Read(name, data)
 	if len(found) > 0 || read.Version != VersionCurrent {
@@ -39,47 +40,33 @@ func Definition(name string, data []byte, hints ...structure.KeyHint) (Loaded, d
 	}
 	schema, err := structure.Definition()
 	if err != nil {
-		return refused(read), ourFault(name, err)
+		return refused(read), ourFault(name, "its schema cannot be used")
 	}
-	report := schema.Diagnose(read.Tree, structure.Given{KeyHints: hints, Plain: read.Places.Plain})
+	report := schema.Diagnose(read.Tree, structure.Given{KeyHints: hints, Plain: read.Places.Plain, View: display.Written(read.Places.Own)})
 	if report.Len() > 0 {
 		return refused(read), read.advised(name, report)
 	}
 	return typed(name, read)
 }
 
-// advised returns the first maxFindings of what the schema refuses, in the order
-// of diag.Diagnostics.Sort, with their hints. A text can have many times more
-// faults than that, and a hint costs far more than a finding. No hint has a part
-// in the order, so hints are made only for the findings that are kept.
+// advised returns what the schema refuses, at most maxFindings of it, with positions and
+// hints. A text can have many times more faults than that, and a hint costs far more than
+// a finding. No hint has a part in which are kept, so hints are made only for those.
+//
+// A position is looked up by the exact pointer, since the public one may be that of a
+// part further out.
 func (r Result) advised(name string, report *structure.Report) diag.Diagnostics {
-	type numbered struct {
-		diag.Diagnostic
-		number int // in the report
-	}
-	var kept []numbered
+	var found bound.Bounded
 	for i := range report.Len() {
 		f := report.Finding(i)
-		at := r.position(f.Pointer, f.OnKey)
+		at := r.position(f.Exact, f.OnKey)
 		f.File, f.Line, f.Column = name, at.Line, at.Column
-		kept = append(kept, numbered{f.Diagnostic, i})
-		// Far more than are kept need not be held at one time either.
-		if len(kept) < 2*maxFindings && i < report.Len()-1 {
-			continue
-		}
-		slices.SortStableFunc(kept, func(a, b numbered) int {
-			return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column),
-				cmp.Compare(a.Code, b.Code), cmp.Compare(a.Message, b.Message))
-		})
-		kept = kept[:min(len(kept), maxFindings)]
+		found.Add(f.Diagnostic)
 	}
-	var found diag.Diagnostics
-	for _, k := range kept {
-		f := report.Advise(k.number)
-		k.Hint = told(f.Withheld, f.Hint, f.Hint)
-		found = append(found, k.Diagnostic)
-	}
-	return found
+	return found.List(name, func(number int, d *diag.Diagnostic) {
+		f := report.Advise(number)
+		d.Hint = told(f.Withheld, f.Hint, f.Hint)
+	})
 }
 
 func refused(read Result) Loaded { return Loaded{Result: Result{Version: read.Version}} }
@@ -97,11 +84,11 @@ func (r Result) position(pointer string, onKey bool) Position {
 func typed(name string, read Result) (Loaded, diag.Diagnostics) {
 	d, err := decodeTree(read.Tree)
 	if err != nil {
-		return refused(read), ourFault(name, err)
+		return refused(read), ourFault(name, "its types do not take what its schema accepts")
 	}
 	digest, err := Digest(d)
 	if err != nil {
-		return refused(read), ourFault(name, err)
+		return refused(read), ourFault(name, "no digest of the definition can be made")
 	}
 	d.Positions = definition.NewPositions(digest, positions(name, read.Places))
 	return Loaded{Definition: d, Result: read}, nil
@@ -142,19 +129,28 @@ func wholeNumbers(v any) any {
 	return v
 }
 
-// positions returns the table a definition carries: one position for each
-// pointer, which is Place.Value. The schema has accepted every key by now, so
-// what is still to be found is about values and about members they lack, and that
-// is where such a finding stands.
+// positions returns the table a definition carries: for each pointer where the part
+// and its key stand, and what the text says of an edit and of what may be shown there.
 //
 // All these pointers together are bounded: reading refuses a text whose pointers
 // come to more than maxPointers, since the schema sets no limit to some names. The
 // same bound holds for the pointers of what the schema refuses.
-func positions(name string, places Places) map[string]definition.Position {
-	table := map[string]definition.Position{}
-	for pointer, place := range places.All() {
-		table[pointer] = definition.Position{File: name, Line: place.Value.Line, Column: place.Value.Column}
+func positions(name string, places Places) map[string]definition.Part {
+	at := func(p Position) definition.Position {
+		return definition.Position{File: name, Line: p.Line, Column: p.Column}
 	}
+	table := map[string]definition.Part{}
+	if places.root == nil {
+		return table
+	}
+	places.root.walk(nil, func(path []string, n *node) bool {
+		table[pointer(path)] = definition.Part{
+			Value: at(n.Value), Key: at(n.Key),
+			KeyPlain: n.plain(true), ValuePlain: n.plain(false),
+			KeyOwn: n.own(true), ValueOwn: n.own(false),
+		}
+		return true
+	})
 	return table
 }
 
@@ -175,9 +171,11 @@ func Digest(d *definition.Definition) (string, error) {
 const reportIt = "report it, with the file if you can share it"
 
 // ourFault reports what can only be a defect of Caravan's: a schema that does not
-// compile, or a definition the schema accepts and the types do not.
-func ourFault(name string, err error) diag.Diagnostics {
-	d := diag.New(diag.DefinitionInternal, "Caravan failed to load the definition, which is a fault in Caravan and not in the file: "+err.Error())
+// compile, or a definition the schema accepts and the types do not. It is given words of
+// its own for what failed. The error itself can name a key or a value of the file, so it
+// is not passed on.
+func ourFault(name, failed string) diag.Diagnostics {
+	d := diag.New(diag.DefinitionInternal, "Caravan failed to load the definition, which is a fault in Caravan and not in the file: "+failed)
 	d.File, d.Hint = name, reportIt
 	return diag.Diagnostics{d}
 }

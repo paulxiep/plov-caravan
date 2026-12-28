@@ -13,6 +13,7 @@ import (
 
 	"github.com/paulxiep/caravan/definition"
 	"github.com/paulxiep/caravan/internal/diag"
+	"github.com/paulxiep/caravan/internal/display"
 )
 
 func load(t *testing.T, name string) Loaded {
@@ -129,6 +130,33 @@ func TestDefinitionPositions(t *testing.T) {
 	}
 }
 
+// TestDefinitionAnswers: a definition says of each part what the text said when it was
+// read: where its key is, whether an edit reaches further, and whether its text is its
+// own. Both answers of either kind are among them.
+func TestDefinitionAnswers(t *testing.T) {
+	text := "caravan: \"0.1\"\nname: shop\nentries: { api: &a { path: ./api }, web: *a, worker: { uses: [db] } }\nresources: { db: { type: db.sql } }\ntargets: { local: { runtime: docker-compose } }\n"
+	l, found := Definition("f", []byte(text))
+	if len(found) > 0 {
+		t.Fatal(found)
+	}
+	given := map[string]int{}
+	for pointer, place := range l.Places.All() {
+		if key, ok := l.Definition.Positions.KeyAt(pointer); !ok || key.File != "f" || key.Line != place.Key.Line || key.Column != place.Key.Column {
+			t.Errorf("the key of %q stands at %+v, want %+v", pointer, key, place.Key)
+		}
+		for _, onKey := range []bool{false, true} {
+			plain, own := l.Definition.Positions.Plain(pointer, onKey), l.Definition.Positions.Own(pointer, onKey)
+			if plain != l.Places.Plain(pointer, onKey) || own != l.Places.Own(pointer, onKey) {
+				t.Errorf("%q, %t: plain %t, its own %t", pointer, onKey, plain, own)
+			}
+			given[fmt.Sprint(onKey, plain, own)]++
+		}
+	}
+	if len(given) != 6 {
+		t.Errorf("not every answer is among them: %v", given)
+	}
+}
+
 // TestDigest pins the digest of one definition, so that it is known to be the same
 // in every run, and requires that it changes with the definition only.
 func TestDigest(t *testing.T) {
@@ -193,7 +221,7 @@ func TestKeyHints(t *testing.T) {
 	_, found = Definition(tied, fixtures(t)[tied], func(_ string, advise bool) (string, string) {
 		return fmt.Sprintf("an edit may be told: %v", advise), ""
 	})
-	if len(found) != 1 || found[0].Hint != "an edit may be told: false; "+tiedPart {
+	if len(found) != 1 || found[0].Hint != "an edit may be told: false; "+display.EditReachesFurther {
 		t.Errorf("findings %+v", found)
 	}
 }
@@ -206,13 +234,20 @@ func TestSchemaAndTypesDisagree(t *testing.T) {
 	if l.Definition != nil || l.Tree != nil || len(found) != 1 || found[0].Code != diag.DefinitionInternal.String() || found[0].Hint == "" || found[0].File != "f" {
 		t.Errorf("%+v, %+v", l, found)
 	}
+	// The error of the types has the key in it, and is not passed on.
+	if _, err := decodeTree(read.Tree); err == nil || !strings.Contains(err.Error(), "nothing_like_it") {
+		t.Errorf("the control: the error is %v", err)
+	}
+	if len(found) == 1 && strings.Contains(found[0].Message+found[0].Hint, "nothing_like_it") {
+		t.Errorf("%+v", found)
+	}
 }
 
 func TestManyFindings(t *testing.T) {
 	text := `{"caravan": "0.1", "name": "shop", "entries": {"api": {"uses": [` + strings.Repeat("1, ", 500) + `1]}}, "targets": {"local": {"runtime": "docker-compose"}}}`
 	_, found := Definition("", []byte(text))
-	if len(found) != maxFindings || found[0].Pointer != "/entries/api/uses/0" {
-		t.Errorf("%d findings, the first %+v", len(found), found[0])
+	if len(found) != maxFindings || found[1].Pointer != "/entries/api/uses/0" || found[0].Code != diag.DefinitionFindingsCut.String() || !strings.HasPrefix(found[0].Message, "402 more ") {
+		t.Errorf("%d findings, the first two %+v", len(found), found[:2])
 	}
 }
 
@@ -226,24 +261,84 @@ func (d *documents) Decode(v any) error {
 }
 
 // TestLibraryPanics: a panic of the YAML library is a finding, in the first
-// document and after it, and does not read as a fault of the file.
+// document and after it, and does not read as a fault of the file. What the panic says
+// can be text of the file, and is not passed on.
 func TestLibraryPanics(t *testing.T) {
-	fails := func(*yaml.Node) error { panic("impossible") }
+	const marker = "hunter2"
 	works := func(n *yaml.Node) error { return yaml.Unmarshal([]byte("a: 1"), n) }
-	for _, d := range []documents{{fails}, {works, fails}} {
-		r := &reading{text: newText([]byte("a: 1"))}
-		if _, _, ok := r.readDocuments(&d); ok || len(r.found) != 1 {
-			t.Fatalf("read %v, findings %+v", ok, r.found)
-		}
-		if f := r.found[0]; f.Code != diag.DefinitionInternal.String() || f.Line != 0 || f.Column != 0 || f.Pointer != "" || f.Hint != reportIt || !strings.Contains(f.Message, "not a fault of the file: impossible") {
-			t.Errorf("%+v", f)
+	for _, cause := range []any{"impossible: " + marker, errors.New(marker), []byte(marker)} {
+		fails := func(*yaml.Node) error { panic(cause) }
+		for _, d := range []documents{{fails}, {works, fails}} {
+			r := &reading{text: newText([]byte("password: " + marker))}
+			if _, _, ok := r.readDocuments(&d); ok || len(r.found) != 1 {
+				t.Fatalf("read %v, findings %+v", ok, r.found)
+			}
+			f := r.found[0]
+			if f.Code != diag.DefinitionInternal.String() || f.Line != 0 || f.Column != 0 || f.Pointer != "" || f.Hint != reportIt || f.Message != "the library Caravan reads YAML with failed, which is not a fault of the file" {
+				t.Errorf("%+v", f)
+			}
 		}
 	}
-	// Without the places the library keeps, the line in its message is not used.
-	d := documents{func(*yaml.Node) error { return errors.New("yaml: line 3: something") }}
-	r := &reading{}
-	r.readDocuments(&d)
-	if f := r.found[0]; f.Line != 0 || f.Message != "the file is not valid YAML: something" {
-		t.Errorf("%+v", f)
+}
+
+// TestLibraryErrors: an error of the YAML library is passed on when it is one of those
+// that are listed, whole, and without the line it may begin with. Of any other one
+// nothing is said but that the file is not valid, at the same place.
+func TestLibraryErrors(t *testing.T) {
+	const marker, listed = "hunter2", "did not find expected key"
+	for text, invalid := range map[string]string{
+		"password: " + marker + "\n":     "the file is not valid YAML",
+		`{"password": ` + marker + `, }`: "the file is neither well-formed JSON nor YAML",
+	} {
+		for message, want := range map[string]string{
+			"yaml: line 3: " + listed:                    invalid + ": " + listed, // the control
+			"yaml: " + listed:                            invalid + ": " + listed,
+			"yaml: line 3: cannot read " + marker:        invalid,
+			"yaml: " + marker:                            invalid,
+			marker:                                       invalid,
+			"yaml: line 3: " + listed + " " + marker:     invalid,
+			"yaml: line 3: " + marker + ": " + listed:    invalid,
+			"yaml: line 3: line 4: " + listed:            invalid,
+			"yaml: unknown anchor '" + marker + "' here": invalid + ": an alias stands here for an anchor that the file does not have before it",
+			"": invalid,
+		} {
+			d := documents{func(*yaml.Node) error { return errors.New(message) }}
+			r := &reading{text: newText([]byte(text))}
+			r.readDocuments(&d)
+			if len(r.found) != 1 || r.found[0].Code != diag.DefinitionSyntax.String() || r.found[0].Message != want || strings.Contains(r.found[0].Hint, marker) || r.found[0].Line != 0 {
+				t.Errorf("%q: %+v, want %q", message, r.found, want)
+			}
+		}
+	}
+
+	// The place is there without the words as well, where the library has it.
+	const broken = "a: 1\nb: c: d\n"
+	for _, message := range []string{"mapping values are not allowed in this context", marker} {
+		library := newDecoder([]byte(broken))
+		if _, err := decode(library); err == nil {
+			t.Fatal("no error")
+		}
+		r := &reading{text: newText([]byte(broken))}
+		r.syntax(library, errors.New("yaml: line 2: "+message))
+		if f := r.found[0]; (Position{f.Line, f.Column}) != (Position{2, 5}) || strings.Contains(f.Message, marker) || strings.HasSuffix(f.Message, message) != libraryMessages[message] {
+			t.Errorf("%q: %+v", message, f)
+		}
+	}
+}
+
+// TestJSONErrors: the reader of JSON is given valid JSON alone. Were it given anything
+// else, the error of the package json, which quotes the character it stopped at, would
+// not be passed on.
+func TestJSONErrors(t *testing.T) {
+	for _, text := range []string{`{"a": 1 § 2}`, `{"a": {"b": t§}}`, `{"a": "\§"}`, `{"a": 1`} {
+		r := &reading{text: newText([]byte(text))}
+		if _, _, ok := r.readJSON(); ok && len(r.found) == 0 || len(r.found) != 1 || r.found[0].Code != diag.DefinitionSyntax.String() || r.found[0].Message != "the file is not valid JSON" || r.found[0].Hint != "" {
+			t.Errorf("%s: %+v", text, r.found)
+		}
+		// The control: the error itself has what stands there.
+		var v any
+		if err := json.Unmarshal([]byte(text), &v); err == nil || strings.HasPrefix(err.Error(), "invalid character") == (text == `{"a": 1`) {
+			t.Errorf("%s: the package json says %v", text, err)
+		}
 	}
 }

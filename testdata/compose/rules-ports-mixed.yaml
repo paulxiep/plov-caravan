@@ -1,0 +1,5 @@
+services:
+  mixed:
+    image: example/mixed:1
+    expose: ["80", "81"]
+    ports: ["8000:${PORT}"]

@@ -1,0 +1,12 @@
+service "one" 2:3
+  key env_file 2:10
+  env_file "one.env" literal true 2:10 required yes
+  replicas not stated 0 - 2:3
+service "several" 3:3
+  key env_file 4:5
+  env_file "one.env" literal true 5:9 required yes
+  env_file "two.env" literal true 6:9 required yes
+  env_file "three.env" literal true 7:11 required no
+  env_file "${DIR}/four.env" literal false 8:11 required not settled
+  env_file "five.env" literal true 9:11 required yes
+  replicas not stated 0 - 3:3

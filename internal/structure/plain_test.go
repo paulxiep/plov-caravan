@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/paulxiep/caravan/internal/display"
 )
 
 // eachBroken calls visit with each rejected file of the corpus, and with the
@@ -129,10 +131,10 @@ var (
 func checkWithheld(t *testing.T, s *Schema, x Failure, f finding) {
 	t.Helper()
 	if !f.Withheld || f.source || f.limit == (constraint{}) || f.Hint != f.limit.text || f.Hint == "" || f.proposes != nil {
-		t.Errorf("%s: not a constraint alone: %+v", f.Pointer, f)
+		t.Errorf("%s: not a constraint alone: %+v", f.Exact, f)
 	}
 	if m := suggests.FindString(f.Hint); m != "" {
-		t.Errorf("%s: %q reads as advice: %q", f.Pointer, m, f.Hint)
+		t.Errorf("%s: %q reads as advice: %q", f.Exact, m, f.Hint)
 	}
 	allowed := map[string]bool{}
 	// What one alternative of a choice refuses is a matter of the whole choice.
@@ -153,7 +155,7 @@ func checkWithheld(t *testing.T, s *Schema, x Failure, f finding) {
 	}
 	for _, m := range quotedOrNumber.FindAllString(rest, -1) {
 		if !allowed[m] {
-			t.Errorf("%s: the schema does not state %s of this place: %q", f.Pointer, m, f.Hint)
+			t.Errorf("%s: the schema does not state %s of this place: %q", f.Exact, m, f.Hint)
 		}
 	}
 }
@@ -166,12 +168,12 @@ func TestNotPlain(t *testing.T) {
 	values, withheld, kinds := 0, 0, map[string]bool{}
 	eachBroken(t, func(name string, v any) {
 		values++
-		full := advise(s.Diagnose(v, Given{}))
+		full := advise(s.Diagnose(v, Given{View: display.Built()}))
 		for i, f := range full {
 			var asked []string
-			r := s.Diagnose(v, Given{Plain: func(p string, onKey bool) bool {
+			r := s.Diagnose(v, Given{View: display.Built(), Plain: func(p string, onKey bool) bool {
 				asked = append(asked, fmt.Sprint(p, onKey))
-				return p != f.Pointer || onKey != f.OnKey
+				return p != f.Exact || onKey != f.OnKey
 			}})
 			if r.Len() != len(full) {
 				t.Fatalf("%s: %d findings, and %d with every part plain", name, r.Len(), len(full))
@@ -179,9 +181,9 @@ func TestNotPlain(t *testing.T) {
 			before := r.checks
 			got := r.advise(i)
 			if r.checks != before {
-				t.Errorf("%s: %s: the schema was asked %d times for a hint that tells no edit", name, f.Pointer, r.checks-before)
+				t.Errorf("%s: %s: the schema was asked %d times for a hint that tells no edit", name, f.Exact, r.checks-before)
 			}
-			if want := []string{fmt.Sprint(f.Pointer, f.OnKey)}; !slices.Equal(asked, want) {
+			if want := []string{fmt.Sprint(f.Exact, f.OnKey)}; !slices.Equal(asked, want) {
 				t.Errorf("%s: asked whether %q are plain, want %q", name, asked, want)
 			}
 			checkWithheld(t, s, r.problems[i].Failure, got)
@@ -192,9 +194,9 @@ func TestNotPlain(t *testing.T) {
 				t.Errorf("%s: got %+v, and where it is plain %+v", name, got.Finding, f.Finding)
 			}
 			for j, other := range full {
-				same := other.Pointer == f.Pointer && other.OnKey == f.OnKey
+				same := other.Exact == f.Exact && other.OnKey == f.OnKey
 				if len(full) < 8 && !same && r.Advise(j) != other.Finding {
-					t.Errorf("%s: the hint at %s changed with what is plain at %s", name, other.Pointer, f.Pointer)
+					t.Errorf("%s: the hint at %s changed with what is plain at %s", name, other.Exact, f.Exact)
 				}
 			}
 		}
@@ -261,7 +263,7 @@ func TestNotPlainParts(t *testing.T) {
 			[]string{"/entries/web/dockerfile"}, []string{`unknown-key /entries/web/dockerfile | ` + entry}},
 		{"one map as a target and as a secret", `"targets":{"cloud":{"runtme":"aws"}},"secrets":{"key":{"runtme":"aws"}}`,
 			[]string{"/targets/cloud:", "/secrets/key:"}, []string{
-				`unknown-key /secrets/key/runtme | the keys here are "from", "id" and "name"`,
+				`unknown-key /secrets/key | the keys here are "from", "id" and "name"`,
 				`unknown-key /targets/cloud/runtme | the keys here are "backend", "composition", "creds_passthrough", "default_composition", "entries", "region", "runtime" and "seams"; "runtime" is required and missing`}},
 		{"a key for one of two that are missing", `"targets":{"cloud":{"runtime":"aws","backend":{"buckt":"x"}}}`,
 			[]string{"/targets/cloud/backend"}, []string{
@@ -281,7 +283,7 @@ func TestNotPlainParts(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := definition(t)
-			r := s.Diagnose(with(t, tc.members+","+typo), Given{Plain: notPlain(tc.parts...)})
+			r := s.Diagnose(with(t, tc.members+","+typo), Given{View: display.Built(), Plain: notPlain(tc.parts...)})
 			var got []string
 			kept := false
 			for i, f := range advise(r) {
@@ -308,7 +310,7 @@ func TestReportOnItsOwn(t *testing.T) {
 	t.Parallel()
 	s := definition(t)
 	eachBroken(t, func(name string, v any) {
-		r := s.Diagnose(v, Given{})
+		r := s.Diagnose(v, Given{View: display.Built()})
 		if r.checks != 1 {
 			t.Fatalf("%s: the schema was asked %d times before any hint", name, r.checks)
 		}
@@ -325,7 +327,7 @@ func TestReportOnItsOwn(t *testing.T) {
 			if got := r.Advise(i); got != all[i] {
 				t.Fatalf("%s: got %+v, and in another order %+v", name, got, all[i])
 			}
-			if got := s.Diagnose(v, Given{}).Advise(i); got != all[i] {
+			if got := s.Diagnose(v, Given{View: display.Built()}).Advise(i); got != all[i] {
 				t.Fatalf("%s: got %+v on its own, and after others %+v", name, got, all[i])
 			}
 			without := all[i]
@@ -362,7 +364,7 @@ func TestWorkForManyFailures(t *testing.T) {
 	} {
 		v := with(t, "").(map[string]any)
 		maps.Copy(v, tc.members)
-		r := definition(t).Diagnose(v, Given{})
+		r := definition(t).Diagnose(v, Given{View: display.Built()})
 		if r.Len() != n || r.checks != 1 {
 			t.Errorf("%s: %d findings after %d checks, want %d after one", tc.name, r.Len(), r.checks, n)
 		}
@@ -384,7 +386,7 @@ func TestPartJudgesAsTheWhole(t *testing.T) {
 	tried, verdicts := 0, map[verdict]int{}
 	eachBroken(t, func(name string, v any) {
 		s := definition(t)
-		r := s.Diagnose(v, Given{})
+		r := s.Diagnose(v, Given{View: display.Built()})
 		for _, x := range s.Check(v) {
 			f := r.fault(problem{Failure: x})
 			ways := []proposal{write("8080"), write(json.Number("8080")), write(map[string]any{}), {action: addKey, key: "type", value: "kv"}}

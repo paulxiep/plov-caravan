@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/paulxiep/caravan/internal/display"
 )
 
 // This file does what hints tell an author to do. It makes the edits by itself,
@@ -91,26 +93,26 @@ func follow(v any, f finding, p proposal) (any, []string) {
 	}
 	switch p.action {
 	case setValue:
-		v, wrote = replace(v, f.Pointer, copied(p.value)), append(wrote, f.Pointer)
+		v, wrote = replace(v, f.Exact, copied(p.value)), append(wrote, f.Exact)
 	case addKey:
-		at(v, f.Pointer).(map[string]any)[p.key] = p.value
-		wrote = append(wrote, f.Pointer+pointer([]string{p.key}))
+		at(v, f.Exact).(map[string]any)[p.key] = p.value
+		wrote = append(wrote, f.Exact+pointer([]string{p.key}))
 	case renameKey:
-		holder, _ := cutLast(f.Pointer)
-		at(v, holder).(map[string]any)[p.key] = take(f.Pointer)
+		holder, _ := cutLast(f.Exact)
+		at(v, holder).(map[string]any)[p.key] = take(f.Exact)
 		wrote = append(wrote, holder+pointer([]string{p.key}))
 	case removeKey:
-		take(f.Pointer)
+		take(f.Exact)
 	case moveKey:
-		item, _ := cutLast(f.Pointer)
+		item, _ := cutLast(f.Exact)
 		list, _ := cutLast(item)
-		give(list, map[string]any{p.key: take(f.Pointer)})
+		give(list, map[string]any{p.key: take(f.Exact)})
 	case splitItem:
-		list, _ := cutLast(f.Pointer)
+		list, _ := cutLast(f.Exact)
 		for _, k := range p.keys[1:] {
-			give(list, map[string]any{k: take(f.Pointer + pointer([]string{k}))})
+			give(list, map[string]any{k: take(f.Exact + pointer([]string{k}))})
 		}
-		wrote = append(wrote, f.Pointer)
+		wrote = append(wrote, f.Exact)
 	}
 	return v, wrote
 }
@@ -150,29 +152,29 @@ func checkProposals(t *testing.T, v any) int {
 		return a.Pointer == b.Pointer && a.Keyword == b.Keyword && a.Member == b.Member
 	}
 	// What an author reads of a problem that no edit was to mend.
-	reads := func(f Finding) string { return f.Code + " " + f.Pointer + " " + f.Message }
-	first, known := s.Diagnose(v, Given{}), map[string]bool{}
+	reads := func(f Finding) string { return f.Code + " " + f.Exact + " " + f.Message }
+	first, known := s.Diagnose(v, Given{View: display.Built()}), map[string]bool{}
 	for i := range first.Len() {
 		known[reads(first.Finding(i))] = true
 	}
 	for _, f := range advise(first) {
 		if m := oneForm.FindString(f.Hint); m != "" {
-			t.Errorf("%s: %q is the spelling of one form only: %q", f.Pointer, m, f.Hint)
+			t.Errorf("%s: %q is the spelling of one form only: %q", f.Exact, m, f.Hint)
 		}
 		if got := worded(f.Hint); got != len(f.proposes) {
-			t.Errorf("%s: the hint %q tells of %d edits, and %d were tried", f.Pointer, f.Hint, got, len(f.proposes))
+			t.Errorf("%s: the hint %q tells of %d edits, and %d were tried", f.Exact, f.Hint, got, len(f.proposes))
 		}
 		if f.Withheld || f.limit != (constraint{}) {
-			t.Errorf("%s: advice was withheld, and every part is plain: %q", f.Pointer, f.Hint)
+			t.Errorf("%s: advice was withheld, and every part is plain: %q", f.Exact, f.Hint)
 		}
 		for _, p := range f.proposes {
 			n++
 			changed, wrote := follow(v, f, p)
 			if p.action == removeKey {
-				holder, _ := cutLast(f.Pointer)
+				holder, _ := cutLast(f.Exact)
 				empty := len(at(changed, holder).(map[string]any)) == 0
 				if strings.Contains(f.Hint, "leave an empty map, {}") != empty {
-					t.Errorf("%s: %q, and that the map is left empty is %t", f.Pointer, f.Hint, empty)
+					t.Errorf("%s: %q, and that the map is left empty is %t", f.Exact, f.Hint, empty)
 				}
 			}
 			after := s.Check(changed)
@@ -180,20 +182,20 @@ func checkProposals(t *testing.T, v any) int {
 				there := slices.ContainsFunc(before, func(b Failure) bool { return same(b, x) })
 				inside := slices.ContainsFunc(wrote, func(w string) bool { return x.Pointer == w || strings.HasPrefix(x.Pointer, w+"/") })
 				if inside || !there {
-					t.Errorf("%s: after %q (%+v) the schema still refuses %+v", f.Pointer, f.Hint, p, x)
+					t.Errorf("%s: after %q (%+v) the schema still refuses %+v", f.Exact, f.Hint, p, x)
 				}
 			}
 			if len(after) >= len(before) {
-				t.Errorf("%s: after %q (%+v) there are %d failures, and before it %d", f.Pointer, f.Hint, p, len(after), len(before))
+				t.Errorf("%s: after %q (%+v) there are %d failures, and before it %d", f.Exact, f.Hint, p, len(after), len(before))
 			}
-			left := s.Diagnose(changed, Given{})
+			left := s.Diagnose(changed, Given{View: display.Built()})
 			for i := range left.Len() {
 				x := left.Finding(i)
-				if x.Pointer == f.Pointer && x.Code == f.Code && x.Message == f.Message {
-					t.Errorf("%s: after %q (%+v) the finding is still there", f.Pointer, f.Hint, p)
+				if x.Exact == f.Exact && x.Code == f.Code && x.Message == f.Message {
+					t.Errorf("%s: after %q (%+v) the finding is still there", f.Exact, f.Hint, p)
 				}
 				if !known[reads(x)] {
-					t.Errorf("%s: after %q (%+v) there is another finding: %s", f.Pointer, f.Hint, p, reads(x))
+					t.Errorf("%s: after %q (%+v) there is another finding: %s", f.Exact, f.Hint, p, reads(x))
 				}
 			}
 		}

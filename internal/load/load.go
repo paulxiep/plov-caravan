@@ -45,8 +45,14 @@
 //
 // Any other fault has the pointer and the position of its part. Reading goes on
 // past a fault that leaves the rest of the text readable, and stops after
-// maxFindings of them. A definition of any version is a map, so a text that holds
-// anything else is refused as a whole, whatever else is wrong inside it.
+// maxFindings of them, at the next one. A definition of any version is a map, so a
+// text that holds anything else is refused as a whole, whatever else is wrong inside it.
+//
+// What a finding may show of the text is decided in package display. A scalar that is
+// refused is not repeated, whatever its place: such a text is read no further, so nothing
+// that comes later could keep a password out of the finding. The pointer of a finding is
+// the public one, which ends before the first key that may not be shown, while its
+// position is still that of the part itself.
 //
 // A text that goes on after its one document is refused at the first thing there
 // that is not a comment or the line "...", which may be a line "---". Where that one
@@ -93,7 +99,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/paulxiep/caravan/internal/bound"
 	"github.com/paulxiep/caravan/internal/diag"
+	"github.com/paulxiep/caravan/internal/display"
 )
 
 const (
@@ -114,7 +122,7 @@ const (
 	// \u003c for < takes six bytes, so one of 1.4 MB that is made of little else can
 	// come to more.
 	maxWritten  = 8 << 20
-	maxFindings = 100 // findings after which reading stops
+	maxFindings = bound.Most // findings, of which reading stops at the next one
 )
 
 // Result is what a text holds.
@@ -135,6 +143,10 @@ type Result struct {
 //
 // It returns a tree or at least one error, never both. A text that states no
 // version is read without complaint: whether it may do so is the caller's to say.
+//
+// There are at most maxFindings findings. Reading stops at the first one more, so
+// the list then ends with less than it found, and a notice that says that there may
+// be others, see bound.Bounded.
 func Read(name string, data []byte) (Result, diag.Diagnostics) {
 	r := &reading{}
 	tree, root, ok := r.read(data)
@@ -149,15 +161,16 @@ func Read(name string, data []byte) (Result, diag.Diagnostics) {
 	for i := range r.found {
 		r.found[i].File = name
 	}
-	r.found.Sort()
-	return res, r.found
+	return res, bound.Cut(name, r.found, r.cut)
 }
 
 // reading is the state of one call of Read, which both readers share.
 type reading struct {
 	text     text
 	found    diag.Diagnostics
-	path     []string // the tokens of the pointer of the part being read
+	exact    []string // for each of them the exact pointer, by which they are told apart
+	path     []string // the tokens of the exact pointer of the part being read
+	own      []bool   // for each of them, whether it is its place's own text, see Places.Own
 	length   int      // of that pointer, in bytes
 	values   int
 	pointers int  // what the pointers of the values come to
@@ -168,6 +181,7 @@ type reading struct {
 	respelled bool
 	use       Position // of the outermost alias or merge key being followed, if any
 	stopped   bool     // nothing more can be read
+	cut       bool     // reading stopped because of how much it had found
 }
 
 // read returns the value and its places. After a finding, what it returns lacks
@@ -194,19 +208,20 @@ func (r *reading) read(data []byte) (any, *node, bool) {
 }
 
 // refuseRoot reports a value that is not a map, and so no definition of any
-// version. What is inside it is not looked at. A null is nothing at all.
+// version. What is inside it is not looked at, and nothing of it is repeated. A null
+// is nothing at all.
 func (r *reading) refuseRoot(v any, at Position) {
 	what := ""
-	switch v := v.(type) {
+	switch v.(type) {
 	case nil:
 		r.empty()
 		return
 	case string:
-		what = ", not the text " + quote(v)
+		what = ", not a text"
 	case bool:
-		what = ", not " + strconv.FormatBool(v)
+		what = ", not a truth value"
 	case json.Number:
-		what = ", not the number " + clip(v.String())
+		what = ", not a number"
 	case []any:
 		what = ", not a list"
 	}
@@ -219,27 +234,34 @@ func (r *reading) empty() {
 		`a definition is a map that states its version under the key "`+versionKey+`", and the one this Caravan reads is "`+currentVersion+`"`)
 }
 
-// report adds a finding at the part being read.
+// report adds a finding at the part being read. Its pointer is the public one. The
+// position is that of the part itself, and what the pointers may come to is counted
+// with the exact one.
 func (r *reading) report(code diag.Code, at Position, message, hint string) {
 	if r.stopped {
 		return
 	}
 	d := diag.New(code, message)
-	d.Pointer, d.Line, d.Column, d.Hint = pointer(r.path), at.Line, at.Column, hint
-	r.found = append(r.found, d)
+	exact := pointer(r.path)
+	d.Pointer, d.Line, d.Column, d.Hint = r.view().Pointer(exact), at.Line, at.Column, hint
+	r.found, r.exact = append(r.found, d), append(r.exact, exact)
 	r.pointers += r.length
-	r.stopped = len(r.found) >= maxFindings || r.pointers > maxPointers
+	if len(r.found) > maxFindings || r.pointers > maxPointers {
+		r.stopped, r.cut = true, true
+	}
 }
 
 // stop reports a finding after which nothing more can be read.
 func (r *reading) stop(code diag.Code, at Position, message, hint string) {
+	before := r.cut
 	r.report(code, at, message, hint)
-	r.stopped = true
+	// The finding says itself why there is no more, unless it is one too many.
+	r.stopped, r.cut = true, before || len(r.found) > maxFindings
 }
 
 // stopText is stop for a fault of the text itself, which has no pointer.
 func (r *reading) stopText(code diag.Code, at Position, message, hint string) {
-	r.path, r.length = nil, 0
+	r.path, r.own, r.length = nil, nil, 0
 	r.stop(code, at, message, hint)
 }
 
@@ -313,11 +335,8 @@ func told(tied bool, edit, rule string) string {
 	if !tied {
 		return edit
 	}
-	return rule + "; " + tiedPart
+	return rule + "; " + display.EditReachesFurther
 }
-
-// tiedPart is what is said of a part that is not plain, see Places.Plain.
-const tiedPart = "an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"
 
 // writtenLength returns how many bytes encoding/json writes between the quotes of
 // a string. It writes some characters as escapes, those of HTML among them.
@@ -382,15 +401,42 @@ const (
 const removeOne = "remove one of the two"
 
 // duplicate reports a key written before in the same map.
-func (r *reading) duplicate(key string, at, first Position, hint string) {
-	r.push(key)
-	r.report(diag.DefinitionDuplicateKey, at, "the key "+quote(key)+" is already written on line "+strconv.Itoa(first.Line), hint)
+// own says whether it is that map's own text.
+func (r *reading) duplicate(key string, own bool, at, first Position, hint string) {
+	r.pushKey(key, own)
+	r.report(diag.DefinitionDuplicateKey, at, theKey(r.keyHere(), quote)+" is already written on line "+strconv.Itoa(first.Line), hint)
 	r.pop()
 }
 
-func (r *reading) push(token string) {
+// push goes on to an item of a list, by its number, or to a merge key. Neither is a
+// text that could be shared.
+func (r *reading) push(token string) { r.pushKey(token, true) }
+
+// pushKey goes on to a member, by its key, and whether that is the map's own text.
+func (r *reading) pushKey(token string, own bool) {
 	r.path = append(r.path, token)
+	r.own = append(r.own, own)
 	r.length += tokenLength(token)
+}
+
+// view decides what a finding at the part being read may show. The reader refuses a
+// scalar without repeating it, so it answers for keys only.
+func (r *reading) view() display.View {
+	return display.Written(func(pointer string, onKey bool) bool {
+		i := strings.Count(pointer, "/") - 1
+		return onKey && i >= 0 && i < len(r.own) && r.own[i]
+	})
+}
+
+// keyHere returns the key of the part being read, as far as a finding may show it.
+func (r *reading) keyHere() display.Text { return r.view().Key(pointer(r.path)) }
+
+// theKey names a key in a message, in a spelling given, where it may be shown.
+func theKey(key display.Text, spelled func(string) string) string {
+	if !key.Shown() {
+		return "the key here"
+	}
+	return "the key " + spelled(key.String())
 }
 
 // tokenLength returns how many bytes a token adds to a pointer.
@@ -403,6 +449,7 @@ func (r *reading) pop() {
 	if last := len(r.path) - 1; last >= 0 {
 		r.length -= tokenLength(r.path[last])
 		r.path = r.path[:last]
+		r.own = r.own[:last]
 	}
 }
 

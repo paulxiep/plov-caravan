@@ -67,7 +67,7 @@ var (
 	DefinitionSyntax            = entry("definition", "syntax", SeverityError, "the text is not well-formed YAML or JSON, or holds invalid UTF-8, a control character or half of a surrogate pair")
 	DefinitionEmpty             = entry("definition", "empty", SeverityError, "the text holds no definition: it is empty, has comments only, or is a null")
 	DefinitionMultipleDocuments = entry("definition", "multiple-documents", SeverityError, "the text holds more than one document, or text after its one document")
-	DefinitionTooLarge          = entry("definition", "too-large", SeverityError, "the text is larger than 4 MiB, or holds more than 100,000 values or merges once its aliases are followed")
+	DefinitionTooLarge          = entry("definition", "too-large", SeverityError, "the definition is too large: its text is over 4 MiB, it holds more than 100,000 values or merge steps once its aliases are followed, its pointers come to more than 32 MiB or its JSON to more than 8 MiB, or checking it takes more work than is allowed")
 	DefinitionTooDeep           = entry("definition", "too-deep", SeverityError, "values are nested more than 64 levels deep")
 	DefinitionDuplicateKey      = entry("definition", "duplicate-key", SeverityError, "a key is written twice in one map")
 	DefinitionKeyNotString      = entry("definition", "key-not-string", SeverityError, "a key is not a string")
@@ -89,6 +89,51 @@ var (
 	DefinitionReserved           = entry("definition", "reserved", SeverityError, "a key or a value the format reserves, which no version reads yet")
 	DefinitionDeclined           = entry("definition", "declined", SeverityError, "a value Caravan does not support and does not plan to")
 	DefinitionInternal           = entry("definition", "internal", SeverityError, "Caravan, or the library it reads YAML with, failed on a definition, which is not a fault of the file")
+)
+
+// The area "definition": the rules a definition must keep beyond its structure.
+var (
+	DefinitionDuplicateID          = entry("definition", "duplicate-id", SeverityError, "one id names two things: entries, resources and secrets share their ids")
+	DefinitionUnknownReference     = entry("definition", "unknown-reference", SeverityError, "a reference names nothing the definition holds")
+	DefinitionAccessNotAllowed     = entry("definition", "access-not-allowed", SeverityError, "an access that the type of the resource does not allow")
+	DefinitionNotAQueue            = entry("definition", "not-a-queue", SeverityError, "a queue trigger takes its messages from a resource that is not a queue")
+	DefinitionCronSchedule         = entry("definition", "cron-schedule", SeverityError, "a schedule is not five cron fields that the format accepts, or names no day")
+	DefinitionCronTimezone         = entry("definition", "cron-timezone", SeverityError, "a time zone is not a known zone name")
+	DefinitionPlacementNotLegal    = entry("definition", "placement-not-legal", SeverityError, "a placement that the kind of the target does not have")
+	DefinitionTargetRequired       = entry("definition", "target-required", SeverityError, "the definition has several targets, no default, and none was chosen")
+	DefinitionUnknownTarget        = entry("definition", "unknown-target", SeverityError, "the target that was chosen, or the default one, is not a target of the definition")
+	DefinitionProviderRequired     = entry("definition", "provider-required", SeverityError, "a seam states no provider and the definition has more than one entry")
+	DefinitionCallerOutsideCodeSet = entry("definition", "caller-outside-code-set", SeverityError, "a seam placed in process has a caller outside the code of its provider")
+	DefinitionInterfaceRequired    = entry("definition", "interface-required", SeverityError, "a seam with a caller outside the code of its provider states no interface")
+	DefinitionVariantNotLegal      = entry("definition", "variant-not-legal", SeverityError, "a variant that the type or the composition of the resource does not have")
+	DefinitionKeyNotForType        = entry("definition", "key-not-for-type", SeverityError, "a key that belongs to another type of resource")
+	DefinitionPassthroughInvalid   = entry("definition", "passthrough-invalid", SeverityError, "credentials are passed through on a target where nothing is managed")
+	DefinitionRegionRequired       = entry("definition", "region-required", SeverityError, "a target that needs a region states none")
+	DefinitionLanguageRequired     = entry("definition", "language-required", SeverityError, "the language of an entry is neither stated nor shown by its files")
+	DefinitionDuplicateItem        = entry("definition", "duplicate-item", SeverityError, "a list holds one item twice")
+	DefinitionLanguageNoSDK        = entry("definition", "language-no-sdk", SeverityWarning, "a side of a seam is written in a language that Caravan has no SDK for")
+	DefinitionDuplicateTrigger     = entry("definition", "duplicate-trigger", SeverityError, "an entry has the same trigger twice")
+	DefinitionKeyWithoutEffect     = entry("definition", "key-without-effect", SeverityError, "a key of the format that cannot act where it is written")
+	DefinitionNameCollision        = entry("definition", "name-collision", SeverityError, "two services of one target would have one name")
+	DefinitionFindingsCut          = entry("definition", "findings-cut", SeverityWarning, "more was found than one call returns")
+)
+
+// The area "source": what the files of an entry show.
+var (
+	SourcePathMissing       = entry("source", "path-missing", SeverityError, "the path of an entry is not in the source tree")
+	SourcePathUnreadable    = entry("source", "path-unreadable", SeverityError, "a path passes through a link, names a file where a directory is meant, or cannot be listed")
+	SourceLanguageConflict  = entry("source", "language-conflict", SeverityError, "the stated language of an entry is not the one its files show")
+	SourceLanguageAmbiguous = entry("source", "language-ambiguous", SeverityError, "the files of an entry show two languages and none is stated")
+)
+
+// The area "compose": the compose file a target is given.
+var (
+	ComposeRequired       = entry("compose", "required", SeverityError, "a target needs a compose file and none was given")
+	ComposeSyntax         = entry("compose", "syntax", SeverityError, "the compose file is not well-formed, or uses a form that is not read")
+	ComposeServiceMissing = entry("compose", "service-missing", SeverityError, "the compose file has no service that a target needs")
+	ComposePort           = entry("compose", "port", SeverityError, "the http port of an entry is not a container port that its service shows")
+	ComposeReplicas       = entry("compose", "replicas", SeverityError, "the service of an entry that runs as one instance is not shown to run as one")
+	ComposeUndecided      = entry("compose", "undecided", SeverityWarning, "the compose file uses something that its bytes alone do not settle")
 )
 
 // catalog lists every code, the reserved ones included. The codes of an area stand
@@ -131,6 +176,39 @@ var catalog = []Code{
 	DefinitionReserved,
 	DefinitionDeclined,
 	DefinitionInternal,
+	DefinitionDuplicateID,
+	DefinitionUnknownReference,
+	DefinitionAccessNotAllowed,
+	DefinitionNotAQueue,
+	DefinitionCronSchedule,
+	DefinitionCronTimezone,
+	DefinitionPlacementNotLegal,
+	DefinitionTargetRequired,
+	DefinitionUnknownTarget,
+	DefinitionProviderRequired,
+	DefinitionCallerOutsideCodeSet,
+	DefinitionInterfaceRequired,
+	DefinitionVariantNotLegal,
+	DefinitionKeyNotForType,
+	DefinitionPassthroughInvalid,
+	DefinitionRegionRequired,
+	DefinitionLanguageRequired,
+	DefinitionDuplicateItem,
+	DefinitionLanguageNoSDK,
+	DefinitionDuplicateTrigger,
+	DefinitionKeyWithoutEffect,
+	DefinitionNameCollision,
+	DefinitionFindingsCut,
+	SourcePathMissing,
+	SourcePathUnreadable,
+	SourceLanguageConflict,
+	SourceLanguageAmbiguous,
+	ComposeRequired,
+	ComposeSyntax,
+	ComposeServiceMissing,
+	ComposePort,
+	ComposeReplicas,
+	ComposeUndecided,
 }
 
 // areas lists the areas a code can belong to. An area may hold no code yet.

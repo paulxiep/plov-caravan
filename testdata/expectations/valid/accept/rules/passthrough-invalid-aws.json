@@ -1,0 +1,14 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-api-only.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "definition.passthrough-invalid", "pointer": "/targets/cloud/creds_passthrough", "severity": "error", "target": "cloud"}
+      ],
+      "rules_without_source": null,
+      "refusals": "not yet judged"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"several": {"triggers": [{"http": {"port": 81}}]}},
+  "targets": {"local": {"runtime": "docker-compose"}}
+}

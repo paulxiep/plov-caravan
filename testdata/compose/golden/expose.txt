@@ -1,0 +1,16 @@
+service "api" 2:3
+  key expose 2:10
+  port 80-80/tcp from expose 2:19
+  port 81-81/tcp from expose 2:23
+  port 82-82/udp from expose 2:29
+  port 3000-3005/tcp from expose 2:39
+  port not settled from expose 2:52
+    only 0 false, open true variable
+  replicas not stated 0 - 2:3
+service "both" 3:3
+  key expose 3:11
+  key ports 3:25
+  port 80-80/tcp from ports 3:33
+  port 80-80/tcp from expose 3:20
+    only 80 true, open false -
+  replicas not stated 0 - 3:3

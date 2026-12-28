@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/paulxiep/caravan/internal/diag"
+	"github.com/paulxiep/caravan/internal/display"
 )
 
 const goldenFile = "testdata/reject.golden.json"
@@ -38,7 +39,7 @@ func TestRejectGolden(t *testing.T) {
 	proposed := 0
 	for _, name := range c.in(rejectDir) {
 		proposed += checkProposals(t, c.values[name])
-		ds := advise(s.Diagnose(c.values[name], Given{}))
+		ds := advise(s.Diagnose(c.values[name], Given{View: display.Built()}))
 		if len(ds) != 1 {
 			t.Errorf("%s: %d diagnostics, want one", name, len(ds))
 		}
@@ -57,8 +58,8 @@ func TestRejectGolden(t *testing.T) {
 			if want := f.Keyword == "additionalProperties"; d.OnKey != want {
 				t.Errorf("%s: OnKey is %t, want %t", name, d.OnKey, want)
 			}
-			if code := codeOf(path.Base(name), f); d.Code != code.String() || d.Pointer != at {
-				t.Errorf("%s: %s at %q, want %s at %q", name, d.Code, d.Pointer, code, at)
+			if code := codeOf(path.Base(name), f); d.Code != code.String() || d.Exact != at {
+				t.Errorf("%s: %s at %q, want %s at %q", name, d.Code, d.Exact, code, at)
 			}
 		}
 		got[path.Base(name)] = list
@@ -210,7 +211,7 @@ func TestAcceptedGiveNone(t *testing.T) {
 	for _, dir := range []string{acceptDir, validDir} {
 		for _, name := range c.in(dir) {
 			count[dir]++
-			if ds := advised(s.Diagnose(c.values[name], Given{})); ds != nil {
+			if ds := advised(s.Diagnose(c.values[name], Given{View: display.Built()})); ds != nil {
 				t.Errorf("%s: %q", name, lines(ds))
 			}
 		}

@@ -74,9 +74,10 @@ func (r *reading) readDocuments(documents decoder) (any, *node, bool) {
 	case yaml.SequenceNode:
 		r.refuseRoot([]any{}, r.position(root))
 	default:
-		v, no := y.scalar(root)
-		if no != (refusal{}) {
-			v = no // a value that has no other name
+		s := y.scalar(root)
+		v := s.value
+		if s.no != (refusal{}) {
+			v = s.no // a value that has no other name
 		}
 		r.refuseRoot(v, r.position(root))
 	}
@@ -133,11 +134,12 @@ func (r *reading) moreText(at Position) {
 	r.report(diag.DefinitionMultipleDocuments, at, "the file goes on after the end of its one document", oneDocument)
 }
 
-// syntax reports an error of the YAML library in its own words. A panic of the
-// library is no error of the text, and is reported as a failure.
+// syntax reports an error of the YAML library, in its own words where they are among
+// libraryMessages. A panic of the library is no error of the text, and is reported as a
+// failure, without what the library says of it.
 func (r *reading) syntax(documents decoder, err error) {
 	if errors.As(err, new(*libraryFailure)) {
-		r.stopText(diag.DefinitionInternal, Position{}, "the library Caravan reads YAML with failed, which is not a fault of the file: "+err.Error(), reportIt)
+		r.stopText(diag.DefinitionInternal, Position{}, "the library Caravan reads YAML with failed, which is not a fault of the file", reportIt)
 		return
 	}
 	message := errorLine.ReplaceAllString(strings.TrimPrefix(err.Error(), "yaml: "), "")
@@ -149,7 +151,11 @@ func (r *reading) syntax(documents decoder, err error) {
 		r.stopText(diag.DefinitionTooDeep, at.place, tooDeep, told(bytes.ContainsAny(r.text.data, "&*<"), fewerLevels, levelsRule))
 		return
 	case strings.HasPrefix(message, "unknown anchor "):
+		// The library names the alias. A text that begins with * may be a password.
+		message = "an alias stands here for an anchor that the file does not have before it"
 		hint = told(true, "", "an alias stands for a value earlier in the file that has & and the same name before it")
+	case !libraryMessages[message]:
+		message = ""
 	case at == failure{}: // the library no longer has the places
 	case unfinished[message]:
 		at.place = at.start
@@ -157,11 +163,59 @@ func (r *reading) syntax(documents decoder, err error) {
 	case around[at.during] != "" && at.start.Line != at.place.Line:
 		message += fmt.Sprintf(", in the %s that begins on line %d", around[at.during], at.start.Line)
 	}
-	what := "the file is not valid YAML: "
+	what := "the file is not valid YAML"
 	if looksLikeJSON(r.text.data) {
-		what = "the file is neither well-formed JSON nor YAML: "
+		what = "the file is neither well-formed JSON nor YAML"
 	}
-	r.stopText(diag.DefinitionSyntax, at.place, what+message, hint)
+	if message != "" {
+		what += ": " + message
+	}
+	r.stopText(diag.DefinitionSyntax, at.place, what, hint)
+}
+
+// libraryMessages are the errors of the YAML library that are passed on. Each is a
+// constant in its source, so none can have a part of the text in it. Of any other error
+// only that the file is not valid is said: what the library puts in its messages is not
+// for this package to rely on, and a text can hold a password.
+var libraryMessages = map[string]bool{
+	// Of its parser.
+	"did not find expected <document start>": true,
+	"did not find expected '-' indicator":    true,
+	"did not find expected key":              true,
+	"did not find expected ',' or ']'":       true,
+	"did not find expected ',' or '}'":       true,
+	"did not find expected node content":     true,
+	"found undefined tag handle":             true,
+	"found duplicate %YAML directive":        true,
+	"found duplicate %TAG directive":         true,
+	// Of its scanner.
+	"mapping values are not allowed in this context":               true,
+	"mapping keys are not allowed in this context":                 true,
+	"block sequence entries are not allowed in this context":       true,
+	"found character that cannot start any token":                  true,
+	"could not find expected ':'":                                  true,
+	"found unexpected end of stream":                               true,
+	"found unexpected document indicator":                          true,
+	"found unknown escape character":                               true,
+	"did not find expected hexdecimal number":                      true,
+	"found invalid Unicode character escape code":                  true,
+	"found a tab character that violates indentation":              true,
+	"found a tab character where an indentation space is expected": true,
+	"found an indentation indicator equal to 0":                    true,
+	"did not find expected comment or line break":                  true,
+	"did not find expected alphabetic or numeric character":        true,
+	"found unknown directive name":                                 true,
+	"could not find expected directive name":                       true,
+	"found unexpected non-alphabetical character":                  true,
+	"did not find expected version number":                         true,
+	"did not find expected whitespace":                             true,
+	"did not find expected whitespace or line break":               true,
+	"did not find expected '!'":                                    true,
+	"did not find the expected '>'":                                true,
+	"did not find expected tag URI":                                true,
+	"did not find URI escaped octet":                               true,
+	"found an incorrect leading UTF-8 octet":                       true,
+	"found an incorrect trailing UTF-8 octet":                      true,
 }
 
 // errorLine is the line in a message of the library. It is not used, see failure.

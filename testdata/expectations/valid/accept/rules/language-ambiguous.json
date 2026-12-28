@@ -1,0 +1,14 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-api-only.yaml",
+      "source": "two-manifests",
+      "reads": ["."],
+      "rules": [
+        {"code": "source.language-ambiguous", "pointer": "/entries/api", "severity": "error", "target": null}
+      ],
+      "rules_without_source": [],
+      "refusals": "not yet judged"
+    }
+  ]
+}

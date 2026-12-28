@@ -1,0 +1,6 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {}, "worker": {"triggers": [{"cron": {"schedule": "0 6 * * *", "timezone": "europe/paris", "path": "/tick"}}]}},
+  "targets": {"local": {"runtime": "docker-compose", "entries": {"api": "container"}}}
+}

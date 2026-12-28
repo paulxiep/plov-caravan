@@ -1,0 +1,8 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {}, "worker": {"uses": [{"resource": "db", "access": "read"}]}},
+  "seams": {"Billing": {"provider": "ghost"}},
+  "resources": {"db": {"type": "db.sql"}},
+  "targets": {"local": {"runtime": "docker-compose", "entries": {"api": "container"}}}
+}

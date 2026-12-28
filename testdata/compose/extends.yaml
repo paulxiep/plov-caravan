@@ -1,0 +1,10 @@
+services:
+  base: { image: shop }
+  nothing_else: { extends: base }
+  one: { extends: { service: base }, deploy: { replicas: 1 } }
+  one_replicated: { extends: { file: other.yaml, service: base }, deploy: { mode: replicated, replicas: 1 } }
+  all_stated: { extends: base, scale: 1, deploy: { mode: replicated, replicas: 1 } }
+  mode_alone: { extends: base, deploy: { mode: replicated } }
+  two: { extends: base, scale: 2 }
+  ports: { extends: base, ports: ["8080:80"] }
+  not_stated: { extends: }

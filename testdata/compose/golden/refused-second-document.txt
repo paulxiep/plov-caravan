@@ -1,0 +1,3 @@
+3:1 compose.syntax ""
+  the compose file goes on after the end of its one document
+  hint: keep the services in this file as a single document

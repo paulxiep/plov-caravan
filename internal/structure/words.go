@@ -178,40 +178,6 @@ func namedAt(place []string) (named, bool) {
 	return named{}, false
 }
 
-// subject names a place for the author, from the nearest thing with a name:
-// "http.port" of trigger 1 of the entry "web".
-func subject(root any, place []string) string {
-	var keys []string
-	for i := len(place); ; i-- {
-		here := place[:i]
-		whole := ""
-		if n, ok := namedAt(here); ok {
-			var pairs []string
-			for j, token := range here {
-				pairs = append(pairs, "{"+strconv.Itoa(j)+"}", quote(token), "{#"+strconv.Itoa(j)+"}", ordinal(token))
-			}
-			whole = strings.NewReplacer(pairs...).Replace(n.text)
-		} else if i == 0 {
-			if len(keys) == 0 {
-				return "the definition"
-			}
-		} else if _, ok := valueAt(root, here[:i-1]).([]any); ok {
-			whole = "item " + ordinal(here[i-1]) + " of " + subject(root, here[:i-1])
-		} else {
-			keys = append([]string{here[i-1]}, keys...)
-			continue
-		}
-		if len(keys) == 0 {
-			return whole
-		}
-		s := quote(strings.Join(keys, "."))
-		if whole != "" {
-			s += " of " + whole
-		}
-		return s
-	}
-}
-
 func ordinal(index string) string {
 	n, err := strconv.Atoi(index)
 	if err != nil {
@@ -319,16 +285,4 @@ func plain(v any) string {
 		return n.String()
 	}
 	return text(v)
-}
-
-// showTyped is show with the type of a scalar, for where the type is what is
-// wrong.
-func showTyped(v any) string {
-	switch v.(type) {
-	case string:
-		return "the text " + show(v)
-	case bool, []any, map[string]any:
-		return show(v)
-	}
-	return "the number " + show(v)
 }

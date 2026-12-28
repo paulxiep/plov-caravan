@@ -1,0 +1,42 @@
+# Each form an entry can have in a map. No golden shows a text.
+services:
+  api:
+    environment:
+      PORT: 8080
+      PORT_TEXT: "8080"
+      PORT_BRACED: ${PORT}
+      PORT_UNBRACED: $PORT
+      PORT_BARE:
+      PORT_NULL: null
+      PORT_TILDE: ~
+      PORT_MIXED: http://localhost:${PORT}/
+      DEFAULT_IF_EMPTY: ${PORT:-8080}
+      DEFAULT_IF_UNSET: ${PORT-8080}
+      REQUIRED_NOT_EMPTY: ${PORT:?set it}
+      REQUIRED_SET: ${PORT?set it}
+      ALTERNATIVE_FILLED: ${PORT:+8080}
+      ALTERNATIVE_SET: ${PORT+8080}
+      DEFAULT_WITH_NOTHING: ${PORT:-}
+      NESTED: ${PORT:-${OTHER}}
+      NESTED_UNBRACED: ${PORT:-$OTHER}
+      BRACES_INSIDE: ${PORT:-{}}
+      TWO: $PORT$OTHER
+      ESCAPED: $$PORT
+      ESCAPED_INSIDE: ${PORT:-a$$b}
+      LONE_DOLLAR: cost$
+      NO_END: ${PORT
+      NO_NAME: ${}
+      UNKNOWN_OPERATOR: ${PORT:=8080}
+      HEXADECIMAL: 0x1F
+      LEADING_ZERO: 010
+      TRUE_WORD: True
+      TRUE_TEXT: "True"
+      YES_WORD: yes
+      DATE: 2001-01-01
+      DATE_TEXT: "2001-01-01"
+      FLOAT: 1.50
+      NOT_FINITE: .inf
+      EMPTY: ""
+      BLOCK: |
+        one
+        two

@@ -1,0 +1,17 @@
+service "api" 2:3
+  key build 4:5
+  key ports 5:5
+  key environment 8:5
+  key env_file 12:5
+  key scale 13:5
+  key expose 14:5
+  build map 4:5
+    context "." literal true 4:14
+    arg "B" 4:89
+  env_file "b.env" literal true 12:30 required yes
+  environment "KEPT" literal  text 10:7
+  environment "KEPT_BARE" literal  text 11:7
+  port 80-80/tcp from ports 7:9
+  port 81-81/tcp from expose 14:24
+    only 0 false, open false -
+  replicas one 1 - 13:5

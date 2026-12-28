@@ -1,0 +1,14 @@
+{
+  "contexts": [
+    {
+      "compose": "rules-ports-mixed.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "compose.port", "pointer": "/entries/mixed/triggers/0/http", "severity": "error", "target": "local"}
+      ],
+      "rules_without_source": null,
+      "refusals": "not yet judged"
+    }
+  ]
+}

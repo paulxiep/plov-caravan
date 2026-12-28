@@ -316,8 +316,9 @@ services:
   # calls to panic the check must and must not report, and a forbidden dependency. The earlier compiler is compared
   # with the commit it is kept at, in Git and on disk, by the script `verify` runs before its step 9, with its nine
   # controls. The definition's reader is given made-up texts by the script `verify` runs after its step 9, with its three
-  # controls. The independent validator then judges the definition's fixtures by the same script `verify` runs in its
-  # step 2d, with its five controls.
+  # controls, and the compose file's reader by the same script. The list of time zone names is compared with what the
+  # Go toolchain carries, with its four controls. The independent validator then judges the definition's fixtures by the
+  # same script `verify` runs in its step 2d, with its five controls.
   verify-root-module-offline:
     build:
       context: .
@@ -353,7 +354,10 @@ services:
         sh tools/verify/root-module.sh /workspace
         sh tools/verify/root-module-controls.sh /workspace
         sh tools/verify/reader-fuzz.sh /workspace /tmp/root-local.mod
+        sh tools/verify/reader-fuzz.sh /workspace /tmp/root-local.mod ./internal/composefile FuzzCompose
         sh tools/verify/reader-fuzz-controls.sh /workspace /tmp/root-local.mod
+        sh tools/verify/zone-list.sh /workspace /tmp/root-local.mod
+        sh tools/verify/zone-list-controls.sh /workspace /tmp/root-local.mod
         cp -a /prepared/schema-check/node_modules tools/schema-check/node_modules
         sh tools/verify/definition-agreement.sh /workspace
         sh tools/verify/definition-agreement-controls.sh /workspace
@@ -860,7 +864,13 @@ services:
 
         #    The definition's reader, given a counted number of texts that Go's fuzzing engine makes from its fixtures:
         #    none makes it fail. The script says how; `verify-root-module-offline` runs it too, with its controls.
+        #    The reader of a compose file is given its own made-up texts by the same script.
         sh tools/verify/reader-fuzz.sh /workspace /tmp/root-local.mod
+        sh tools/verify/reader-fuzz.sh /workspace /tmp/root-local.mod ./internal/composefile FuzzCompose
+
+        #    The time zones a definition may name are those the pinned Go toolchain carries, byte for byte. The script
+        #    says how; `verify-root-module-offline` runs it too, with its controls.
+        sh tools/verify/zone-list.sh /workspace /tmp/root-local.mod
 
         # 9a. The TypeScript package as a user gets it: packed, then installed offline from its tarball into new directories,
         #     one for each output form: TypeScript, JavaScript in an ES module package and in a CommonJS one. Its command

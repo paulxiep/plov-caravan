@@ -4,9 +4,9 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"unicode/utf8"
 
 	"github.com/paulxiep/caravan/internal/diag"
+	"github.com/paulxiep/caravan/internal/display"
 )
 
 // KeyHint is a source of hints for unknown keys. It is given the JSON Pointer of
@@ -17,6 +17,10 @@ import (
 // advise says whether the hint may tell an edit. Where it is false the source
 // explains the rule for the key and names no edit. It knows the same keys either
 // way, and returns the same key for them.
+//
+// The pointer is the exact one, and can have text in it that may not be shown. A hint
+// therefore repeats nothing of it: it names keys of the format, and no key that was
+// written.
 type KeyHint func(pointer string, advise bool) (hint, key string)
 
 // Given is what the caller knows of a value beyond the value itself.
@@ -30,12 +34,22 @@ type Given struct {
 	// or adding to it). It is nil when every part is plain, as in a value built in
 	// Go.
 	Plain func(pointer string, onKey bool) bool
+	// View decides what of the written text the findings show: display.Written for a
+	// value read from a text, display.Built for one built in Go, and display.Changed for
+	// one that was loaded and changed since. The zero View shows fixed words only.
+	View display.View
 }
 
 // Finding is one diagnostic and what at its pointer it is about.
+//
+// The Pointer of the diagnostic is the public one. It is the longest beginning of
+// Exact in which every key may be shown, so two findings can have the same.
 type Finding struct {
 	diag.Diagnostic
-	// OnKey says that it is about the key written at Pointer, and not about the
+	// Exact is the JSON Pointer of what the finding is about. It is for looking up a
+	// position and for telling findings apart, and is not to be shown.
+	Exact string
+	// OnKey says that it is about the key written at Exact, and not about the
 	// value the key holds. A missing key is about the value that lacks it.
 	OnKey bool
 	// Withheld says that edit advice was withheld because the part is not plain.
@@ -49,6 +63,7 @@ type Report struct {
 	schema   *Schema
 	root     any
 	given    Given
+	shows    shows
 	problems []problem
 	nodes    map[string]node // by the location of a keyword, the object that has it
 	checks   int             // how often the schema was asked about a value or a part of it
@@ -78,7 +93,7 @@ type problem struct {
 // step for each level, so depth counts the same way. A reader of text can refuse
 // such a value before it is built. For one built in Go, that is on its maker.
 func (s *Schema) Diagnose(value any, given Given) *Report {
-	r := &Report{schema: s, root: value, given: given, nodes: map[string]node{}}
+	r := &Report{schema: s, root: value, given: given, shows: shows{view: given.View}, nodes: map[string]node{}}
 	failures := r.check(value)
 	r.problems = make([]problem, 0, len(failures))
 	for len(failures) > 0 {
@@ -100,8 +115,8 @@ func (s *Schema) Diagnose(value any, given Given) *Report {
 // Len returns how many findings there are.
 func (r *Report) Len() int { return len(r.problems) }
 
-// Finding returns finding i, from 0, without a hint. It has a pointer, a message
-// and no file, line or column. The pointer is that of the refused value, that of
+// Finding returns finding i, from 0, without a hint. It has its pointers, a message
+// and no file, line or column. Exact is that of the refused value, that of
 // an unknown key, or that of the object which lacks a key; at the root it is
 // empty. OnKey tells the unknown key from the other two.
 func (r *Report) Finding(i int) Finding {
@@ -109,8 +124,8 @@ func (r *Report) Finding(i int) Finding {
 	f := r.fault(p)
 	code, message := f.words()
 	d := diag.New(code, message)
-	d.Pointer = p.at
-	return Finding{Diagnostic: d, OnKey: f.onKey}
+	d.Pointer = r.shows.view.Pointer(p.at)
+	return Finding{Diagnostic: d, Exact: p.at, OnKey: f.onKey}
 }
 
 // Advise returns the same finding with its hint, which is never empty.
@@ -140,11 +155,11 @@ type finding struct {
 func (r *Report) advise(i int) finding {
 	f := r.fault(r.problems[i])
 	out := finding{Finding: r.Finding(i)}
-	plain := r.given.Plain == nil || r.given.Plain(out.Pointer, out.OnKey)
+	plain := r.given.Plain == nil || r.given.Plain(out.Exact, out.OnKey)
 	out.Withheld = !plain
 	if _, special := specialOf(f); f.unknown() && !special {
 		for _, source := range r.given.KeyHints {
-			if out.Hint, _ = source(out.Pointer, plain); out.Hint != "" {
+			if out.Hint, _ = source(out.Exact, plain); out.Hint != "" {
 				out.source = true
 				return out
 			}
@@ -208,13 +223,14 @@ func (r *Report) add(failures []Failure) {
 }
 
 // compare orders problems. Messages are made only for two that are equal in the
-// rest, which are few: they are at one place, and have one code and one key.
+// rest, which are few: they are at one place, and have one code and one key. They
+// have all of the text, so that withholding some of it makes no two equal.
 func (r *Report) compare(a, b problem) int {
 	if c := cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(a.code, b.code), cmp.Compare(a.Member, b.Member)); c != 0 {
 		return c
 	}
-	_, first := r.fault(a).words()
-	_, second := r.fault(b).words()
+	_, first := r.fault(a).telling().words()
+	_, second := r.fault(b).telling().words()
 	return cmp.Compare(first, second)
 }
 
@@ -223,6 +239,7 @@ type fault struct {
 	Failure
 	report  *Report
 	schema  *Schema
+	shows   shows
 	root    any      // the whole value
 	value   any      // the value at Pointer
 	place   []string // the tokens of the finding's place
@@ -233,6 +250,13 @@ type fault struct {
 
 func (r *Report) fault(p problem) fault { return r.faultIn(r.root, p) }
 
+// telling returns the fault with words that have all of the text, for comparing two
+// faults and for nothing else.
+func (f fault) telling() fault {
+	f.shows.all = true
+	return f
+}
+
 // faultIn is fault for a failure of another value, such as a part of the whole.
 func (r *Report) faultIn(root any, p problem) fault {
 	n, ok := r.nodes[p.Location]
@@ -241,16 +265,13 @@ func (r *Report) faultIn(root any, p problem) fault {
 		r.nodes[p.Location] = n
 	}
 	at := tokensOf(p.Pointer)
-	f := fault{Failure: p.Failure, report: r, schema: r.schema, root: root,
+	f := fault{Failure: p.Failure, report: r, schema: r.schema, shows: r.shows, root: root,
 		value: valueAt(root, at), place: at, node: n, missing: p.missing}
 	if p.Keyword == "additionalProperties" {
 		f.place, f.onKey = append(at, p.Member), true
 	}
 	return f
 }
-
-// subject names the refused value, or the object with the unknown or missing key.
-func (f fault) subject() string { return subject(f.root, tokensOf(f.Pointer)) }
 
 // unknown says whether the failure is a key the object cannot have, and not one
 // of a map of names.
@@ -336,7 +357,10 @@ func codeIf(ok bool, code diag.Code) diag.Code {
 }
 
 func otherMessage(f fault) string {
-	if f.Member != "" {
+	switch {
+	case f.onKey:
+		return "the key" + f.member() + " of " + f.subject() + " is not valid"
+	case f.Member != "":
 		return fmt.Sprintf("the key %s of %s is not valid", quote(f.Member), f.subject())
 	}
 	return "the value of " + f.subject() + " is not valid"
@@ -374,7 +398,7 @@ func oneOf(values []any) advice {
 }
 
 func unknownMessage(f fault) string {
-	return fmt.Sprintf("unknown key %s in %s", quote(f.Member), f.subject())
+	return "unknown key" + f.member() + " in " + f.subject()
 }
 
 // near returns the key that an unknown one was likely meant to be, or "".
@@ -452,13 +476,18 @@ func nameMessage(f fault) string {
 	if n, ok := namedAt(f.place); ok {
 		kind = n.kind
 	}
-	message := fmt.Sprintf("%s cannot be the name of %s", quote(f.Member), kind)
+	key, shown := f.shows.key(f.place)
+	name := "this key"
+	if shown {
+		name = quote(key)
+	}
+	message := name + " cannot be the name of " + kind
 	form, ok := f.node.nameForm()
 	if !ok {
 		return message
 	}
 	if form.tooLong(f.Member) {
-		return fmt.Sprintf("%s: it has %d characters, and at most %d are allowed", message, utf8.RuneCountInString(f.Member), form.most)
+		return length(message+": it", key, shown, form.most)
 	}
 	return message + ": " + form.rule
 }
@@ -473,7 +502,7 @@ func nameAdvice(f fault) advice {
 	}
 	hint := words(form.advice())
 	if r, ok := form.repaired(f.Member); ok {
-		hint.offers = []offer{propose(proposal{action: renameKey, key: r, instead: "a name of that form is " + quote(r)})}
+		hint.offers = []offer{propose(proposal{action: renameKey, key: r, echoes: true, instead: "a name of that form is " + quote(r)})}
 	}
 	return hint
 }
@@ -513,7 +542,7 @@ func typeMessage(f fault) string {
 	if f.value == nil {
 		return fmt.Sprintf("%s has no value: it must be %s", f.subject(), f.kindTaken())
 	}
-	return fmt.Sprintf("%s must be %s, not %s", f.subject(), f.kindTaken(), showTyped(f.value))
+	return fmt.Sprintf("%s must be %s, not %s", f.subject(), f.kindTaken(), f.typed())
 }
 
 func typeAdvice(f fault) advice {
@@ -533,7 +562,7 @@ func typeAdvice(f fault) advice {
 	}
 	_, isList := f.value.([]any)
 	_, isMap := f.value.(map[string]any)
-	first := func(v any) { hint.offers = slices.Insert(hint.offers, 0, propose(write(v))) }
+	first := func(v any) { hint.offers = slices.Insert(hint.offers, 0, propose(rewrite(v))) }
 	switch kind {
 	case "string":
 		if !isList && !isMap {
@@ -576,7 +605,7 @@ func formMessage(f fault) string {
 	if form.tooLong(written) {
 		return f.tooLongMessage(written, form.most)
 	}
-	return fmt.Sprintf("%s cannot be %s: %s", f.subject(), quote(written), form.rule)
+	return f.cannotBe() + ": " + form.rule
 }
 
 func formAdvice(f fault) advice {
@@ -587,13 +616,13 @@ func formAdvice(f fault) advice {
 	}
 	hint := words(form.advice())
 	if r, ok := form.repaired(written); ok {
-		hint.offers = []offer{propose(write(r))}
+		hint.offers = []offer{propose(rewrite(r))}
 	}
 	return hint
 }
 
 func (f fault) tooLongMessage(written string, most any) string {
-	return fmt.Sprintf("%s has %d characters, and at most %v are allowed", f.subject(), utf8.RuneCountInString(written), most)
+	return length(f.subject(), written, f.valueShown(), most)
 }
 
 func lengthCode(f fault) diag.Code {
@@ -613,7 +642,7 @@ func lengthAdvice(f fault) advice {
 func valueCode(f fault) diag.Code { return codeIf(len(f.Want) > 0, diag.DefinitionInvalidValue) }
 
 func valueMessage(f fault) string {
-	return fmt.Sprintf("%s cannot be %s: it takes %s", f.subject(), show(f.value), list(f.Want, "or"))
+	return f.cannotBe() + ": it takes " + list(f.Want, "or")
 }
 
 func valueAdvice(f fault) advice {
@@ -630,7 +659,7 @@ func valueAdvice(f fault) advice {
 func rangeCode(f fault) diag.Code { return codeIf(len(f.Want) == 1, diag.DefinitionInvalidValue) }
 
 func rangeMessage(f fault) string {
-	return fmt.Sprintf("%s cannot be %s: it must be %s", f.subject(), show(f.value), f.node.takes())
+	return f.cannotBe() + ": it must be " + f.node.takes()
 }
 
 func rangeAdvice(f fault) advice {

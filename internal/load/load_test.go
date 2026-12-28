@@ -123,11 +123,35 @@ func TestMergesWithoutEnd(t *testing.T) {
 }
 
 // TestFindingsStop: a value at fault that is used without end gives no more than
-// a fixed number of findings.
+// a fixed number of findings. A hundred are all returned. With one more, reading
+// stops, and a notice says so in place of the last. It has no number, since what
+// was not read was not counted.
 func TestFindingsStop(t *testing.T) {
-	_, found := Read("", []byte("bad: &bad 010\nuses: ["+strings.Repeat("*bad, ", 1000)+"]\n"))
-	if len(found) != maxFindings {
-		t.Errorf("%d findings", len(found))
+	notices := func(found diag.Diagnostics) (out []diag.Diagnostic) {
+		for _, d := range found {
+			if d.Code == diag.DefinitionFindingsCut.String() {
+				out = append(out, d)
+			}
+		}
+		return out
+	}
+	for uses, want := range map[int]struct{ all, notices int }{98: {99, 0}, 99: {100, 0}, 100: {100, 1}, 1000: {100, 1}} {
+		text := []byte("bad: &bad 010\nuses: [" + strings.Repeat("*bad, ", uses) + "]\n")
+		for name, read := range map[string]func() diag.Diagnostics{
+			"Read":       func() diag.Diagnostics { _, found := Read("f", text); return found },
+			"Definition": func() diag.Diagnostics { _, found := Definition("f", text); return found },
+		} {
+			found := read()
+			said := notices(found)
+			if len(found) != want.all || len(said) != want.notices || !found.HasErrors() {
+				t.Errorf("%s, %d uses: %d findings, %+v", name, uses, len(found), said)
+			}
+			for _, d := range said {
+				if d != found[0] || d.Severity != diag.SeverityWarning || d.File != "f" || d.Pointer != "" || d.Line != 0 || d.Column != 0 || strings.ContainsAny(d.Message, "0123456789") {
+					t.Errorf("%s, %d uses: the notice is %+v", name, uses, d)
+				}
+			}
+		}
 	}
 }
 

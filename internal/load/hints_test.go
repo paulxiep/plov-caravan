@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/paulxiep/caravan/internal/diag"
+	"github.com/paulxiep/caravan/internal/display"
 )
 
 // TestHints holds the hint of each fault this package finds in a part of the value to
@@ -42,7 +43,7 @@ func TestHints(t *testing.T) {
 		"a: &x 1e-999\n":            {diag.DefinitionUnsupportedValue, number, true},
 		"a: 0." + strings.Repeat("1", 1000) + "\n":    {diag.DefinitionUnsupportedValue, inText, false},
 		"a: &x 0." + strings.Repeat("1", 1000) + "\n": {diag.DefinitionUnsupportedValue, number, true},
-		"a: 2026-12-25\n":                        {diag.DefinitionUnsupportedValue, `put it in quotes: "2026-12-25"`, false},
+		"a: 2026-12-25\n":                        {diag.DefinitionUnsupportedValue, "put it in quotes", false},
 		"a: &x 2026-12-25\n":                     {diag.DefinitionUnsupportedValue, "a date is written as text, in quotes", true},
 		"a: 2026-12-25T10:00:00." + long + "Z\n": {diag.DefinitionUnsupportedValue, "put it in quotes", false},
 		"a: !!str x\nb: &x 1\n":                  {diag.DefinitionUnsupportedValue, tagRule, false},
@@ -93,7 +94,7 @@ func TestHints(t *testing.T) {
 		}
 		hint := want.hint
 		if want.rule {
-			hint += "; " + tiedPart
+			hint += "; " + display.EditReachesFurther
 		}
 		for _, d := range found {
 			if d.Code == want.code.String() && d.Hint == hint {

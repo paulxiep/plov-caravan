@@ -42,6 +42,9 @@ type proposal struct {
 	key    string   // for renameKey, addKey and moveKey, the key to write
 	keys   []string // for splitItem, the keys to part
 	guess  bool     // whether to ask if it is what the author meant
+	// echoes says that what to write is made out of what is written now. Where that is
+	// not shown, the hint tells the change without it, or not at all.
+	echoes bool
 	// instead is the hint where a renamed key fits its object and what it holds
 	// does not. It says which name was likely meant, and not that the name is all
 	// there is to change. Without it, such a proposal is refused.
@@ -61,6 +64,9 @@ const (
 
 // write proposes a value as it is.
 func write(v any) proposal { return proposal{action: setValue, value: v} }
+
+// rewrite proposes a value made out of the one that is there.
+func rewrite(v any) proposal { return proposal{action: setValue, value: v, echoes: true} }
 
 // shown writes a new value or key as a hint gives it. It fails when a hint cannot
 // give it whole: when it is too long, since an author cannot write what is cut, or
@@ -85,6 +91,33 @@ func shown(v any) (string, bool) {
 	}
 	_, cut := clip(plain(v))
 	return plain(v), !cut
+}
+
+// mute says whether a proposal repeats what may not be shown.
+func (f fault) mute(p proposal) bool {
+	if !p.echoes {
+		return false
+	}
+	if p.action == setValue {
+		return !f.valueShown()
+	}
+	_, ok := f.shows.key(f.place)
+	return !ok
+}
+
+// phraseMute puts a change in words that do not repeat the text it is made out of, or
+// returns "" where the change is in the text itself.
+func (f fault) phraseMute(p proposal) string {
+	_, wasText := f.value.(string)
+	switch _, isText := p.value.(string); {
+	case p.action != setValue || wasText && isText:
+		return ""
+	case isText:
+		return "put it in quotes"
+	case wasText && isScalar(p.value):
+		return "write it without the quotes"
+	}
+	return "write it as the one item of a list"
 }
 
 // tellable says whether a hint can give what a proposal has the author write.
@@ -138,6 +171,9 @@ func (f fault) phrase(ways []proposal) string {
 }
 
 func (f fault) phraseOne(p proposal) string {
+	if f.mute(p) {
+		return f.phraseMute(p)
+	}
 	value, _ := shown(p.value)
 	switch p.action {
 	case addKey:
@@ -198,7 +234,11 @@ func (f fault) choose(a advice) (string, []proposal) {
 		var made, not []proposal
 		instead := ""
 		for _, p := range o.ways {
-			if !p.tellable() {
+			if f.mute(p) {
+				if f.phraseMute(p) == "" {
+					continue
+				}
+			} else if !p.tellable() {
 				continue
 			}
 			switch f.try(p) {

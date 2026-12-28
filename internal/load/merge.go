@@ -17,11 +17,15 @@ type member struct {
 	use     Position // of the alias or merge key that brought it from elsewhere, if any
 	value   *yaml.Node
 	tied    bool // the key is not plain
+	own     bool // the key is written in this map itself, see Places.Own
 	brought bool // a merge key brought it in
 	refused bool // it is not part of the map, and only its value is still looked at
 	// inline is a member written in this map or in its own merge key, and so read
 	// nowhere else. It is looked at even when another member wins over it.
 	inline bool
+	// removed is a member whose value has the tag that takes it away. It is no part of the
+	// map, and unlike a refused one it can be seen that it is written.
+	removed bool
 }
 
 // members returns the members of a map, those its merge key brings in included.
@@ -29,16 +33,21 @@ type member struct {
 // earlier wins. A member that loses is returned as refused when it is written here,
 // so that a fault in it does not pass without a word. That goes for all that a second
 // merge key brings in.
+//
+// Where a tag takes values away, see ReadWritten, a member whose value has it wins over
+// none: a merge key can bring in the same key, and both are returned then, the one that
+// is taken away first. It is still returned once where a merged one of its key wins, so
+// that a caller can say that it is written.
 func (y *yamlReader) members(n *yaml.Node) []member {
 	var out []member
 	var merges []member // the merge keys, of which the first counts
 	first := map[string]member{}
 	for i := 0; i+1 < len(n.Content) && !y.stopped; i += 2 {
 		k, m := n.Content[i], member{at: y.position(n.Content[i]), value: n.Content[i+1], inline: true}
-		m.tied = y.tiedKey(n, k, m.value)
+		m.tied, m.own, m.removed = y.tiedKey(n, k, m.value), y.ownKey(k), y.removed(m.value)
 		if y.merges(k) {
 			if len(merges) > 0 {
-				y.duplicate(mergeKey, m.at, merges[0].at, told(true, "", "a map has at most one key <<, and its value can be a list of maps"))
+				y.duplicate(mergeKey, true, m.at, merges[0].at, told(true, "", "a map has at most one key <<, and its value can be a list of maps"))
 				m.refused = true
 			}
 			merges = append(merges, m)
@@ -49,7 +58,7 @@ func (y *yamlReader) members(n *yaml.Node) []member {
 			continue
 		}
 		if before, repeated := first[m.key]; repeated && !m.refused {
-			y.duplicate(m.key, m.at, before.at, told(m.tied || before.tied, removeOne, "a map has each key once"))
+			y.duplicate(m.key, m.own, m.at, before.at, told(m.tied || before.tied, removeOne, "a map has each key once"))
 			m.refused = true
 		}
 		if !m.refused {
@@ -59,7 +68,8 @@ func (y *yamlReader) members(n *yaml.Node) []member {
 	}
 	for _, merge := range merges {
 		for _, m := range y.merge(merge.value, merge.at) {
-			_, stated := first[m.key]
+			before, stated := first[m.key]
+			stated = stated && (!before.removed || m.removed)
 			m.refused = m.refused || stated || merge.refused
 			if !m.refused || m.inline {
 				out = append(out, m)
@@ -83,25 +93,27 @@ func (y *yamlReader) merges(k *yaml.Node) bool {
 // it stands for may be right in its other uses, and at the text for a tag, since the
 // tag is there.
 func (y *yamlReader) key(n, k *yaml.Node, at Position, tied bool) (key string, named, refused bool) {
+	own := y.ownKey(k)
 	k = target(k)
 	if k.Kind != yaml.ScalarNode {
 		y.report(diag.DefinitionKeyNotString, at, "a list or a map stands here as a key", told(tied, aStringAsKey, keyRule))
 		return "", false, true
 	}
-	y.push(k.Value)
+	y.pushKey(k.Value, own)
 	defer y.pop()
 	if !y.untagged(k, y.position(k), tied) {
 		return k.Value, true, true
 	}
 	// An alias of a << is a text, as an alias of any other text is.
 	if tag := y.implicit(k); tag != "!!str" && tag != "!!merge" {
-		hint := told(tied, inQuotes(k.Value), keyRule)
+		written := y.keyHere()
+		hint := told(tied, inQuotes(written.String(), written.Shown()), keyRule)
 		if !tied && k.Value == "" {
 			hint = aStringAsKey // nothing is written that quotes could go around
 		} else if !tied && writtenTwice(n, k) {
 			hint = "a key is a string, and in quotes this one would be in the map twice"
 		}
-		y.report(diag.DefinitionKeyNotString, at, "the key "+clip(k.Value)+" is not a string", hint)
+		y.report(diag.DefinitionKeyNotString, at, theKey(written, clip)+" is not a string", hint)
 		return k.Value, true, true
 	}
 	return k.Value, true, false
@@ -122,13 +134,15 @@ func writtenTwice(n, key *yaml.Node) bool {
 	return false
 }
 
+const putInQuotes = "put it in quotes"
+
 // inQuotes returns the hint to put a text in quotes. It shows the text only when it
-// can show all of it, since an author may copy what is shown.
-func inQuotes(s string) string {
-	if clip(s) != s {
-		return "put it in quotes"
+// may, and can show all of it, since an author may copy what is shown.
+func inQuotes(s string, shown bool) string {
+	if !shown || clip(s) != s {
+		return putInQuotes
 	}
-	return "put it in quotes: " + strconv.Quote(s)
+	return putInQuotes + ": " + strconv.Quote(s)
 }
 
 // merge returns the members that the value of a merge key brings in, the value
@@ -153,7 +167,9 @@ func (y *yamlReader) merge(value *yaml.Node, at Position) []member {
 }
 
 // source returns the members that one map of a merge key brings in, without those
-// an earlier map has stated. The map, or an alias of it, is written at a position.
+// an earlier map has stated. In stated a key is true once a member has won it, and false
+// while the only one is taken away by its tag. The map, or an alias of it, is written at
+// a position.
 func (y *yamlReader) source(written *yaml.Node, at Position, stated map[string]bool) []member {
 	source, stands := target(written), at
 	if written.Kind == yaml.AliasNode {
@@ -182,9 +198,10 @@ func (y *yamlReader) source(written *yaml.Node, at Position, stated map[string]b
 		}
 		m.inline = m.inline && written.Kind == yaml.MappingNode
 		m.brought = true
-		m.refused = m.refused || stated[m.key]
+		won, seen := stated[m.key]
+		m.refused = m.refused || won || seen && m.removed
 		if !m.refused {
-			stated[m.key] = true
+			stated[m.key] = !m.removed
 		}
 		if !m.refused || m.inline {
 			out = append(out, m)

@@ -1,0 +1,18 @@
+service "api" 3:3
+  key environment 4:5
+  environment "PORT" literal  text 5:9
+  environment "PORT_BRACED" placeholder ${N} text 6:9
+  environment "PORT_UNBRACED" placeholder $N text 7:9
+  environment "PORT_BARE" bare  text 8:9
+  environment "PORT_MIXED" mixed  text 9:9
+  environment "DEFAULT_IF_EMPTY" placeholder ${N:-x} text 10:9
+  environment "ALTERNATIVE_FILLED" placeholder ${N:+x} text 11:9
+  environment "ALTERNATIVE_SET" placeholder ${N+x} text 12:9
+  environment "HEXADECIMAL" literal  text 13:9
+  environment "EMPTY" literal  text 14:9
+  environment "TWO_EQUALS" literal  text 15:9
+  environment "" mixed  text 16:9
+  environment "" mixed  text 17:9
+  environment "REPEATED" literal  text 18:9
+  environment "REPEATED" literal  text 19:9
+  replicas not stated 0 - 3:3

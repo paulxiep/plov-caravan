@@ -21,13 +21,20 @@ type yamlReader struct {
 	merged int                 // steps taken to follow merge keys
 	tags   map[*yaml.Node]bool // the values with the tag "!", which the tree does not show
 	marks  marks
+	// scalars has what became of each scalar that can be read again, and converted how
+	// many were looked at.
+	scalars   map[*yaml.Node]scalar
+	converted int
 	// tied says that the value being read has an anchor, is reached through an alias or
 	// came by a merge key, or is inside one that is. Nothing in it is plain then.
 	tied bool
+	// removes is the tag that takes away the value it stands at, for a reader of a compose
+	// file. For a definition there is none.
+	removes WrittenTag
 }
 
 func (r *reading) newYAMLReader(root *yaml.Node) *yamlReader {
-	return &yamlReader{reading: r, inside: map[*yaml.Node]bool{}, cycles: map[*yaml.Node]bool{}, tags: r.bareTags(root), marks: marked(root)}
+	return &yamlReader{reading: r, inside: map[*yaml.Node]bool{}, cycles: map[*yaml.Node]bool{}, tags: r.bareTags(root), marks: marked(root), scalars: map[*yaml.Node]scalar{}}
 }
 
 // marks says what is written at the nodes of a tree. Nodes are told apart as they
@@ -71,7 +78,7 @@ func (y *yamlReader) tiedKey(n, key, value *yaml.Node) bool {
 func (y *yamlReader) value(n *yaml.Node, key Position, depth int) (any, *node, bool) {
 	at := Place{Key: key, Value: key}
 	written := n
-	place := &node{tiedValue: y.tied || y.marks.holds[n]}
+	place := &node{tiedValue: y.tied || y.marks.holds[n], sharedValue: y.tied || !writtenHere(n)}
 	place.tiedKey = place.tiedValue
 	defer func(before bool) { y.tied = before }(y.tied)
 	y.tied = y.tied || n.Kind == yaml.AliasNode || n.Anchor != ""
@@ -85,15 +92,15 @@ func (y *yamlReader) value(n *yaml.Node, key Position, depth int) (any, *node, b
 		return nil, nil, false
 	}
 	if n.Kind == yaml.ScalarNode {
-		v, no := y.scalar(n)
-		if no != (refusal{}) {
+		s := y.scalar(n)
+		if no := s.no; no != (refusal{}) {
 			y.report(diag.DefinitionUnsupportedValue, at.Value, no.message, told(place.tiedValue, no.hint, no.rule))
 			return nil, nil, false
 		}
-		if number, ok := v.(json.Number); ok && y.atVersion() {
+		if number, ok := s.value.(json.Number); ok && y.atVersion() {
 			y.respelled = number.String() != n.Value
 		}
-		return v, place, y.write(at.Key, writtenScalar(v))
+		return s.value, place, y.write(at.Key, s.written)
 	}
 	if y.inside[n] {
 		y.cycle(written, at.Key)
@@ -137,7 +144,7 @@ func (y *yamlReader) object(n *yaml.Node, place *node, depth int) map[string]any
 		if y.stopped {
 			break
 		}
-		y.push(m.key)
+		y.pushKey(m.key, m.own)
 		leave := y.enter(m.use)
 		y.tied, y.outside = tied || m.brought, outside || m.refused
 		if !m.refused {
@@ -148,13 +155,21 @@ func (y *yamlReader) object(n *yaml.Node, place *node, depth int) map[string]any
 		leave()
 		y.pop()
 		if ok && !m.refused {
-			inside.tiedKey = inside.tiedKey || m.tied
+			inside.tiedKey, inside.sharedKey = inside.tiedKey || m.tied, !m.own
 			object[m.key], place.members[m.key] = v, inside
 		}
 	}
 	y.tied, y.outside = tied, outside
 	return object
 }
+
+// writtenHere says whether what stands at a node is written there, and is neither an
+// alias nor what an anchor names.
+func writtenHere(n *yaml.Node) bool { return n.Kind != yaml.AliasNode && n.Anchor == "" }
+
+// ownKey says whether a key of the map being read is that map's own text. It asks less
+// than tiedKey: neither a merge key beside it nor an alias in its value matters.
+func (y *yamlReader) ownKey(key *yaml.Node) bool { return !y.tied && writtenHere(key) }
 
 // cycle reports an alias of a value that contains the alias, once however many
 // times the value is used.
@@ -165,7 +180,7 @@ func (y *yamlReader) cycle(written *yaml.Node, at Position) {
 	y.cycles[written] = true
 	message := "the value here contains itself"
 	if written.Kind == yaml.AliasNode {
-		message = "the alias " + quote("*"+written.Value) + " stands inside the value it refers to"
+		message = "the alias here stands inside the value it refers to"
 	}
 	y.report(diag.DefinitionAliasCycle, at, message, told(true, "", "an alias stands for a value that is complete without it"))
 }
@@ -240,10 +255,36 @@ func (y *yamlReader) implicit(n *yaml.Node) string {
 	return n.ShortTag()
 }
 
-// scalar returns the value of a scalar. The library says which kind it is, by the
+// scalar returns the value of a scalar. What has an anchor or is inside such a value can
+// be read many times over, and a text can be long, so it is looked at once. The uses are
+// counted as values, each of them, whatever becomes of them.
+func (y *yamlReader) scalar(n *yaml.Node) scalar {
+	if s, ok := y.scalars[n]; ok {
+		return s
+	}
+	v, no := y.convert(n)
+	y.converted++
+	s := scalar{value: v, no: no}
+	if no == (refusal{}) {
+		s.written = writtenScalar(v)
+	}
+	if y.tied {
+		y.scalars[n] = s
+	}
+	return s
+}
+
+// scalar is what became of a scalar of the text.
+type scalar struct {
+	value   any
+	no      refusal
+	written int // see writtenScalar
+}
+
+// convert makes a value from a scalar. The library says which kind it is, by the
 // rules a compose file is read with; the value is made from the text, so that a
 // number keeps its digits.
-func (y *yamlReader) scalar(n *yaml.Node) (any, refusal) {
+func (y *yamlReader) convert(n *yaml.Node) (any, refusal) {
 	var number string
 	var no refusal
 	switch y.implicit(n) {
@@ -252,7 +293,7 @@ func (y *yamlReader) scalar(n *yaml.Node) (any, refusal) {
 	case "!!bool":
 		return strings.EqualFold(n.Value, "true"), no
 	case "!!timestamp":
-		return nil, refusal{clip(n.Value) + " without quotes is a date", inQuotes(n.Value), "a date is written as text, in quotes"}
+		return nil, refusal{"a date stands here without quotes", putInQuotes, "a date is written as text, in quotes"}
 	case "!!int":
 		number, no = integer(n.Value)
 	case "!!float":

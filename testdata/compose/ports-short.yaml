@@ -1,0 +1,14 @@
+services:
+  numbers: { ports: [80, 0x1F, 8_080] }
+  texts: { ports: ["80", "8080:80", "127.0.0.1:8080:81", "127.0.0.1::82"] }
+  unquoted:
+    ports:
+      - 8080:80
+      - 22:22
+  address: { ports: ["[::1]:6001:6001", "::1:6001:6002"] }
+  protocols: { ports: ["53:53/udp", "80:80/TCP", "9/sctp"] }
+  ranges: { ports: ["3000-3005", "9090-9091:8080-8081", "8000-9000:80"] }
+  host_variable: { ports: ["${PORT:-8080}:80", "$HOST:$PORT:81", "${IP:-[::1]}:${PORT-1:2}:82"] }
+  container_variable: { ports: ["8080:${PORT}", "${PORT:-8080}", "80:80${PORT}", "80:80/${PROTOCOL}", "81:81"] }
+  none: { ports: [] }
+  nothing: { ports: }

@@ -1,0 +1,14 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-api-only.yaml",
+      "source": "manifest-is-a-directory",
+      "reads": ["."],
+      "rules": [
+        {"code": "definition.language-required", "pointer": "/entries/api", "severity": "error", "target": "local"}
+      ],
+      "rules_without_source": null,
+      "refusals": "not yet judged"
+    }
+  ]
+}

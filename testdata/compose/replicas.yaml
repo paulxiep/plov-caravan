@@ -1,0 +1,22 @@
+services:
+  not_stated: {}
+  no_count: { deploy: { mode: replicated } }
+  one: { deploy: { replicas: 1 } }
+  one_as_text: { deploy: { replicas: "1" } }
+  one_replicated: { deploy: { mode: replicated, replicas: 1 } }
+  one_by_scale: { scale: 1 }
+  same_twice: { scale: 1, deploy: { replicas: 1 } }
+  none: { scale: 0 }
+  two: { deploy: { replicas: 2 } }
+  two_by_scale: { scale: 2 }
+  variable: { deploy: { replicas: "${N:-1}" } }
+  variable_scale: { scale: $N }
+  variable_mode: { deploy: { mode: "${MODE}", replicas: 1 } }
+  global: { deploy: { mode: global } }
+  global_job: { deploy: { mode: global-job } }
+  global_and_one: { deploy: { mode: global, replicas: 1 } }
+  global_and_two: { deploy: { mode: global, replicas: 2 } }
+  other_mode: { deploy: { mode: replicated-job, replicas: 1 } }
+  one_beside_variable: { scale: "${N}", deploy: { replicas: 1 } }
+  two_beside_variable: { scale: "${N}", deploy: { replicas: 2 } }
+  two_variables: { scale: "${N}", deploy: { replicas: "${M}" } }

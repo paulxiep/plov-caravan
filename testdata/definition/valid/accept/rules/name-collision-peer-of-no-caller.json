@@ -1,0 +1,7 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {"language": "rust"}},
+  "seams": {"Processing": {"provider": "api", "callers": []}},
+  "targets": {"local": {"runtime": "docker-compose", "entries": {}, "seams": {"Processing": "container"}}}
+}

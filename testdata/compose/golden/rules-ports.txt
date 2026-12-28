@@ -1,0 +1,19 @@
+service "silent" 2:3
+  key image 3:5
+  image "example/silent:1" literal true 3:5
+  replicas not stated 0 - 2:3
+service "several" 4:3
+  key image 5:5
+  key expose 6:5
+  image "example/several:1" literal true 5:5
+  port 80-80/tcp from expose 6:14
+  port 81-81/tcp from expose 6:20
+    only 0 false, open false -
+  replicas not stated 0 - 4:3
+service "variable" 7:3
+  key image 8:5
+  key ports 9:5
+  image "example/variable:1" literal true 8:5
+  port not settled from ports 9:13
+    only 0 false, open true variable
+  replicas not stated 0 - 7:3

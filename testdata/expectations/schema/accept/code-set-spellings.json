@@ -1,0 +1,12 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "nested",
+      "reads": [".", "services", "services/api"],
+      "rules": [],
+      "rules_without_source": null,
+      "refusals": "not yet judged"
+    }
+  ]
+}

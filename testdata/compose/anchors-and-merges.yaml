@@ -1,0 +1,25 @@
+x-environment: &environment
+  LEVEL: info
+  REGION: ${REGION:-eu}
+x-service: &service
+  image: base
+  environment: *environment
+  ports: ["8080:80"]
+  deploy: { replicas: 2 }
+services:
+  plain: *service
+  merged:
+    <<: *service
+    image: own
+  two:
+    <<: [{ image: first, scale: 1 }, *service]
+    deploy: { mode: replicated }
+    environment:
+      <<: *environment
+      LEVEL: debug
+  borrowed:
+    image: &tag shop
+    build: { context: ., target: *tag }
+  nested:
+    <<: { <<: *service, expose: [9000] }
+    ports: !reset []

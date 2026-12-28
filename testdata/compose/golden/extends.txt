@@ -1,0 +1,44 @@
+service "base" 2:3
+  key image 2:11
+  image "shop" literal true 2:11
+  replicas not stated 0 - 2:3
+service "nothing_else" 3:3
+  key extends 3:19
+  extends 3:19
+  replicas unsettled 0 extends 3:19
+service "one" 4:3
+  key extends 4:10
+  key deploy 4:38
+  extends 4:10
+  replicas unsettled 0 extends 4:10
+service "one_replicated" 5:3
+  key extends 5:21
+  key deploy 5:67
+  extends 5:21
+  replicas unsettled 0 extends 5:21
+service "all_stated" 6:3
+  key extends 6:17
+  key scale 6:32
+  key deploy 6:42
+  extends 6:17
+  replicas one 1 - 6:70
+service "mode_alone" 7:3
+  key extends 7:17
+  key deploy 7:32
+  extends 7:17
+  replicas unsettled 0 extends 7:17
+service "two" 8:3
+  key extends 8:10
+  key scale 8:25
+  extends 8:10
+  replicas other 2 - 8:25
+service "ports" 9:3
+  key extends 9:12
+  key ports 9:27
+  extends 9:12
+  port 80-80/tcp from ports 9:35
+    only 80 true, open true extends
+  replicas unsettled 0 extends 9:12
+service "not_stated" 10:3
+  key extends 10:17
+  replicas not stated 0 - 10:3

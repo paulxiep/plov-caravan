@@ -1,0 +1,12 @@
+3:20 compose.syntax "/services"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+4:26 compose.syntax "/services"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+5:28 compose.syntax "/services/with~1slash~0/ports/0"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+6:3 compose.syntax "/services/third"
+  what stands here is not a map
+  hint: this place takes a map

@@ -1,0 +1,18 @@
+3:18 compose.syntax "/services/api/ports/0"
+  the range of the host and that of the container are not equally wide
+  hint: a range of container ports takes a range of as many ports of the host, or none: 8080-8081:80-81, or 80-81 alone
+3:32 compose.syntax "/services/api/ports/1"
+  the range of the host and that of the container are not equally wide
+  hint: a range of container ports takes a range of as many ports of the host, or none: 8080-8081:80-81, or 80-81 alone
+3:51 compose.syntax "/services/api/ports/2"
+  the range of ports of the host here goes down
+  hint: a range is written from its lower port to its higher one, such as 8080-8082
+3:67 compose.syntax "/services/api/ports/3"
+  the range of the host and that of the container are not equally wide
+  hint: a range of container ports takes a range of as many ports of the host, or none: 8080-8081:80-81, or 80-81 alone
+3:101 compose.syntax "/services/api/ports/5"
+  the range of ports of the host here goes down
+  hint: a range is written from its lower port to its higher one, such as 8080-8082
+3:123 compose.syntax "/services/api/ports/6"
+  the range of the host and that of the container are not equally wide
+  hint: a range of container ports takes a range of as many ports of the host, or none: 8080-8081:80-81, or 80-81 alone

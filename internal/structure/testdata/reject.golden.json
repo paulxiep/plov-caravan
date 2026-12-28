@@ -1153,7 +1153,7 @@
     {
       "code": "definition.invalid-value",
       "pointer": "/secrets/stripe/from",
-      "message": "\"from\" of the secret \"stripe\" cannot be \"file\": it takes \"env\" or \"store\"",
+      "message": "\"from\" of the secret \"stripe\" does not take the value it has: it takes \"env\" or \"store\"",
       "hint": "write \"env\": \"store\" needs another change with it",
       "onKey": false,
       "proposals": 1
@@ -1163,7 +1163,7 @@
     {
       "code": "definition.invalid-value",
       "pointer": "/secrets/stripe/id",
-      "message": "\"id\" of the secret \"stripe\" cannot be \"\": text here has at least one character and no line break",
+      "message": "\"id\" of the secret \"stripe\" does not take the value it has: text here has at least one character and no line break",
       "hint": "write at least one character, on one line",
       "onKey": false,
       "proposals": 0
@@ -1173,8 +1173,8 @@
     {
       "code": "definition.wrong-type",
       "pointer": "/secrets/stripe/id",
-      "message": "\"id\" of the secret \"stripe\" must be text, not the number 7",
-      "hint": "put it in quotes: \"7\"",
+      "message": "\"id\" of the secret \"stripe\" must be text, not a number",
+      "hint": "put it in quotes",
       "onKey": false,
       "proposals": 1
     }
@@ -1203,10 +1203,10 @@
     {
       "code": "definition.invalid-name",
       "pointer": "/secrets/stripe/name",
-      "message": "\"name\" of the secret \"stripe\" cannot be \"stripe_key\": a setting name is a capital letter or \"_\", then capital letters, digits or \"_\"",
-      "hint": "write \"STRIPE_KEY\"",
+      "message": "\"name\" of the secret \"stripe\" does not take the value it has: a setting name is a capital letter or \"_\", then capital letters, digits or \"_\"",
+      "hint": "write a setting name such as \"DATABASE_URL\"",
       "onKey": false,
-      "proposals": 1
+      "proposals": 0
     }
   ],
   "secret-store-without-id.json": [
@@ -1222,8 +1222,8 @@
   "secret-unknown-member.json": [
     {
       "code": "definition.unknown-key",
-      "pointer": "/secrets/stripe/path",
-      "message": "unknown key \"path\" in the secret \"stripe\"",
+      "pointer": "/secrets/stripe",
+      "message": "unknown key in the secret \"stripe\"",
       "hint": "remove it and leave an empty map, {}: the keys here are \"from\", \"id\" and \"name\"",
       "onKey": true,
       "proposals": 1

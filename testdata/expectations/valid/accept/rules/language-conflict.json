@@ -1,0 +1,14 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-api-only.yaml",
+      "source": "rust",
+      "reads": ["."],
+      "rules": [
+        {"code": "source.language-conflict", "pointer": "/entries/api/language", "severity": "error", "target": null}
+      ],
+      "rules_without_source": [],
+      "refusals": "not yet judged"
+    }
+  ]
+}

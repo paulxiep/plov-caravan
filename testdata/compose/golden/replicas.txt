@@ -1,0 +1,66 @@
+service "not_stated" 2:3
+  replicas not stated 0 - 2:3
+service "no_count" 3:3
+  key deploy 3:15
+  replicas not stated 0 - 3:3
+service "one" 4:3
+  key deploy 4:10
+  replicas one 1 - 4:20
+service "one_as_text" 5:3
+  key deploy 5:18
+  replicas one 1 - 5:28
+service "one_replicated" 6:3
+  key deploy 6:21
+  replicas one 1 - 6:49
+service "one_by_scale" 7:3
+  key scale 7:19
+  replicas one 1 - 7:19
+service "same_twice" 8:3
+  key scale 8:17
+  key deploy 8:27
+  replicas one 1 - 8:37
+service "none" 9:3
+  key scale 9:11
+  replicas other 0 - 9:11
+service "two" 10:3
+  key deploy 10:10
+  replicas other 2 - 10:20
+service "two_by_scale" 11:3
+  key scale 11:19
+  replicas other 2 - 11:19
+service "variable" 12:3
+  key deploy 12:15
+  replicas unsettled 0 variable 12:25
+service "variable_scale" 13:3
+  key scale 13:21
+  replicas unsettled 0 variable 13:21
+service "variable_mode" 14:3
+  key deploy 14:20
+  replicas unsettled 0 variable 14:30
+service "global" 15:3
+  key deploy 15:13
+  replicas unsettled 0 global 15:23
+service "global_job" 16:3
+  key deploy 16:17
+  replicas unsettled 0 global 16:27
+service "global_and_one" 17:3
+  key deploy 17:21
+  replicas unsettled 0 global 17:31
+service "global_and_two" 18:3
+  key deploy 18:21
+  replicas other 2 - 18:45
+service "other_mode" 19:3
+  key deploy 19:17
+  replicas unsettled 0 mode 19:27
+service "one_beside_variable" 20:3
+  key scale 20:26
+  key deploy 20:41
+  replicas unsettled 0 both stated 20:26
+service "two_beside_variable" 21:3
+  key scale 21:26
+  key deploy 21:41
+  replicas unsettled 0 both stated 21:26
+service "two_variables" 22:3
+  key scale 22:20
+  key deploy 22:35
+  replicas unsettled 0 both stated 22:45

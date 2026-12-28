@@ -1,0 +1,9 @@
+2:3 compose.syntax "/services"
+  the value here contains itself
+  hint: an alias stands for a value that is complete without it
+5:7 compose.syntax "/services"
+  the value here contains itself
+  hint: an alias stands for a value that is complete without it
+7:5 compose.syntax "/services"
+  the value here contains itself
+  hint: an alias stands for a value that is complete without it

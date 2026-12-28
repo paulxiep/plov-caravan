@@ -1,0 +1,55 @@
+service "plain" 10:3 value 4:12
+  key image 5:3
+  key environment 6:3
+  key ports 7:3
+  key deploy 8:3
+  image "base" literal true 5:3 shared
+  environment "LEVEL" literal  text 2:3
+  environment "REGION" placeholder ${N:-x} text 3:3
+  port 80-80/tcp from ports 7:11 shared
+    only 80 true, open false -
+  replicas other 2 - 8:13 shared
+service "merged" 11:3
+  key image 13:5
+  key environment 6:3
+  key ports 7:3
+  key deploy 8:3
+  image "own" literal true 13:5
+  environment "LEVEL" literal  text 2:3
+  environment "REGION" placeholder ${N:-x} text 3:3
+  port 80-80/tcp from ports 7:11 shared
+    only 80 true, open false -
+  replicas other 2 - 8:13 shared
+service "two" 14:3
+  key deploy 16:5
+  key environment 17:5
+  key image 15:12
+  key scale 15:26
+  key ports 7:3
+  image "first" literal true 15:12 shared
+  environment "LEVEL" literal  text 19:7
+  environment "REGION" placeholder ${N:-x} text 3:3
+  port 80-80/tcp from ports 7:11 shared
+    only 80 true, open false -
+  replicas one 1 - 15:26 shared
+service "borrowed" 20:3
+  key image 21:5
+  key build 22:5
+  image "shop" literal true 21:5 shared
+  build map 22:5
+    context "." literal true 22:14
+    target "shop" literal true 22:26 value 21:12 shared
+  replicas not stated 0 - 20:3
+service "nested" 23:3
+  key expose 24:25
+  key image 5:3
+  key environment 6:3
+  key ports 7:3
+  key deploy 8:3
+  image "base" literal true 5:3 shared
+  environment "LEVEL" literal  text 2:3
+  environment "REGION" placeholder ${N:-x} text 3:3
+  port 80-80/tcp from ports 7:11 shared
+  port 9000-9000/tcp from expose 24:34 shared
+    only 0 false, open false -
+  replicas other 2 - 8:13 shared

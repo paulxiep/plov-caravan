@@ -1,0 +1,3 @@
+5:5 compose.syntax "/services/api/scale"
+  scale and deploy.replicas state two different numbers
+  hint: keep one of the two, or state the same number in both

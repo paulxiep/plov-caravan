@@ -36,7 +36,8 @@ func (j jsonReader) next() (json.Token, Position, bool) {
 	at := j.text.position(start)
 	token, err := j.tokens.Token()
 	if err != nil { // not on valid JSON
-		j.stopText(diag.DefinitionSyntax, at, "the file is not valid JSON: "+err.Error(), "")
+		// The package json quotes the character it stopped at, so its error is not passed on.
+		j.stopText(diag.DefinitionSyntax, at, "the file is not valid JSON", "")
 		return nil, at, false
 	}
 	if _, ok := token.(string); ok {
@@ -101,7 +102,7 @@ func (j jsonReader) object(n *node, depth int) map[string]any {
 		key, _ := token.(string)
 		before, repeated := first[key]
 		if repeated {
-			j.duplicate(key, at, before, removeOne)
+			j.duplicate(key, true, at, before, removeOne)
 		} else {
 			first[key] = at
 		}

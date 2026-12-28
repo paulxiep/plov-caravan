@@ -1,0 +1,19 @@
+# Nothing in a block that is not kept is looked at: a tag, a date, a repeated key and a
+# list as a key are no findings there.
+x-notes: &notes
+  since: 2001-01-01
+  secret: !vault abc
+  twice: 1
+  twice: 2
+  ? [a, b]
+  : c
+  <<: 7
+volumes: !anything { data: 2001-01-01 }
+services:
+  api:
+    image: shop
+    healthcheck: { test: !vault abc, start: 2001-01-01, twice: 1, twice: 2 }
+    x-notes: *notes
+    depends_on: !anything [db]
+    deploy: { labels: { a: 1, a: 2 }, replicas: 1 }
+    build: { context: ., ssh: !anything [default] }

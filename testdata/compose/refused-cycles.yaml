@@ -1,0 +1,7 @@
+services: &services
+  itself: *services
+  merged: &merged
+    environment:
+      <<: *merged
+  entry: &entry
+    environment: *entry

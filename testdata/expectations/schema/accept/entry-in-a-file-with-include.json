@@ -1,0 +1,12 @@
+{
+  "contexts": [
+    {
+      "compose": "rules-include.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [],
+      "rules_without_source": null,
+      "refusals": "not yet judged"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+services:
+  api:
+    ports:
+      - target: 80
+      - { target: "81", published: "8080-8090", protocol: udp, host_ip: 127.0.0.1, mode: host }
+      - { target: "${PORT:-82}", published: 82 }
+      - { target: 83, protocol: "${PROTOCOL}" }
+      - 84:84

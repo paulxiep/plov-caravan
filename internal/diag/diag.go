@@ -64,14 +64,16 @@ func (d Diagnostics) HasErrors() bool {
 // Sort orders d in place by file (an absent file first, then byte order), line,
 // column, code and message. The sort is stable: diagnostics equal in all five
 // keep their relative order.
-func (d Diagnostics) Sort() {
-	slices.SortStableFunc(d, func(a, b Diagnostic) int {
-		return cmp.Or(
-			cmp.Compare(a.File, b.File),
-			cmp.Compare(a.Line, b.Line),
-			cmp.Compare(a.Column, b.Column),
-			cmp.Compare(a.Code, b.Code),
-			cmp.Compare(a.Message, b.Message),
-		)
-	})
+func (d Diagnostics) Sort() { slices.SortStableFunc(d, Order) }
+
+// Order compares two diagnostics by the keys of Sort. Every list that is put in
+// the public order uses it, so that no two orders can differ.
+func Order(a, b Diagnostic) int {
+	return cmp.Or(
+		cmp.Compare(a.File, b.File),
+		cmp.Compare(a.Line, b.Line),
+		cmp.Compare(a.Column, b.Column),
+		cmp.Compare(a.Code, b.Code),
+		cmp.Compare(a.Message, b.Message),
+	)
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/paulxiep/caravan/internal/diag"
+	"github.com/paulxiep/caravan/internal/display"
 )
 
 // Version is the class of the version a definition states. A text refused for a
@@ -41,7 +42,7 @@ func (r *reading) version(tree any, root *node) Version {
 		return VersionAbsent
 	}
 	at, tied := root.members[versionKey].Value, root.members[versionKey].tiedValue
-	r.path = []string{versionKey}
+	r.path, r.own = []string{versionKey}, []bool{true}
 	switch s, isString := stated.(string); {
 	case !isString:
 		const rule = `the version is a string, and the one this Caravan reads is "` + currentVersion + `"`
@@ -50,13 +51,19 @@ func (r *reading) version(tree any, root *node) Version {
 		// version read. Any other value may stand for any version. The number has to be
 		// written as the version is: the value of .1 is the same, and its text is not.
 		if stated == json.Number(currentVersion) && !r.respelled {
-			hint = inQuotes(currentVersion)
+			hint = inQuotes(currentVersion, true)
 		}
 		r.report(diag.DefinitionVersionNotString, at, "the version is not a string", told(tied, hint, rule))
 		return VersionNotString
 	case s != currentVersion:
 		const reads = `the version it reads is "` + currentVersion + `"`
-		r.report(diag.DefinitionUnsupportedVersion, at, "this Caravan does not read version "+quote(s)+" of the definition", told(tied, reads, reads))
+		message := "this Caravan does not read the version that the definition states"
+		// Another version is the one value the reader repeats, since an author has to see
+		// which one Caravan took it for.
+		if text := display.Written(Places{root: root}.Own).Value(pointer(r.path), quote(s)); text.Shown() {
+			message = "this Caravan does not read version " + text.String() + " of the definition"
+		}
+		r.report(diag.DefinitionUnsupportedVersion, at, message, told(tied, reads, reads))
 		return VersionOther
 	}
 	return VersionCurrent

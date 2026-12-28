@@ -1,0 +1,9 @@
+services:
+  one: { env_file: one.env }
+  several:
+    env_file:
+      - one.env
+      - path: two.env
+      - { path: three.env, required: false, format: raw }
+      - { path: "${DIR}/four.env", required: "${FOUR}" }
+      - { path: five.env, required: "True" }

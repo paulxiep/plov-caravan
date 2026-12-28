@@ -1,0 +1,7 @@
+# A definition, and after it a document whose map has no end.
+caravan: "0.1"
+name: shop
+entries: { api: {} }
+targets: { local: { runtime: docker-compose } }
+---
+{name: shop, entries: {api: {}}

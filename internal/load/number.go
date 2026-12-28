@@ -12,7 +12,9 @@ import (
 const maxDigits = 1000
 
 // refusal says why a scalar is refused, with the edit that mends it and the rule it
-// breaks, see told. The zero value refuses nothing.
+// breaks, see told. None of the three repeats what is written: a refused text is read
+// no further, so nothing later could keep a password out of what is said of it. The
+// zero value refuses nothing.
 type refusal struct{ message, hint, rule string }
 
 const (
@@ -25,14 +27,14 @@ const (
 // number that would take very long to write out.
 func refuseNumber(s string) refusal {
 	if len(s) > maxDigits {
-		return refusal{"the number " + clip(s) + " has more than 1,000 digits", quoteNumber, numberRule}
+		return refusal{"the number here has more than 1,000 digits", quoteNumber, numberRule}
 	}
 	f, err := strconv.ParseFloat(s, 64)
 	if err != nil {
-		return refusal{"the number " + clip(s) + " is too large", quoteNumber, numberRule}
+		return refusal{"the number here is too large", quoteNumber, numberRule}
 	}
 	if mantissa, _, _ := strings.Cut(strings.ToLower(s), "e"); f == 0 && strings.ContainsAny(mantissa, "123456789") {
-		return refusal{"the number " + clip(s) + " is too close to zero", quoteNumber, numberRule}
+		return refusal{"the number here is too close to zero", quoteNumber, numberRule}
 	}
 	return refusal{}
 }
@@ -44,14 +46,14 @@ func integer(s string) (string, refusal) {
 	digits := strings.ReplaceAll(s, "_", "")
 	sign, digits := cutSign(digits)
 	if startsWithZero(digits) {
-		return "", leadingZero(s)
+		return "", leadingZero()
 	}
 	if digits != "" && strings.Trim(digits, "0123456789") == "" {
 		return sign + digits, refusal{}
 	}
 	n, ok := new(big.Int).SetString(digits, 0)
 	if !ok {
-		return "", refusal{"the number " + clip(s) + " cannot be read", quoteNumber, numberRule}
+		return "", refusal{"the number here cannot be read", quoteNumber, numberRule}
 	}
 	return sign + n.String(), refusal{}
 }
@@ -64,7 +66,7 @@ func float(s string) (string, refusal) {
 		return integer(s)
 	}
 	if strings.ContainsAny(strings.ToLower(digits), "in") {
-		return "", refusal{"the number " + s + " is not finite", quoteNumber, numberRule}
+		return "", refusal{"the number here is not finite", quoteNumber, numberRule}
 	}
 	end := strings.IndexAny(digits, "eE")
 	if end < 0 {
@@ -98,9 +100,9 @@ func startsWithZero(digits string) bool {
 // 10 to another. The author may have meant either, or text, so the hint is the rule.
 // A sign and underscores are no digits, so -010 and 0_7 are such integers too. 0o17
 // is not decimal, and 08.5 and 01e2 are no integers: each has one meaning, and is read.
-func leadingZero(s string) refusal {
+func leadingZero() refusal {
 	const rule = "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes"
-	return refusal{"the integer " + clip(s) + " has a zero as its first digit", rule, rule}
+	return refusal{"the integer here has a zero as its first digit", rule, rule}
 }
 
 // tooLarge says whether a text without quotes has the form of a number and is

@@ -1,0 +1,3 @@
+1:1 compose.syntax ""
+  the compose file holds nothing
+  hint: a compose file is a map that has its services under the key services

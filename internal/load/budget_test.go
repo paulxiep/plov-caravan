@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/paulxiep/caravan/internal/diag"
 )
 
@@ -308,9 +310,10 @@ func TestWhereLimitsStand(t *testing.T) {
 				t.Fatalf("%s, %d left: %+v", name, left, r.found)
 			}
 			f := r.found[0]
-			seen[f.Pointer] = true
-			if at, ok := want[f.Pointer]; !ok || at != (Position{f.Line, f.Column}) {
-				t.Errorf("%s, %d left: %s stands at %d:%d, want %v", name, left, f.Pointer, f.Line, f.Column, at)
+			exact := r.exact[0]
+			seen[exact] = true
+			if at, ok := want[exact]; !ok || at != (Position{f.Line, f.Column}) {
+				t.Errorf("%s, %d left: %s stands at %d:%d, want %v", name, left, exact, f.Line, f.Column, at)
 			}
 		}
 		r := limit.start(limit.total)
@@ -339,4 +342,76 @@ func TestWhereLimitsStand(t *testing.T) {
 			t.Errorf("JSON, %d left: %+v, want one at %v", left, r.found, at)
 		}
 	}
+}
+
+// TestLongScalarsOfLosers: a member that loses to another in a merge is counted as a value
+// and is no part of what the value comes to as JSON. So its text can be used often, and is
+// looked at once however often that is.
+func TestLongScalarsOfLosers(t *testing.T) {
+	const uses = 2000
+	members := func(value string) string {
+		var b strings.Builder
+		for i := range uses {
+			fmt.Fprintf(&b, "k%d: %s, ", i, value)
+		}
+		return b.String()
+	}
+	for name, scalar := range map[string]string{
+		"a number": "1" + strings.Repeat("_", 800) + "1", "a text": strings.Repeat("a", 800), "a text in quotes": `"` + strings.Repeat("<", 400) + `"`,
+	} {
+		// Each member of the merge key loses to one that is written in the map.
+		text := "name: &v " + scalar + "\nx: {" + members("0") + "<<: {" + members("*v") + "}}\n"
+		r := &reading{}
+		y, root := yamlOf(t, r, text)
+		if _, _, ok := y.value(root, Position{1, 1}, 1); !ok || len(r.found) > 0 {
+			t.Fatalf("%s: %+v", name, r.found)
+		}
+		// The text itself and each 0, which has no anchor.
+		if y.converted != 1+uses {
+			t.Errorf("%s: %d scalars were converted, want %d", name, y.converted, 1+uses)
+		}
+		if want := 3 + 2*uses; r.values != want {
+			t.Errorf("%s: %d values were counted, want %d", name, r.values, want)
+		}
+		if y.merged != 1+uses {
+			t.Errorf("%s: %d steps of a merge were counted, want %d", name, y.merged, 1+uses)
+		}
+
+		// The control: with nothing to lose to, the members are part of the value, and
+		// their texts count for what it comes to.
+		wins := &reading{}
+		w, winning := yamlOf(t, wins, "name: &v "+scalar+"\nx: {<<: {"+members("*v")+"}}\n")
+		tree, _, ok := w.value(winning, Position{1, 1}, 1)
+		if !ok || w.converted != 1 || wins.values != 3+uses || wins.written != sizeOf(tree).written {
+			t.Errorf("%s, winning: %d converted, %d values, %d bytes, %+v", name, w.converted, wins.values, wins.written, wins.found)
+		}
+		if len(tree.(map[string]any)["x"].(map[string]any)) != uses {
+			t.Errorf("%s, winning: a member is missing", name)
+		}
+	}
+
+	// Members that lose are still held to the limit of values.
+	many := strings.Repeat("- {k: 0, <<: {k: *v}}\n", maxValues/3+1)
+	if _, found := Read("", []byte("name: &v 1\nx:\n"+many)); len(found) != 1 || found[0].Code != diag.DefinitionTooLarge.String() || !strings.Contains(found[0].Message, "100,000 values") {
+		t.Errorf("over the limit: %+v", found)
+	}
+	// A long text that wins too often is past the limit of what the value comes to.
+	if _, found := Read("", []byte("name: &v "+strings.Repeat("a", maxWritten/uses)+"\nx: {<<: {"+members("*v")+"}}\n")); len(found) != 1 || !strings.Contains(found[0].Message, "8 MiB") {
+		t.Errorf("a long text that wins: %+v", found)
+	}
+	// One that is refused is refused at each use.
+	if _, found := Read("", []byte("name: &v 010\nx: {k: 0, <<: {k: *v}}\n")); len(found) != 2 {
+		t.Errorf("a refused one: %+v", found)
+	}
+}
+
+// yamlOf returns the reader of a YAML text, and the root it is to read.
+func yamlOf(t *testing.T, r *reading, text string) (*yamlReader, *yaml.Node) {
+	t.Helper()
+	r.text = newText([]byte(text))
+	document, err := decode(newDecoder(r.text.data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r.newYAMLReader(document.Content[0]), document.Content[0]
 }

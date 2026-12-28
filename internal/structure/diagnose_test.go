@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/paulxiep/caravan/internal/diag"
+	"github.com/paulxiep/caravan/internal/display"
 )
 
 // line writes a diagnostic for comparison: code, pointer and hint.
@@ -29,7 +30,7 @@ func diagnose(t *testing.T, members string) []Finding {
 	t.Helper()
 	v := with(t, members)
 	checkProposals(t, v)
-	return advised(definition(t).Diagnose(v, Given{}))
+	return advised(definition(t).Diagnose(v, Given{View: display.Built()}))
 }
 
 func TestDiagnose(t *testing.T) {
@@ -309,7 +310,7 @@ func TestKeyHintSources(t *testing.T) {
 			"it has another name since version 0.1", `did you mean "runtime"?`}},
 	} {
 		asked = nil
-		r := definition(t).Diagnose(v, Given{KeyHints: []KeyHint{none, renamed}, Plain: tc.plain})
+		r := definition(t).Diagnose(v, Given{View: display.Built(), KeyHints: []KeyHint{none, renamed}, Plain: tc.plain})
 		if want := []string{kind + " false", runtme + " false"}; !slices.Equal(asked, want) {
 			t.Errorf("%s: asked for %q at first, want %q", tc.name, asked, want)
 		}
@@ -386,7 +387,7 @@ func TestDiagnoseOrder(t *testing.T) {
 	}`)
 	s := definition(t)
 	checkProposals(t, v)
-	want := advised(s.Diagnose(v, Given{}))
+	want := advised(s.Diagnose(v, Given{View: display.Built()}))
 	if len(want) != 24 {
 		t.Errorf("%d diagnostics, want 24:\n%s", len(want), strings.Join(lines(want), "\n"))
 	}
@@ -396,7 +397,7 @@ func TestDiagnoseOrder(t *testing.T) {
 		t.Errorf("not sorted:\n%s", strings.Join(lines(want), "\n"))
 	}
 	for range 300 {
-		if got := advised(s.Diagnose(v, Given{})); !reflect.DeepEqual(got, want) {
+		if got := advised(s.Diagnose(v, Given{View: display.Built()})); !reflect.DeepEqual(got, want) {
 			t.Fatalf("got\n%s\nthen\n%s", strings.Join(lines(want), "\n"), strings.Join(lines(got), "\n"))
 		}
 	}
@@ -426,7 +427,7 @@ func TestDiagnoseWithoutRule(t *testing.T) {
 				t.Fatal(err)
 			}
 			tc.want.Severity, tc.want.Code, tc.want.Hint = diag.SeverityError, "definition.invalid-value", hint
-			if got := advised(s.Diagnose(tc.value, Given{})); !reflect.DeepEqual(got, []Finding{{Diagnostic: tc.want}}) {
+			if got := advised(s.Diagnose(tc.value, Given{View: display.Built()})); !reflect.DeepEqual(got, []Finding{{Diagnostic: tc.want, Exact: tc.want.Pointer}}) {
 				t.Errorf("got %+v, want %+v", got, tc.want)
 			}
 		})
@@ -542,7 +543,7 @@ func TestOnKey(t *testing.T) {
 
 	// A hint from a source leaves the finding on the key.
 	source := func(string, bool) (string, string) { return "renamed", "" }
-	if got := advised(definition(t).Diagnose(with(t, `"old":1`), Given{KeyHints: []KeyHint{source}})); len(got) != 1 || !got[0].OnKey || got[0].Hint != "renamed" {
+	if got := advised(definition(t).Diagnose(with(t, `"old":1`), Given{View: display.Built(), KeyHints: []KeyHint{source}})); len(got) != 1 || !got[0].OnKey || got[0].Hint != "renamed" {
 		t.Errorf("with a source: got %+v", got)
 	}
 }
