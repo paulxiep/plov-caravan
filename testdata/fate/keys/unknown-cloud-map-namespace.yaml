@@ -1,0 +1,5 @@
+name: shop
+targets:
+  local:
+    runtime: docker-compose
+    cloud_map_namespace: shop

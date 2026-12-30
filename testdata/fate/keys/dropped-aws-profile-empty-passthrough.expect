@@ -1,0 +1,3 @@
+# The key is to be removed, and an empty one meant the old default.
+fate.default-changed	/targets/local
+fate.dropped	/targets/local/aws_profile

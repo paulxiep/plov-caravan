@@ -1,0 +1,7 @@
+name: shop
+entries:
+  api:
+    uses: [first]
+resources:
+  first: {type: bucket}
+  second: {type: bucket}

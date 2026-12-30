@@ -1,0 +1,7 @@
+name: shop
+entries:
+  worker:
+    triggers:
+      - queue: {from: jobs}
+resources:
+  jobs: {type: queue}

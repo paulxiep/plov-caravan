@@ -1,0 +1,3 @@
+# A missing member and a changed default are two findings, and each speaks for all its members.
+fate.changed	/targets/local/backend
+fate.default-changed	/targets/local/backend

@@ -1,0 +1,8 @@
+name: shop
+resources:
+  r: {type: bucket, composition: cloud-managed}
+targets:
+  local:
+    runtime: docker-compose
+    composition:
+      r: {kind: minio}

@@ -1,0 +1,11 @@
+name: shop
+entries:
+  api: {}
+seams:
+  Search:
+    image_target: fn
+targets:
+  prod:
+    runtime: aws
+    region: eu-west-1
+    seams: {Search: function}

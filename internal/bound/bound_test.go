@@ -129,3 +129,31 @@ func TestCutOrder(t *testing.T) {
 		t.Error("the two orders differ")
 	}
 }
+
+// Numbers says before the list is made which findings it will have, and changes nothing of it.
+func TestNumbersAreThoseOfTheList(t *testing.T) {
+	random := rand.New(rand.NewPCG(1, 2))
+	for _, n := range []int{0, 1, 99, 100, 101, 250, 1000} {
+		for _, stopped := range []bool{false, true} {
+			var asked, unasked Bounded
+			for _, b := range []*Bounded{&asked, &unasked} {
+				b.stopped = stopped
+			}
+			for range n {
+				d := diag.Diagnostic{Severity: []diag.Severity{diag.SeverityError, diag.SeverityWarning}[random.IntN(2)], Code: "a.b", File: "f", Line: random.IntN(40), Message: "m"}
+				asked.Add(d)
+				unasked.Add(d)
+			}
+			before, again := asked.Numbers(), asked.Numbers()
+			var numbers []int
+			keep := func(number int, _ *diag.Diagnostic) { numbers = append(numbers, number) }
+			got := asked.List("f", keep)
+			if !slices.Equal(before, numbers) || !slices.Equal(again, numbers) {
+				t.Errorf("%d findings, stopped %t: %v, and the list has %v", n, stopped, before, numbers)
+			}
+			if !slices.Equal(got, unasked.List("f", nil)) {
+				t.Errorf("%d findings, stopped %t: another list", n, stopped)
+			}
+		}
+	}
+}

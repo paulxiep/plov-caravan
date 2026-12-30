@@ -1,0 +1,8 @@
+name: shop
+entries:
+  api: {}
+targets:
+  prod:
+    runtime: aws
+    region: us-east-1
+    entries: {api: batch}

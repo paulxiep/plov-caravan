@@ -1,0 +1,34 @@
+name: shop
+compose: compose.yaml
+entries:
+  api:
+    language: python
+    singleton: true
+    triggers:
+      - queue: {from: jobs, batch: 10}
+    uses:
+      - {resource: jobs, access: producer}
+      - disk
+      - api_key
+seams:
+  Search:
+    provider: api
+    interface: search.json
+    callers: [api]
+    function_stage: fn
+resources:
+  jobs: {type: queue, variant: rabbitmq, retention: 4d, max_message_bytes: 1024}
+  db: {type: db.sql, database: orders, version: "16", extensions: [vector], settings: {url: DATABASE_URL}}
+  files: {type: bucket, public_read: false}
+  disk: {type: volume, size_gib: 1}
+secrets:
+  api_key: {from: store, id: prod/key, name: API_KEY}
+targets:
+  prod:
+    runtime: aws
+    region: us-east-1
+    entries: {api: external}
+    seams: {Search: function}
+    composition:
+      jobs: {mode: cloud-managed}
+      db: {variant: mysql}

@@ -1,0 +1,7 @@
+name: shop
+entries:
+  api:
+    uses: [orders, hits]
+resources:
+  orders: {type: db.sql, database: orders}
+  hits: {type: cache}

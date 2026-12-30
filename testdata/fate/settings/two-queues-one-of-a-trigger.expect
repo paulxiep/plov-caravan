@@ -1,0 +1,3 @@
+# The entry gets the settings of both queues now, and one of them by its trigger alone.
+fate.default-changed	/entries/api/triggers/0/queue
+fate.default-changed	/resources/orders

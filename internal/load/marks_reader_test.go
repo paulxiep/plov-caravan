@@ -270,9 +270,20 @@ func TestValuesNotSaid(t *testing.T) {
 			}
 		}
 	}
-	// No text that the library takes for a number is known to give the last one.
-	if _, no := integer("0x"); no.message != "the number here cannot be read" || strings.Contains(no.hint+no.rule, "0x") {
-		t.Errorf("%+v", no)
+	// The library takes a sign after the prefix for a part of the number, and the reader does
+	// not. An anchor makes the hint the rule, which repeats no more of the text.
+	for value, digits := range map[string]string{"0o-4711": "4711", "0b-1": "0b", "0b+1": "0b"} {
+		for anchor, hint := range map[string]string{"": quoteNumber, "&here ": numberRule} {
+			_, found := Read("", []byte("password: "+anchor+value+"\n"))
+			if len(found) != 1 || found[0].Message != "the number here cannot be read" || found[0].Pointer != "/password" || !strings.HasPrefix(found[0].Hint, hint) {
+				t.Errorf("%s%s: %+v", anchor, value, found)
+			}
+			for _, d := range found {
+				if said := d.Message + "\n" + d.Hint + "\n" + d.Pointer; strings.Contains(said, value) || strings.Contains(said, digits) || strings.Contains(said, value[:2]) {
+					t.Errorf("%s%s: it is said in %+v", anchor, value, d)
+				}
+			}
+		}
 	}
 	for text, want := range map[string]string{"9071\n": "not a number", "hunter\n": "not a text", "true\n": "not a truth value", "[hunter]\n": "not a list"} {
 		if _, found := Read("", []byte(text)); len(found) != 1 || found[0].Message != "the definition must be a map, "+want {

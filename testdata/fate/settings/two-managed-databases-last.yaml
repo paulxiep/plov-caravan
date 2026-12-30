@@ -1,0 +1,14 @@
+name: shop
+entries:
+  api:
+    uses: [omega]
+resources:
+  alpha: {type: db.sql, database: alpha, composition: cloud-managed}
+  omega: {type: db.sql, database: omega, composition: cloud-managed}
+targets:
+  prod:
+    runtime: fargate
+    aws_profile: dev
+    region: us-east-1
+    backend: {bucket: state, lock_table: locks}
+    entries: {api: container}

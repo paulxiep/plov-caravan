@@ -1,0 +1,7 @@
+name: shop
+resources:
+  jobs: {type: queue}
+targets:
+  local:
+    runtime: docker-compose
+    composition: {jobs: by-id}

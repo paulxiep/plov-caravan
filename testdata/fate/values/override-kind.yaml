@@ -1,0 +1,8 @@
+name: shop
+resources:
+  db: {type: db.sql, database: shop}
+targets:
+  local:
+    runtime: docker-compose
+    composition:
+      db: {kind: postgres}

@@ -1,0 +1,3 @@
+name: shop
+resources:
+  store: {type: db.sql, kind: postgres, database: shop}

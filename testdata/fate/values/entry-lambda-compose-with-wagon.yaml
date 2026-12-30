@@ -1,0 +1,10 @@
+name: shop
+entries:
+  api: {path: services/api}
+seams:
+  Search: {path: services/api}
+targets:
+  local:
+    runtime: docker-compose
+    entries: {api: lambda}
+    seams: {Search: container}

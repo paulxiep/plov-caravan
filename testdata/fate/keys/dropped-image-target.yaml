@@ -1,0 +1,12 @@
+name: shop
+entries:
+  api: {}
+seams:
+  Search:
+    impl: search
+    image_target: fn
+targets:
+  local:
+    runtime: docker-compose
+    entries: {api: container}
+    seams: {Search: container}

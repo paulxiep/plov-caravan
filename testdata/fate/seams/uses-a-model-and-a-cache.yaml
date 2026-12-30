@@ -1,0 +1,9 @@
+name: shop
+entries:
+  api: {path: services/api}
+seams:
+  Search:
+    uses: [model, hits]
+resources:
+  model: {type: llm}
+  hits: {type: cache}

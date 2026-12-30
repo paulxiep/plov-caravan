@@ -23,6 +23,11 @@ type special struct {
 	fact string
 	// write is the value to propose first in its place.
 	write string
+	// former says that the format from before there was a version had the word. The
+	// sources of hints are asked what became of it, so that a file gets one answer
+	// whether or not it states its version. The rest of the row is for where no source
+	// knows.
+	former bool
 }
 
 const (
@@ -39,25 +44,44 @@ var specials = []special{
 	{at: "/entries/*/triggers/*/http/websockets", code: diag.DefinitionLaterVersion, what: `the key "websockets" of an http trigger`, fact: laterFact},
 	{at: "/targets/*/dns_zone", code: diag.DefinitionLaterVersion, what: `the key "dns_zone" of a target`, fact: laterFact},
 
-	{at: "/resources/*/type", value: "stream", code: diag.DefinitionReserved, what: `the resource type "stream"`},
-	{at: "/entries/*/triggers/*/stream", code: diag.DefinitionReserved, what: `the trigger "stream"`},
-	{at: "/targets/*/entries/*", value: "lambda", code: diag.DefinitionReserved, what: `the placement "lambda" for an entry`},
-	{at: "/targets/*/entries/*", value: "batch", code: diag.DefinitionReserved, what: `the placement "batch" for an entry`},
+	{at: "/resources/*/type", value: "stream", code: diag.DefinitionReserved, what: `the resource type "stream"`, former: true},
+	{at: "/entries/*/triggers/*/stream", code: diag.DefinitionReserved, what: `the trigger "stream"`, former: true},
+	{at: "/targets/*/entries/*", value: "lambda", code: diag.DefinitionReserved, what: `the placement "lambda" for an entry`, former: true},
+	{at: "/targets/*/entries/*", value: "batch", code: diag.DefinitionReserved, what: `the placement "batch" for an entry`, former: true},
 	{at: "/targets/*/entries/*", value: "function", code: diag.DefinitionReserved, what: `the placement "function" for an entry`},
-	{at: "/resources/*/composition", value: "by-id", code: diag.DefinitionReserved, what: byID},
-	{at: "/targets/*/default_composition", value: "by-id", code: diag.DefinitionReserved, what: byID},
-	{at: "/targets/*/composition/*", value: "by-id", code: diag.DefinitionReserved, what: byID},
-	{at: "/targets/*/composition/*/mode", value: "by-id", code: diag.DefinitionReserved, what: byID},
+	{at: "/resources/*/composition", value: "by-id", code: diag.DefinitionReserved, what: byID, former: true},
+	{at: "/targets/*/default_composition", value: "by-id", code: diag.DefinitionReserved, what: byID, former: true},
+	{at: "/targets/*/composition/*", value: "by-id", code: diag.DefinitionReserved, what: byID, former: true},
+	{at: "/targets/*/composition/*/mode", value: "by-id", code: diag.DefinitionReserved, what: byID, former: true},
 
-	{at: "/resources/*/type", value: "llm", code: diag.DefinitionDeclined, what: `the resource type "llm"`,
+	{at: "/resources/*/type", value: "llm", code: diag.DefinitionDeclined, what: `the resource type "llm"`, former: true,
 		fact: `a model is not a resource: an entry calls it from its own code`},
 
-	{at: "/targets/*/runtime", value: "fargate", write: "aws"},
-	{at: "/targets/*/seams/*", value: "lambda", write: "function"},
+	{at: "/targets/*/runtime", value: "fargate", write: "aws", former: true},
+	{at: "/targets/*/seams/*", value: "lambda", write: "function", former: true},
 }
 
 // onKey says whether the row is about a key, and not about a value.
 func (s special) onKey() bool { return s.value == "" }
+
+// asksSources says whether the sources of hints are asked about a failure: about a key
+// that the format does not know, and about a word that it had. A key beside another one
+// that keeps its place is not asked about, since what is wrong is then that there are two.
+func (f fault) asksSources() bool {
+	if (f.Keyword == "enum" || f.Keyword == "type") && matches("/secrets/*/from", f.place) {
+		// Any word stood here, and did nothing. So no list has the words.
+		return true
+	}
+	s, ok := specialOf(f)
+	if !ok {
+		return f.unknown()
+	}
+	if !s.former {
+		return false
+	}
+	_, two := f.oneTooMany("")
+	return !s.onKey() || !two
+}
 
 // specialOf returns the row for a failure, if there is one.
 func specialOf(f fault) (special, bool) {

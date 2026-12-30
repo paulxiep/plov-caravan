@@ -1,0 +1,9 @@
+name: shop
+resources:
+  r: {type: queue}
+targets:
+  local:
+    runtime: docker-compose
+    default_composition: cloud-managed
+    composition:
+      r: {kind: rabbitmq}

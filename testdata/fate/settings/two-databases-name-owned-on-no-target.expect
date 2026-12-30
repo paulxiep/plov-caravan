@@ -1,0 +1,6 @@
+# No target runs the entry that would get the name twice. The local one left it out and
+# still gave it its settings, which is the notice at its map.
+fate.default-changed	/resources/orders
+fate.default-changed	/targets/dev/entries
+fate.dropped	/targets/prod/aws_profile
+fate.value-renamed	/targets/prod/runtime

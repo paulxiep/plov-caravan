@@ -9,23 +9,45 @@ import (
 	"github.com/paulxiep/caravan/internal/display"
 )
 
-// KeyHint is a source of hints for unknown keys. It is given the JSON Pointer of
-// the key, and returns the hint or, when it knows nothing of the key, "". Where
-// the key stands for one the format has in that object, key is that one: if it
-// is required and missing, it is not reported as well.
+// KeyHint is a source of hints for unknown keys, and for the words that the format from
+// before there was a version had and this one has not. It returns the hint for the key it
+// is asked about or, when it knows nothing of the key, "". Where the key stands for
+// one the format has in that object, key is that one: if it is required and missing,
+// it is not reported as well.
 //
-// advise says whether the hint may tell an edit. Where it is false the source
-// explains the rule for the key and names no edit. It knows the same keys either
-// way, and returns the same key for them.
+// Such a word is a value, as the placement "lambda" is, or the key of a trigger. The code
+// and the message of its finding are those of this package, and the source gives the hint
+// alone.
 //
-// The pointer is the exact one, and can have text in it that may not be shown. A hint
-// therefore repeats nothing of it: it names keys of the format, and no key that was
-// written.
-type KeyHint func(pointer string, advise bool) (hint, key string)
+// A hint of a source is not tried against the schema, so the source answers for it.
+type KeyHint func(Asked) (hint, key string)
+
+// Asked is what a source of hints is asked with.
+type Asked struct {
+	// Value is the whole value the key or the word is in. It is not to be changed.
+	Value any
+	// Pointer is the JSON Pointer of the key, or of the value that is the word. It is the
+	// exact one, and can have text in it that may not be shown. A hint therefore repeats
+	// nothing of it, and nothing of Value: it names keys of the format, and no key that
+	// was written.
+	Pointer string
+	// Advise says whether the hint may tell an edit. Where it is false the source
+	// explains the rule for the key or the word and names no edit. It leaves out why: the
+	// finding is marked as Withheld, and who shows it says so. The source knows the
+	// same keys either way, and returns the same key for them.
+	Advise bool
+	// Returned are the pointers, as Pointer is one, of all findings that the caller returns, so
+	// that a source can work out the hints for them together. It is nil where the caller has
+	// not said that. See Report.Returns.
+	Returned []string
+	// Plain answers for any other part an edit would touch, as Given.Plain does. It is
+	// never nil.
+	Plain func(pointer string, onKey bool) bool
+}
 
 // Given is what the caller knows of a value beyond the value itself.
 type Given struct {
-	// KeyHints are the sources of hints for unknown keys, asked in order.
+	// KeyHints are the sources of hints for unknown keys and old words, asked in order.
 	KeyHints []KeyHint
 	// Plain says whether a part of the value may be given edit advice: whether an
 	// edit of what is written for it changes this part and nothing else. With onKey
@@ -67,6 +89,7 @@ type Report struct {
 	problems []problem
 	nodes    map[string]node // by the location of a keyword, the object that has it
 	checks   int             // how often the schema was asked about a value or a part of it
+	returned []string        // the exact pointers of the findings that the caller returns, or nil
 }
 
 // problem is a failure that is a finding of its own. Its words are made when
@@ -128,13 +151,23 @@ func (r *Report) Finding(i int) Finding {
 	return Finding{Diagnostic: d, Exact: p.at, OnKey: f.onKey}
 }
 
+// Returns says which findings the caller returns, by their numbers, before it asks for the
+// first hint. Without it each source has to answer for one finding at a time. Neither changes
+// what the findings are.
+func (r *Report) Returns(numbers []int) {
+	r.returned = make([]string, 0, len(numbers))
+	for _, i := range numbers {
+		r.returned = append(r.returned, r.problems[i].at)
+	}
+}
+
 // Advise returns the same finding with its hint, which is never empty.
 //
 // Where the part is plain, a hint that proposes a change, such as another value
 // or another key, is given only when the schema accepts that change, and where a
-// hint has several of them, each alone. For an unknown key the sources are asked
-// first, in order, and the first hint is taken. Without one, the hint is the
-// closest key of that place.
+// hint has several of them, each alone. For an unknown key and for a word of the older
+// format the sources are asked first, in order, and the first hint is taken. Without
+// one, the hint is the closest key of that place, or the values it takes.
 //
 // Where the part is not plain, no change is tried and the hint is a constraint of
 // the place, or the explanation of a source.
@@ -155,11 +188,11 @@ type finding struct {
 func (r *Report) advise(i int) finding {
 	f := r.fault(r.problems[i])
 	out := finding{Finding: r.Finding(i)}
-	plain := r.given.Plain == nil || r.given.Plain(out.Exact, out.OnKey)
+	plain := r.plain(out.Exact, out.OnKey)
 	out.Withheld = !plain
-	if _, special := specialOf(f); f.unknown() && !special {
+	if f.asksSources() {
 		for _, source := range r.given.KeyHints {
-			if out.Hint, _ = source(out.Exact, plain); out.Hint != "" {
+			if out.Hint, _ = r.ask(source, out.Exact, plain); out.Hint != "" {
 				out.source = true
 				return out
 			}
@@ -172,6 +205,16 @@ func (r *Report) advise(i int) finding {
 	}
 	out.Hint, out.proposes = f.choose(f.advice())
 	return out
+}
+
+// plain says whether a part may be given edit advice, see Given.Plain.
+func (r *Report) plain(pointer string, onKey bool) bool {
+	return r.given.Plain == nil || r.given.Plain(pointer, onKey)
+}
+
+// ask asks a source of hints about the unknown key or the old word at a pointer.
+func (r *Report) ask(source KeyHint, pointer string, advise bool) (hint, key string) {
+	return source(Asked{Value: r.root, Pointer: pointer, Advise: advise, Returned: r.returned, Plain: r.plain})
 }
 
 func (r *Report) check(value any) []Failure {
@@ -410,7 +453,7 @@ func (f fault) near() string { return nearest(f.Member, f.choices(), f.missing) 
 // under the other name, so that no change needs to be tried for it.
 func (f fault) standsFor() string {
 	for _, source := range f.report.given.KeyHints {
-		if hint, key := source(pointer(f.place), false); hint != "" {
+		if hint, key := f.report.ask(source, pointer(f.place), false); hint != "" {
 			return key
 		}
 	}

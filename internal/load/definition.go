@@ -24,8 +24,8 @@ type Loaded struct {
 
 // Definition reads a definition and judges its structure. The name goes into the
 // findings and the positions, and may be empty. The hints are asked about each
-// key the format does not have, before the format's own keys are, and are told
-// whether the key is plain, see Places.Plain.
+// key the format does not have, before the format's own keys are. Each is given the tree
+// and Places.Plain, and is told whether it may tell an edit, see structure.Asked.
 //
 // A text that states no version comes back with its tree and places, no
 // definition and no finding: it may be a definition from before the format had a
@@ -63,6 +63,7 @@ func (r Result) advised(name string, report *structure.Report) diag.Diagnostics 
 		f.File, f.Line, f.Column = name, at.Line, at.Column
 		found.Add(f.Diagnostic)
 	}
+	report.Returns(found.Numbers())
 	return found.List(name, func(number int, d *diag.Diagnostic) {
 		f := report.Advise(number)
 		d.Hint = told(f.Withheld, f.Hint, f.Hint)

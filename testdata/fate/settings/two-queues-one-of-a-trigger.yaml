@@ -1,0 +1,9 @@
+name: shop
+entries:
+  api:
+    uses: [orders]
+    triggers:
+      - queue: {from: reports}
+resources:
+  orders: {type: queue}
+  reports: {type: queue}

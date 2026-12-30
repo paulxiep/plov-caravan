@@ -1,0 +1,3 @@
+# A fargate target that states no aws_profile also has the changed default of the profile.
+fate.default-changed	/targets/prod
+fate.value-renamed	/targets/prod/runtime

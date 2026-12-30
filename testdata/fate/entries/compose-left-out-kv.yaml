@@ -1,0 +1,11 @@
+name: shop
+entries:
+  api: {}
+  worker:
+    uses: [store]
+resources:
+  store: {type: kv}
+targets:
+  local:
+    runtime: docker-compose
+    entries: {api: container}

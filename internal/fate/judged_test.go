@@ -1,0 +1,270 @@
+package fate
+
+import (
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/paulxiep/caravan/internal/diag"
+	"github.com/paulxiep/caravan/internal/edit"
+	"github.com/paulxiep/caravan/internal/load"
+	"github.com/paulxiep/caravan/internal/resolve"
+)
+
+// class is something that this version finds in a file by itself, once the file states the
+// version. No row speaks of it: the old format took it, and what judges it is the schema or
+// a rule. The advice for the old format cannot be at fault for it, so none of it may stand
+// where a finding stood or where an offer wrote.
+type class struct {
+	codes string // without the family, with spaces between
+	at    string // the shapes of the place, in the same way
+	holds func(value any, stated bool) bool
+	why   string
+}
+
+// classes is the whole list. What is left after a migration and is of none of these is a
+// fault of the advice.
+var classes = []class{
+	{"missing-key invalid-value wrong-type", "/entries /targets", lacking, "no entry or no target"},
+	{"invalid-name", "/entries/* /seams/* /resources/* /secrets/* /targets/*", anything, "an id of another form"},
+	{"invalid-name", "/entries/*/uses/* /entries/*/triggers/*/queue/from /seams/*/provider /seams/*/callers/* /targets/*/entries/* /targets/*/seams/* /targets/*/composition/*", something, "a name of something with such an id"},
+	{"duplicate-id", "/secrets/*", anything, "a secret with the id of an entry or a resource"},
+	{"duplicate-item", "/entries/*/uses/*", something, "a name twice in uses"},
+	{"missing-key", "/entries/*/triggers/*/cron/schedule", absent, "a cron trigger without a schedule"},
+	{"missing-key", "/entries/*/triggers/*/queue/from", absent, "a queue trigger that names nothing"},
+	{"missing-key", "/secrets/*/id", absent, "a secret from a store that names no entry of it"},
+	{"invalid-value", "/targets/*/composition/*", bare, "an override that states nothing"},
+	{"invalid-value invalid-name wrong-type", "kept /resources/*/settings/*", bare, "a kept key that holds nothing"},
+	{"invalid-value invalid-name wrong-type cron-schedule cron-timezone", "kept /resources/*/settings/*", something, "a kept value that is not a legal one"},
+	{"key-without-effect", "/seams/*/function_stage /secrets/*/id", something, "a new key that cannot act"},
+	{"interface-required caller-outside-code-set", "/seams/*/provider /seams/*/callers", something, "a new key that makes a caller of an entry elsewhere"},
+	{"variant-not-legal", "/resources/*/variant /targets/*/composition/*/variant", something, "a new key with an engine that does not fit"},
+	{"unknown-reference", "/seams/*/provider /seams/*/callers/*", something, "a new key that names no entry"},
+	{"key-not-for-type", "/resources/*/*", something, "a new key of another type"},
+	{"missing-key access-not-allowed", "/entries/*/uses/*/access", anything, "a new form of an item of uses"},
+}
+
+// mistakes are what the old format refused as well, so that no file that it took has one.
+// The cases of the rows have some.
+var mistakes = []class{
+	{"unknown-reference unknown-target", "/entries/*/uses/* /targets/*/composition/* /targets/*/entries/* /targets/*/seams/*", anything, "a name of nothing"},
+	{"wrong-type", "/entries /seams /resources/* /targets/* /targets/*/entries /targets/*/composition /targets/*/backend", something, "a value of another kind"},
+	{"invalid-value wrong-type", "/entries/* /entries/*/triggers/*", bare, "an entry or a trigger that holds nothing"},
+	{"missing-key", "/targets/*/runtime /targets/*/backend/bucket /targets/*/backend/lock_table", absent, "a target without what it needs"},
+	{"passthrough-invalid", "/targets/*/creds_passthrough", something, "credentials that are passed for nothing"},
+	{"variant-not-legal invalid-value", "/resources/*/variant /targets/*/composition/*/variant", something, "an engine of another type"},
+}
+
+func anything(any, bool) bool        { return true }
+func absent(_ any, stated bool) bool { return !stated }
+func bare(v any, stated bool) bool {
+	return stated && (isEmpty(v) || mapOf(v) != nil && len(mapOf(v)) == 0)
+}
+func lacking(v any, stated bool) bool   { return !stated || bare(v, stated) }
+func something(v any, stated bool) bool { return stated && !bare(v, stated) }
+
+func (c class) has(d diag.Diagnostic, place string, tree any) bool {
+	p, stated := (&file{tree: tree}).placeAt(place)
+	return slices.Contains(strings.Fields(c.codes), strings.TrimPrefix(d.Code, "definition.")) && c.holds(p.value, stated) &&
+		slices.ContainsFunc(strings.Fields(c.at), func(at string) bool {
+			if at == "kept" {
+				return slices.ContainsFunc(levels, func(l level) bool { return matches(l.at, p.holder) && slices.Contains(l.keeps, p.key) })
+			}
+			return matches(at, place)
+		})
+}
+
+// aboutWhat is the place that a finding is about: the key that is not there, the key that
+// makes a caller of an entry elsewhere, or what the pointer names.
+func aboutWhat(d diag.Diagnostic, tree any) string {
+	switch d.Code {
+	case diag.DefinitionMissingKey.String():
+		_, key, _ := strings.Cut(d.Message, `"`)
+		key, _, _ = strings.Cut(key, `"`)
+		return d.Pointer + at(key)
+	case diag.DefinitionInterfaceRequired.String(), diag.DefinitionCallerOutsideCodeSet.String():
+		p, _ := (&file{tree: tree}).placeAt(d.Pointer)
+		if wagon := mapOf(p.value); wagon["callers"] != nil {
+			return d.Pointer + "/callers"
+		} else if wagon != nil {
+			return d.Pointer + "/provider"
+		}
+	}
+	return d.Pointer
+}
+
+// shapeOf is a place with * for each name of the author's and each number of an item.
+func shapeOf(place string) string {
+	tokens := strings.Split(place, "/")
+	for i, token := range tokens {
+		if _, isIndex := indexOf(token); isIndex || i == 2 || i == 4 && slices.Contains([]string{"composition", "entries", "seams", "settings"}, tokens[3]) {
+			tokens[i] = "*"
+		}
+	}
+	return strings.Join(tokens, "/")
+}
+
+// judged returns what the schema, or else the rules, find in the end of a migration once it
+// states the version: the classes, by their numbers in the table, and what is wrong.
+func judged(t testing.TB, text string, way []step) (known map[int]bool, wrong []string, loads bool) {
+	t.Helper()
+	last := way[len(way)-1]
+	loaded, found := load.Definition("caravan.yaml", []byte(textOfTree(t, versioned(t, last.tree))))
+	loads = len(found) == 0
+	if loads {
+		found = resolve.Check(loaded.Definition, resolve.Inputs{}, resolve.EveryTarget()).Diagnostics
+	}
+	known = map[int]bool{}
+	for _, d := range found {
+		if d.Severity != diag.SeverityError || loads && (besides(d) || announced(way, d)) {
+			continue
+		}
+		place := aboutWhat(d, last.tree)
+		of := func(c class) bool { return c.has(d, place, last.tree) }
+		what := d.Code + " at " + shapeOf(place)
+		i := slices.IndexFunc(classes, of)
+		switch {
+		case i >= 0 && !touched(way, place, d.Code):
+			known[i] = true
+		case slices.ContainsFunc(mistakes, of) && formerPlan(text) == nil:
+		case i >= 0:
+			wrong = append(wrong, what+": the advice stood or wrote there, and left "+classes[i].why)
+		default:
+			wrong = append(wrong, what+": nothing told of it")
+		}
+	}
+	return known, wrong, loads
+}
+
+// announced says whether a hint on the way told of what a rule asks for.
+func announced(way []step, d diag.Diagnostic) bool {
+	key := speaksOf[d.Code]
+	return key != "" && slices.ContainsFunc(way, func(s step) bool {
+		for i, f := range s.found {
+			if strings.Contains(s.told[i].hint(), quote(key)) &&
+				(f.row.id == "resource-stream" || f.row.id == "resource-llm" || strings.HasPrefix(d.Pointer+"/", "/seams/"+f.names[0]+"/")) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// underIDs are the places whose key is an id.
+var underIDs = []string{"/*/*", "/targets/*/entries/*", "/targets/*/seams/*", "/targets/*/composition/*"}
+
+// touched says whether a place of the last file is one that a finding on the way stood at
+// or that an offer wrote. It goes back from file to file, since the number of an item
+// changes when one before it goes.
+func touched(way []step, place, code string) bool {
+	p, _ := (&file{tree: way[len(way)-1].tree}).placeAt(place)
+	if (code == diag.DefinitionInvalidName.String() || code == diag.DefinitionDuplicateID.String()) && slices.ContainsFunc(underIDs, func(at string) bool { return matches(at, place) }) {
+		// It is about the id, and a row or an offer for what stands under one has not written
+		// the id.
+		_, there := (&file{tree: way[0].tree}).placeAt(place)
+		return !there
+	}
+	empty := mapOf(p.value) != nil
+	for i, s := range slices.Backward(way) {
+		if slices.ContainsFunc(s.found, func(f finding) bool { return f.pointer() == place }) {
+			return true
+		}
+		if i == 0 {
+			break
+		}
+		was, written := back(way[i-1].tree, s, place, empty)
+		if written {
+			return true
+		}
+		place = was
+	}
+	return false
+}
+
+// back returns where a place of a file was in the file before it, or says that the edits
+// between them wrote it. An empty map is written by what took a member out of it. What an
+// edit moved as it stood is where it was: a trigger that gets an item of its own.
+func back(tree any, after step, place string, empty bool) (was string, written bool) {
+	edits := after.by
+	at, holder := "", tree
+	for token := range strings.SplitSeq(strings.TrimPrefix(place, "/"), "/") {
+		if slices.ContainsFunc(edits, func(e edit.Edit) bool { return e.Action == edit.Add && e.Pointer == at && len(listOf(holder)) == 0 }) {
+			return "", true
+		}
+		if items := listOf(holder); items != nil {
+			left, number := -1, -1
+			want, _ := indexOf(token)
+			for i := range items {
+				if !slices.ContainsFunc(edits, func(e edit.Edit) bool { return e.Action == edit.Remove && e.Pointer == at+"/"+decimal(i) }) {
+					if left++; left == want {
+						number = i
+						break
+					}
+				}
+			}
+			if number < 0 {
+				return movedFrom(tree, after, place)
+			}
+			token = decimal(number)
+		}
+		at += "/" + token
+		if slices.ContainsFunc(edits, func(e edit.Edit) bool { return e.Pointer == at && e.Action != edit.Add }) {
+			return "", true
+		}
+		p, _ := (&file{tree: tree}).placeAt(at)
+		holder = p.value
+	}
+	return at, empty && slices.ContainsFunc(edits, func(e edit.Edit) bool {
+		over, _ := split(e.Pointer)
+		return over == at && e.Action == edit.Remove
+	})
+}
+
+// counts has how many files show each class, by its number in the table.
+type counts map[int]int
+
+func (c counts) add(known map[int]bool) {
+	for i := range known {
+		c[i]++
+	}
+}
+
+func (c counts) String() string {
+	var b strings.Builder
+	for i, class := range classes {
+		fmt.Fprintf(&b, "%6d  %s: %s at %s\n", c[i], class.why, class.codes, class.at)
+	}
+	return b.String()
+}
+
+// around returns a value inside the maps and lists that lead to it.
+func around(keys []string, value any) any {
+	for _, key := range slices.Backward(keys) {
+		if _, isIndex := indexOf(key); isIndex {
+			value = []any{value}
+		} else {
+			value = map[string]any{key: value}
+		}
+	}
+	return value
+}
+
+// movedFrom returns where a part of a trigger that the edits added was, if they took the
+// same out of another trigger.
+func movedFrom(tree any, after step, place string) (was string, written bool) {
+	tokens := strings.Split(place, "/")
+	if len(tokens) < 6 || !matches("/entries/*/triggers/*/*", strings.Join(tokens[:6], "/")) {
+		return "", true
+	}
+	moved, kind := strings.Join(tokens[:6], "/"), tokens[5]
+	p, _ := (&file{tree: after.tree}).placeAt(moved)
+	for _, e := range after.by {
+		from, there := (&file{tree: tree}).placeAt(e.Pointer)
+		if there && e.Action == edit.Remove && from.key == kind && reflect.DeepEqual(from.value, p.value) {
+			return e.Pointer + strings.TrimPrefix(place, moved), false
+		}
+	}
+	return "", true
+}

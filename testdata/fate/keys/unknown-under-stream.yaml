@@ -1,0 +1,7 @@
+name: shop
+entries:
+  worker:
+    triggers:
+      - stream: {from: jobs, window: 5}
+resources:
+  jobs: {type: queue}

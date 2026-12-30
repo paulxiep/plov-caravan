@@ -77,3 +77,10 @@ internal/structure/testdata/** text eol=lf
 # of time zones is compared byte for byte with what its script writes.
 testdata/compose/** text eol=lf
 internal/resolve/zones/*.txt text eol=lf
+
+# The definitions written in the earlier format are compared byte for byte, and one pair
+# of them is kept with CRLF line ends on purpose: that rule comes last.
+internal/resolve/testdata/** text eol=lf
+internal/resolve/testdata/unversioned/crlf/** binary
+testdata/fate/** text eol=lf
+testdata/hints/** text eol=lf

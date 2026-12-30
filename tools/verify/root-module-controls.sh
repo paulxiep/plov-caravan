@@ -1,5 +1,5 @@
 #!/bin/sh
-# Controls for tools/verify/root-module.sh: seven checks in six copies of the workspace, six that must fail and
+# Controls for tools/verify/root-module.sh: eight checks in seven copies of the workspace, seven that must fail and
 # one that must pass. Each makes one change, runs the check on its copy, and requires the outcome that change must have
 # and no other. Controls 5 and 6 share a copy, so that the one line taken out between them is all that differs. The
 # workspace given is never edited.
@@ -22,10 +22,12 @@
 #      must pass.
 #   6. The same file without its generated-code line: the check must fail naming it.
 #
-# One runs the import check alone, tools/verify/root-module-imports.sh:
+# Two run the import check alone, tools/verify/root-module-imports.sh:
 #   7. The package of the definition's types is given a file, built for Windows alone, that imports os/exec: the
 #      check must fail naming that package, for that dependency and that system. A checked package that imports
 #      it is named too, so the control allows more lines, and none for another dependency or another system.
+#   8. A package is added at the top level that imports the earlier compiler, in a file built for Windows alone: the
+#      check must fail naming that package and that system, and no other package or system.
 #
 # It needs no network once the module's dependencies are in the module cache.
 set -eu
@@ -171,5 +173,19 @@ test "$others" -eq 0 || { cat "$T/imports.log" >&2; fail "control imports: the c
 grep -qxF 'FAIL: a package that reads a definition depends on a package it must not' "$T/imports.log" || { cat "$T/imports.log" >&2; fail "control imports: the check did not fail on the dependency"; }
 echo "OK: control 7, a package that reads a definition made to depend on os/exec on Windows alone, fails the import check"
 
+# 8. A package that is not the command made to import the earlier compiler where it is built for Windows.
+copy earlier
+mkdir "$T/earlier/zzcontrol"
+printf 'package zzcontrol\n\nfunc Answer() int { return 1 }\n' > "$T/earlier/zzcontrol/zzcontrol.go"
+printf 'package zzcontrol\n\nimport _ "%s/internal/compiler"\n' "$MODULE" > "$T/earlier/zzcontrol/earlier_windows.go"
+if sh "$HERE/root-module-imports.sh" "$T/earlier" "$T/panic.mod" > "$T/earlier.log" 2>&1; then
+  cat "$T/earlier.log" >&2
+  fail "control earlier: the check passed"
+fi
+got="$(grep ' when built for ' "$T/earlier.log" || true)"
+[ "$got" = "$MODULE/zzcontrol depends on the earlier compiler when built for windows" ] || { cat "$T/earlier.log" >&2; fail "control earlier: the check did not name $MODULE/zzcontrol on windows, and nothing else"; }
+grep -qxF 'FAIL: a package other than the command depends on the earlier compiler' "$T/earlier.log" || { cat "$T/earlier.log" >&2; fail "control earlier: the check did not fail on the import"; }
+echo "OK: control 8, a package that is not the command made to import the earlier compiler on Windows alone, fails the import check"
+
 rm -r "$T"
-echo "OK: the seven controls of the root module check each have their own outcome and no other"
+echo "OK: the eight controls of the root module check each have their own outcome and no other"

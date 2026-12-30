@@ -1,0 +1,8 @@
+name: shop
+entries:
+  worker:
+    triggers:
+      - queue: {from: files}
+    uses: [files]
+resources:
+  files: {type: bucket}

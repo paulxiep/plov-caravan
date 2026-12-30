@@ -1,0 +1,10 @@
+name: shop
+entries:
+  api: {}
+  worker: {}
+targets:
+  prod:
+    runtime: fargate
+    region: us-east-1
+    backend: {bucket: state, lock_table: locks}
+    entries: {api: container, worker: lambda}

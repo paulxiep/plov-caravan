@@ -1,0 +1,8 @@
+name: shop
+entries:
+  worker:
+    triggers:
+      - stream: {from: feed}
+    uses: [feed]
+resources:
+  feed: {type: stream}

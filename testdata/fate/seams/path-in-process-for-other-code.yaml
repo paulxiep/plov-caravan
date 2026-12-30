@@ -1,0 +1,14 @@
+name: shop
+entries:
+  api: {path: services/api}
+  worker: {path: services/worker}
+seams:
+  Search:
+    path: services/api
+    callers: [worker]
+    interface: shop.search
+targets:
+  local:
+    runtime: docker-compose
+    entries: {api: container, worker: container}
+    seams: {Search: inproc}

@@ -1,0 +1,3 @@
+# The entry gains the queue's settings once, by the trigger that stays.
+fate.default-changed	/entries/api/triggers/0/queue
+fate.changed	/entries/api/triggers/1/queue

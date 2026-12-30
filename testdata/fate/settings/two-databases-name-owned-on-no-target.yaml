@@ -1,0 +1,19 @@
+name: shop
+entries:
+  api:
+    uses: [orders, hits]
+  web: {}
+resources:
+  orders: {type: db.sql, database: orders}
+  reports: {type: db.sql, database: reports}
+  hits: {type: cache, settings: {url: DATABASE_URL}}
+targets:
+  dev:
+    runtime: docker-compose
+    entries: {web: container}
+  prod:
+    runtime: fargate
+    region: us-east-1
+    aws_profile: shop
+    backend: {bucket: state, lock_table: locks}
+    entries: {web: container}

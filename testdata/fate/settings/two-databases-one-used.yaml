@@ -1,0 +1,7 @@
+name: shop
+entries:
+  api:
+    uses: [orders]
+resources:
+  orders: {type: db.sql, database: orders}
+  reports: {type: db.sql, database: reports}

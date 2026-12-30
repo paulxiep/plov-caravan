@@ -1,0 +1,11 @@
+name: shop
+entries:
+  api: {}
+  worker:
+    uses: [store]
+resources:
+  store: {type: db.sql, database: shop}
+targets:
+  local:
+    runtime: docker-compose
+    entries: {api: container}

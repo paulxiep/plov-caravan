@@ -1,0 +1,5 @@
+name: shop
+entries:
+  api: {path: services/api}
+seams:
+  Search: {service_name: search}

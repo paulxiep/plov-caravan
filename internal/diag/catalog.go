@@ -116,6 +116,19 @@ var (
 	DefinitionKeyWithoutEffect     = entry("definition", "key-without-effect", SeverityError, "a key of the format that cannot act where it is written")
 	DefinitionNameCollision        = entry("definition", "name-collision", SeverityError, "two services of one target would have one name")
 	DefinitionFindingsCut          = entry("definition", "findings-cut", SeverityWarning, "more was found than one call returns")
+	DefinitionVersionMissing       = entry("definition", "version-missing", SeverityError, "the definition does not state the version of the format it is written in")
+)
+
+// The area "fate": what became of a key or a value of the format that a definition without a version is written in.
+var (
+	FateMoved          = entry("fate", "moved", SeverityError, "what a key stated is stated at another place in the format")
+	FateRenamed        = entry("fate", "renamed", SeverityError, "a key has another name in the format")
+	FateDropped        = entry("fate", "dropped", SeverityError, "a key is no longer part of the format")
+	FateChanged        = entry("fate", "changed", SeverityError, "a key is kept and what it holds must change")
+	FateValueRenamed   = entry("fate", "value-renamed", SeverityError, "a value has another name in the format")
+	FateDefaultChanged = entry("fate", "default-changed", SeverityWarning, "the format does something else than before with what the definition states or leaves out")
+	FateNotCarried     = entry("fate", "not-carried", SeverityError, "what a key or a value asked for is not part of the format")
+	FateUnknownKey     = entry("fate", "unknown-key", SeverityError, "a key that the format does not have, and did not have before")
 )
 
 // The area "source": what the files of an entry show.
@@ -199,6 +212,15 @@ var catalog = []Code{
 	DefinitionKeyWithoutEffect,
 	DefinitionNameCollision,
 	DefinitionFindingsCut,
+	DefinitionVersionMissing,
+	FateMoved,
+	FateRenamed,
+	FateDropped,
+	FateChanged,
+	FateValueRenamed,
+	FateDefaultChanged,
+	FateNotCarried,
+	FateUnknownKey,
 	SourcePathMissing,
 	SourcePathUnreadable,
 	SourceLanguageConflict,

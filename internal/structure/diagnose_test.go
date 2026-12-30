@@ -282,15 +282,15 @@ func TestSpecialWordsElsewhere(t *testing.T) {
 func TestKeyHintSources(t *testing.T) {
 	const kind, runtme, old = "/targets/a/kind", "/targets/b/runtme", "/old"
 	var asked []string
-	none := func(p string, advise bool) (string, string) {
-		asked = append(asked, fmt.Sprint(p, " ", advise))
+	none := func(q Asked) (string, string) {
+		asked = append(asked, fmt.Sprint(q.Pointer, " ", q.Advise))
 		return "", "runtime"
 	}
-	renamed := func(p string, advise bool) (string, string) {
+	renamed := func(q Asked) (string, string) {
 		switch {
-		case p != kind:
+		case q.Pointer != kind:
 			return "", ""
-		case advise:
+		case q.Advise:
 			return `write "runtime"`, "runtime"
 		}
 		return "it has another name since version 0.1", "runtime"
@@ -325,6 +325,41 @@ func TestKeyHintSources(t *testing.T) {
 		if !slices.Equal(got, tc.want) || !slices.Equal(asked, tc.asked) {
 			t.Errorf("%s: asked for %q, want %q\ngot\n%s\nwant\n%s", tc.name, asked, tc.asked, strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
 		}
+	}
+}
+
+// TestSourceAsked: a source reads the whole value, and asks about another part than the
+// key, both for the hint and for the missing key that the key stands for.
+func TestSourceAsked(t *testing.T) {
+	const from, path = "/secrets/key/from", "/secrets/key/path"
+	source := func(q Asked) (string, string) {
+		secret := q.Value.(map[string]any)["secrets"].(map[string]any)["key"].(map[string]any)
+		switch {
+		case q.Pointer != path || secret["from"] != "store":
+			return "", ""
+		case !q.Advise || !q.Plain(from, false):
+			return `with "store" the key is "id"`, "id"
+		}
+		return `rename it "id"`, "id"
+	}
+	v := with(t, `"secrets":{"key":{"from":"store","path":"p"}}`)
+	for _, tc := range []struct {
+		name  string
+		plain func(string, bool) bool
+		hint  string
+	}{
+		{"every part plain", nil, `rename it "id"`},
+		{"another part that is not", notPlain(from), `with "store" the key is "id"`},
+		{"the key itself is not", notPlain(path), `with "store" the key is "id"`},
+	} {
+		got := advised(definition(t).Diagnose(v, Given{View: display.Built(), KeyHints: []KeyHint{source}, Plain: tc.plain}))
+		if len(got) != 1 || got[0].Exact != path || got[0].Hint != tc.hint {
+			t.Errorf("%s: got %+v", tc.name, got)
+		}
+	}
+	// The control: without the source the missing key is a finding of its own.
+	if got := advised(definition(t).Diagnose(v, Given{View: display.Built()})); len(got) != 2 {
+		t.Errorf("without a source: got %+v", got)
 	}
 }
 
@@ -542,8 +577,28 @@ func TestOnKey(t *testing.T) {
 	}
 
 	// A hint from a source leaves the finding on the key.
-	source := func(string, bool) (string, string) { return "renamed", "" }
+	source := func(Asked) (string, string) { return "renamed", "" }
 	if got := advised(definition(t).Diagnose(with(t, `"old":1`), Given{View: display.Built(), KeyHints: []KeyHint{source}})); len(got) != 1 || !got[0].OnKey || got[0].Hint != "renamed" {
 		t.Errorf("with a source: got %+v", got)
+	}
+}
+
+// TestReturns: a source is told what the caller returns once the caller has said it, and not
+// before.
+func TestReturns(t *testing.T) {
+	var told [][]string
+	source := func(q Asked) (string, string) {
+		told = append(told, q.Returned)
+		return "", ""
+	}
+	r := definition(t).Diagnose(with(t, `"old":1,"older":1,"oldest":1`), Given{View: display.Built(), KeyHints: []KeyHint{source}})
+	r.Advise(0)
+	r.Returns([]int{2, 0})
+	r.Advise(0)
+	r.Returns(nil)
+	r.Advise(1)
+	n := len(told)
+	if n < 3 || told[n-3] != nil || !slices.Equal(told[n-2], []string{r.Finding(2).Exact, r.Finding(0).Exact}) || told[n-1] == nil || len(told[n-1]) > 0 {
+		t.Errorf("told %q", told)
 	}
 }

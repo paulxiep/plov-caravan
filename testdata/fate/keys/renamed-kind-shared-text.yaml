@@ -1,0 +1,4 @@
+name: shop
+resources:
+  first: &queue {type: queue, kind: rabbitmq}
+  second: *queue

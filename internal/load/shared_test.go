@@ -452,9 +452,9 @@ func TestSelection(t *testing.T) {
 			t.Fatal(name, found)
 		}
 		asked := 0
-		source := func(pointer string, advise bool) (string, string) {
+		source := func(q structure.Asked) (string, string) {
 			asked++
-			return "it is " + pointer, ""
+			return "it is " + q.Pointer, ""
 		}
 		report := schema.Diagnose(read.Tree, structure.Given{KeyHints: []structure.KeyHint{source}, Plain: read.Places.Plain, View: display.Written(read.Places.Own)})
 		var want diag.Diagnostics

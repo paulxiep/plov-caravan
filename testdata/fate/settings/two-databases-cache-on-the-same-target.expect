@@ -1,0 +1,2 @@
+# The name has one owner in each entry, and one target can run both.
+fate.default-changed	/resources/orders

@@ -1,0 +1,2 @@
+# The old defaults are kept here; only the profile is dropped.
+fate.dropped	/targets/local/aws_profile

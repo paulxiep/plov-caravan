@@ -1,0 +1,6 @@
+name: shop
+entries:
+  worker:
+    triggers:
+      - queue: {}
+      - queue: {from: ""}

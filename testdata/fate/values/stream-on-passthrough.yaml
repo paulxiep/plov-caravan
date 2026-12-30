@@ -1,0 +1,14 @@
+name: shop
+entries:
+  api: {}
+resources:
+  events: {type: stream}
+targets:
+  local:
+    runtime: docker-compose
+    region: eu-west-1
+    aws_profile: shop
+    creds_passthrough: true
+    default_composition: cloud-managed
+    backend: {bucket: state, lock_table: locks}
+    entries: {api: container}

@@ -39,4 +39,5 @@ GOWORK=off go test -race -modfile="$MODFILE" ./...
 
 sh "$HERE/root-module-panic.sh" . "$MODFILE"
 sh "$HERE/root-module-imports.sh" . "$MODFILE"
+sh "$HERE/definition-consumer.sh" .
 echo "OK: root module vetted and tested with the race detector; no call to panic in its non-test Go files"

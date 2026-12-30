@@ -1,0 +1,5 @@
+name: shop
+targets:
+  local:
+    runtime: docker-compose
+    backend: {bucket: state, lock_table: locks, region: us-east-1, key: shop.tfstate}

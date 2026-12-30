@@ -1,0 +1,6 @@
+name: shop
+entries:
+  api:
+    triggers:
+      - http: {port: 8080, path: /orders}
+      - http: {port: 8080, path: /reports}

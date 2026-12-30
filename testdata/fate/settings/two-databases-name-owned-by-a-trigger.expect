@@ -1,0 +1,3 @@
+# The entry now gets the settings of the queue of its trigger, and the queue has the name.
+fate.default-changed	/entries/api/triggers/0/queue
+fate.default-changed	/resources/orders

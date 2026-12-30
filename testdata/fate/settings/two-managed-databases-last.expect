@@ -1,0 +1,5 @@
+# A fargate target has its own two rows.
+# The last by name keeps its value; only the name changes.
+fate.default-changed	/resources/omega
+fate.dropped	/targets/prod/aws_profile
+fate.value-renamed	/targets/prod/runtime

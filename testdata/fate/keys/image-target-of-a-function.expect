@@ -1,0 +1,5 @@
+fate.renamed	/seams/Search/image_target
+fate.dropped	/seams/Search/impl
+fate.dropped	/targets/prod/aws_profile
+fate.value-renamed	/targets/prod/runtime
+fate.value-renamed	/targets/prod/seams/Search

@@ -1,0 +1,12 @@
+name: shop
+entries:
+  api: {}
+seams:
+  Search:
+    uses: [events]
+resources:
+  events: {type: stream}
+targets:
+  local:
+    runtime: docker-compose
+    entries: {api: container}

@@ -1,0 +1,57 @@
+{
+  "format": "build.caravanserai.settings",
+  "schemaVersion": "0.1.0",
+  "description": "The setting names under which the connection details of a resource are delivered. By type: main is the detail most code needs; each detail has the name it gets when the resource is the only one of its type in the definition. Any other resource gets its id and the detail, in capital letters. A detail with engines exists for those engines only. A detail with secret true is never shown; where it has secretEngines, it is secret for those engines only. The selector of a type tells the process which engine it has, by the value listed for the engine.",
+  "types": {
+    "bucket": {
+      "main": "bucket",
+      "details": [
+        { "name": "bucket", "setting": "S3_BUCKET", "secret": false },
+        { "name": "endpoint", "setting": "S3_ENDPOINT_URL", "secret": false },
+        { "name": "region", "setting": "AWS_REGION", "secret": false },
+        { "name": "access_key_id", "setting": "AWS_ACCESS_KEY_ID", "secret": false, "engines": ["minio"] },
+        { "name": "secret_access_key", "setting": "AWS_SECRET_ACCESS_KEY", "secret": true, "engines": ["minio"] }
+      ],
+      "selector": { "setting": "CARAVAN_BLOB_BACKEND", "values": { "minio": "local-fs", "s3": "s3" } }
+    },
+    "cache": {
+      "main": "url",
+      "details": [
+        { "name": "url", "setting": "REDIS_URL", "secret": true }
+      ]
+    },
+    "db.sql": {
+      "main": "url",
+      "details": [
+        { "name": "url", "setting": "DATABASE_URL", "secret": true },
+        { "name": "host", "setting": "DATABASE_HOST", "secret": false },
+        { "name": "port", "setting": "DATABASE_PORT", "secret": false },
+        { "name": "database", "setting": "DATABASE_NAME", "secret": false },
+        { "name": "user", "setting": "DATABASE_USER", "secret": false },
+        { "name": "password", "setting": "DATABASE_PASSWORD", "secret": true }
+      ]
+    },
+    "kv": {
+      "main": "url",
+      "details": [
+        { "name": "url", "setting": "KV_URL", "secret": true }
+      ]
+    },
+    "queue": {
+      "main": "url",
+      "details": [
+        { "name": "url", "setting": "QUEUE_URL", "secret": true, "secretEngines": ["rabbitmq", "redis-streams"] }
+      ],
+      "selector": { "setting": "CARAVAN_QUEUE_BACKEND", "values": { "rabbitmq": "rabbitmq", "redis-streams": "redis-streams", "sqs": "sqs" } }
+    },
+    "search": {
+      "main": "url",
+      "details": [
+        { "name": "url", "setting": "OPENSEARCH_URL", "secret": false }
+      ]
+    },
+    "volume": {
+      "details": []
+    }
+  }
+}

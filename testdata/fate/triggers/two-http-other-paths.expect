@@ -1,0 +1,4 @@
+# The two differ by a key that goes, so the finding asks which stays.
+fate.dropped	/entries/api/triggers/0/http/path
+fate.changed	/entries/api/triggers/1/http
+fate.dropped	/entries/api/triggers/1/http/path

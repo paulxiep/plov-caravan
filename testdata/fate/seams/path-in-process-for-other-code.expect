@@ -1,0 +1,4 @@
+# The wagon runs in the process of a caller that does not have its code. No edit for the
+# path changes that, and the target refuses it.
+# remains definition.caller-outside-code-set /seams/Search/callers
+fate.dropped	/seams/Search/path

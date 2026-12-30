@@ -1,0 +1,3 @@
+# No target places the wagon as a function, so nothing read the stage.
+fate.dropped	/seams/Search/image_target
+fate.dropped	/seams/Search/impl

@@ -1,0 +1,14 @@
+name: shop
+entries:
+  api:
+    uses: [orders]
+  web:
+    uses: [hits]
+resources:
+  orders: {type: db.sql, database: orders}
+  reports: {type: db.sql, database: reports}
+  hits: {type: cache, settings: {url: DATABASE_URL}}
+targets:
+  dev:
+    runtime: docker-compose
+    entries: {api: container, web: container}

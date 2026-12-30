@@ -1,0 +1,4 @@
+# The key dbname is renamed, whatever it holds: one that is empty is to be removed.
+# The notice is the one for a database that is not named, so it is at the resource.
+fate.default-changed	/resources/db
+fate.renamed	/resources/db/dbname

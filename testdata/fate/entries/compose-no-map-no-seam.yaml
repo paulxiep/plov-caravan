@@ -1,0 +1,5 @@
+name: shop
+entries:
+  api: {path: services/api}
+targets:
+  local: {runtime: docker-compose}

@@ -1,0 +1,9 @@
+name: shop
+resources:
+  jobs: {type: queue, composition: cloud-managed}
+targets:
+  local:
+    runtime: docker-compose
+    creds_passthrough: on
+    region: us-east-1
+    backend: {bucket: state, lock_table: locks}

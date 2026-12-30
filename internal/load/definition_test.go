@@ -14,6 +14,7 @@ import (
 	"github.com/paulxiep/caravan/definition"
 	"github.com/paulxiep/caravan/internal/diag"
 	"github.com/paulxiep/caravan/internal/display"
+	"github.com/paulxiep/caravan/internal/structure"
 )
 
 func load(t *testing.T, name string) Loaded {
@@ -204,11 +205,14 @@ func TestNoVersion(t *testing.T) {
 func TestKeyHints(t *testing.T) {
 	const name = "definitions/misspelled-key.yaml"
 	var asked []string
-	_, found := Definition(name, fixtures(t)[name], func(pointer string, advise bool) (string, string) {
-		if !advise {
-			t.Errorf("no edit may be told at %q", pointer)
+	_, found := Definition(name, fixtures(t)[name], func(q structure.Asked) (string, string) {
+		if !q.Advise {
+			t.Errorf("no edit may be told at %q", q.Pointer)
 		}
-		asked = append(asked, pointer)
+		if !slices.Equal(q.Returned, []string{"/resources/jobs/retension"}) {
+			t.Errorf("what is returned is said to be %q", q.Returned)
+		}
+		asked = append(asked, q.Pointer)
 		return "it has another name now", ""
 	})
 	if !slices.Equal(asked, []string{"/resources/jobs/retension"}) || len(found) != 1 || found[0].Hint != "it has another name now" || found[0].Line != 8 {
@@ -218,8 +222,11 @@ func TestKeyHints(t *testing.T) {
 	// For a key that is not plain the source is told so, and why there is no more
 	// than a rule is added to what it says.
 	const tied = "definitions/unknown-key-with-an-alias.yaml"
-	_, found = Definition(tied, fixtures(t)[tied], func(_ string, advise bool) (string, string) {
-		return fmt.Sprintf("an edit may be told: %v", advise), ""
+	_, found = Definition(tied, fixtures(t)[tied], func(q structure.Asked) (string, string) {
+		if _, ok := q.Value.(map[string]any); !ok || !q.Plain("/resources/mail/type", true) || q.Plain("/resources/jobs/retention", false) {
+			t.Errorf("asked with %+v", q)
+		}
+		return fmt.Sprintf("an edit may be told: %v", q.Advise), ""
 	})
 	if len(found) != 1 || found[0].Hint != "an edit may be told: false; "+display.EditReachesFurther {
 		t.Errorf("findings %+v", found)

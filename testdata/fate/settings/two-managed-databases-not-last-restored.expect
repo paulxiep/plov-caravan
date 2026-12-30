@@ -1,0 +1,6 @@
+# A fargate target has its own two rows.
+# The name is restored and the value still changes.
+# The notice about the value is at the resource as well.
+fate.default-changed	/resources/alpha
+fate.dropped	/targets/prod/aws_profile
+fate.value-renamed	/targets/prod/runtime

@@ -43,6 +43,33 @@ func (b *Bounded) Add(d diag.Diagnostic) {
 // was not found is unknown.
 func (b *Bounded) Stop() { b.stopped = true }
 
+// Numbers returns the numbers of the findings that List will return, in its order, if none is
+// added after this. It changes nothing of what List returns.
+func (b *Bounded) Numbers() []int {
+	of := Bounded{kept: slices.Clone(b.kept), count: b.count, stopped: b.stopped}
+	of.cut()
+	var out []int
+	for _, k := range of.kept {
+		out = append(out, k.number)
+	}
+	return out
+}
+
+// cut leaves what is returned beside the notice, in the order of diag.Diagnostics.Sort, and says
+// whether there is a notice.
+func (b *Bounded) cut() (notice bool) {
+	notice = b.stopped || b.count > Most
+	most := Most
+	if notice {
+		most--
+	}
+	b.keep(most)
+	slices.SortFunc(b.kept, func(a, b numbered) int {
+		return cmp.Or(diag.Order(a.Diagnostic, b.Diagnostic), cmp.Compare(a.number, b.number))
+	})
+	return notice
+}
+
 // keep leaves the first findings, up to most: errors before warnings, each in the
 // order of diag.Diagnostics.Sort. So a list that held any error still holds one.
 func (b *Bounded) keep(most int) {
@@ -61,15 +88,7 @@ func (b *Bounded) keep(most int) {
 // finish, which may be nil, is called for each finding that is returned, with its
 // number, and may add to it what has no part in the order, such as a hint.
 func (b *Bounded) List(document string, finish func(number int, d *diag.Diagnostic)) diag.Diagnostics {
-	cut := b.stopped || b.count > Most
-	most := Most
-	if cut {
-		most--
-	}
-	b.keep(most)
-	slices.SortFunc(b.kept, func(a, b numbered) int {
-		return cmp.Or(diag.Order(a.Diagnostic, b.Diagnostic), cmp.Compare(a.number, b.number))
-	})
+	cut := b.cut()
 	var out diag.Diagnostics
 	for _, k := range b.kept {
 		if finish != nil {

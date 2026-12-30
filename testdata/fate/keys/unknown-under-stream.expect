@@ -1,0 +1,2 @@
+# Under a stream trigger only the finding about the stream is given.
+fate.not-carried	/entries/worker/triggers/0/stream

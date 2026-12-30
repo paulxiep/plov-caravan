@@ -1,0 +1,46 @@
+name: s
+entries:
+  api: {path: a, uses: [b00, b01, b02, b03, b04, b05, b06, b07, b08, b09, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, z, p, q]}
+secrets:
+  p: {from: env, name: P, path: NEXT_P}
+  q: {from: env, name: Q, path: NEXT_Q}
+resources:
+  b00: {type: bucket, settings: {bucket: B00_B, endpoint: B00_E, region: B00_R, access_key_id: P, secret_access_key: B00_S}}
+  b01: {type: bucket, settings: {bucket: B01_B, endpoint: B01_E, region: B01_R, access_key_id: P, secret_access_key: B01_S}}
+  b02: {type: bucket, settings: {bucket: B02_B, endpoint: B02_E, region: B02_R, access_key_id: P, secret_access_key: B02_S}}
+  b03: {type: bucket, settings: {bucket: B03_B, endpoint: B03_E, region: B03_R, access_key_id: P, secret_access_key: B03_S}}
+  b04: {type: bucket, settings: {bucket: B04_B, endpoint: B04_E, region: B04_R, access_key_id: P, secret_access_key: B04_S}}
+  b05: {type: bucket, settings: {bucket: B05_B, endpoint: B05_E, region: B05_R, access_key_id: P, secret_access_key: B05_S}}
+  b06: {type: bucket, settings: {bucket: B06_B, endpoint: B06_E, region: B06_R, access_key_id: P, secret_access_key: B06_S}}
+  b07: {type: bucket, settings: {bucket: B07_B, endpoint: B07_E, region: B07_R, access_key_id: P, secret_access_key: B07_S}}
+  b08: {type: bucket, settings: {bucket: B08_B, endpoint: B08_E, region: B08_R, access_key_id: P, secret_access_key: B08_S}}
+  b09: {type: bucket, settings: {bucket: B09_B, endpoint: B09_E, region: B09_R, access_key_id: P, secret_access_key: B09_S}}
+  b10: {type: bucket, settings: {bucket: B10_B, endpoint: B10_E, region: B10_R, access_key_id: P, secret_access_key: B10_S}}
+  b11: {type: bucket, settings: {bucket: B11_B, endpoint: B11_E, region: B11_R, access_key_id: P, secret_access_key: B11_S}}
+  b12: {type: bucket, settings: {bucket: B12_B, endpoint: B12_E, region: B12_R, access_key_id: P, secret_access_key: B12_S}}
+  b13: {type: bucket, settings: {bucket: B13_B, endpoint: B13_E, region: B13_R, access_key_id: P, secret_access_key: B13_S}}
+  b14: {type: bucket, settings: {bucket: B14_B, endpoint: B14_E, region: B14_R, access_key_id: P, secret_access_key: B14_S}}
+  b15: {type: bucket, settings: {bucket: B15_B, endpoint: B15_E, region: B15_R, access_key_id: P, secret_access_key: B15_S}}
+  b16: {type: bucket, settings: {bucket: B16_B, endpoint: B16_E, region: B16_R, access_key_id: P, secret_access_key: B16_S}}
+  b17: {type: bucket, settings: {bucket: B17_B, endpoint: B17_E, region: B17_R, access_key_id: P, secret_access_key: B17_S}}
+  b18: {type: bucket, settings: {bucket: B18_B, endpoint: B18_E, region: B18_R, access_key_id: P, secret_access_key: B18_S}}
+  b19: {type: bucket, settings: {bucket: B19_B, endpoint: B19_E, region: B19_R, access_key_id: P, secret_access_key: B19_S}}
+  b20: {type: bucket, settings: {bucket: B20_B, endpoint: B20_E, region: B20_R, access_key_id: P, secret_access_key: B20_S}}
+  b21: {type: bucket, settings: {bucket: B21_B, endpoint: B21_E, region: B21_R, access_key_id: P, secret_access_key: B21_S}}
+  b22: {type: bucket, settings: {bucket: B22_B, endpoint: B22_E, region: B22_R, access_key_id: P, secret_access_key: B22_S}}
+  b23: {type: bucket, settings: {bucket: B23_B, endpoint: B23_E, region: B23_R, access_key_id: P, secret_access_key: B23_S}}
+  b24: {type: bucket, settings: {bucket: B24_B, endpoint: B24_E, region: B24_R, access_key_id: P, secret_access_key: B24_S}}
+  b25: {type: bucket, settings: {bucket: B25_B, endpoint: B25_E, region: B25_R, access_key_id: P, secret_access_key: B25_S}}
+  b26: {type: bucket, settings: {bucket: B26_B, endpoint: B26_E, region: B26_R, access_key_id: P, secret_access_key: B26_S}}
+  b27: {type: bucket, settings: {bucket: B27_B, endpoint: B27_E, region: B27_R, access_key_id: P, secret_access_key: B27_S}}
+  b28: {type: bucket, settings: {bucket: B28_B, endpoint: B28_E, region: B28_R, access_key_id: P, secret_access_key: B28_S}}
+  b29: {type: bucket, settings: {bucket: B29_B, endpoint: B29_E, region: B29_R, access_key_id: P, secret_access_key: B29_S}}
+  b30: {type: bucket, settings: {bucket: B30_B, endpoint: B30_E, region: B30_R, access_key_id: P, secret_access_key: B30_S}}
+  b31: {type: bucket, settings: {bucket: B31_B, endpoint: B31_E, region: B31_R, access_key_id: P, secret_access_key: B31_S}}
+  z: {type: bucket, settings: {bucket: Z_B, endpoint: Z_E, region: Z_R, access_key_id: Q, secret_access_key: Z_S}}
+targets:
+  dev:
+    runtime: docker-compose
+    entries: {api: container}
+    default_composition: by-id
+    composition: {b00: by-id, b01: by-id, b02: by-id, b03: by-id, b04: by-id, b05: by-id, b06: by-id, b07: by-id, b08: by-id, b09: by-id, b10: by-id, b11: by-id, b12: by-id, b13: by-id, b14: by-id, b15: by-id, b16: by-id, b17: by-id, b18: by-id, b19: by-id, b20: by-id, b21: by-id, b22: by-id, b23: by-id, b24: by-id, b25: by-id, b26: by-id, b27: by-id, b28: by-id, b29: by-id, b30: by-id, b31: by-id}

@@ -1,0 +1,13 @@
+name: s
+entries:
+  api: {path: a, uses: [b00, p]}
+secrets:
+  p: {from: env, name: P}
+resources:
+  b00: {type: bucket, composition: by-id, settings: {bucket: B00_B, endpoint: B00_E, region: B00_R, access_key_id: P, secret_access_key: B00_S}}
+targets:
+  dev:
+    runtime: docker-compose
+    entries: {api: container}
+    default_composition: by-id
+    composition: {b00: by-id}
