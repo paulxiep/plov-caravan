@@ -1,8 +1,11 @@
-// Command consumer loads a definition through Caravan's public packages, as a
-// program outside Caravan would. tools/verify/definition-consumer.sh builds it in a
-// module of its own.
+// Command consumer loads and validates definitions through Caravan's public packages, as a
+// program outside Caravan would. tools/verify/definition-consumer.sh builds it in a module of
+// its own.
 //
-//	consumer <file>
+//	consumer load <file>   loads a definition
+//	consumer validate      compares what is said of a loaded value and of one built in Go
+//	consumer watched       validates while any use of a file or of the network ends the process
+//	consumer unwatched     does the same with nothing watching
 package main
 
 import (
@@ -14,11 +17,23 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: consumer <file>")
+	switch args := os.Args[1:]; {
+	case len(args) == 2 && args[0] == "load":
+		load(args[1])
+	case len(args) == 1 && args[0] == "validate":
+		validate()
+	case len(args) == 1 && args[0] == "watched":
+		watched(true)
+	case len(args) == 1 && args[0] == "unwatched":
+		watched(false)
+	default:
+		fmt.Fprintln(os.Stderr, "usage: consumer load <file> | validate | watched | unwatched")
 		os.Exit(2)
 	}
-	data, err := os.ReadFile(os.Args[1])
+}
+
+func load(file string) {
+	data, err := os.ReadFile(file)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)

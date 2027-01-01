@@ -1,7 +1,10 @@
 package resolve
 
 import (
+	"flag"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -49,9 +52,10 @@ func inputsOf(c expectedCase, source fs.FS) Inputs {
 // Every fixture has the findings that are written down for it, whichever shape its
 // source tree has, and nothing else of that tree is asked for than what may be.
 func TestCorpus(t *testing.T) {
-	cases := judged(t)
+	cases, ran := judged(t), 0
 	for _, c := range cases {
 		t.Run(c.Fixture+" with "+c.ComposeName+" and "+c.SourceName, func(t *testing.T) {
+			ran++
 			if c.Source == nil {
 				corpusCase(t, c, nil)
 				return
@@ -68,9 +72,32 @@ func TestCorpus(t *testing.T) {
 			permitted(t, c, both.recording)
 		})
 	}
-	if len(cases) < 300 {
-		t.Errorf("only %d cases", len(cases))
+	// Each context is judged without a source tree, and one that has a tree with it as well.
+	written, err := filesBelow(corpusExpectations.expectations)
+	if err != nil {
+		t.Fatal(err)
 	}
+	want := 0
+	for _, name := range written {
+		if !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		text, err := os.ReadFile(filepath.Join(corpusExpectations.expectations, filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want += strings.Count(string(text), `"compose": `) + strings.Count(string(text), `"source": "`)
+	}
+	if len(cases) != want || want < 300 {
+		t.Errorf("%d cases were built, and the files hold %d", len(cases), want)
+	}
+	// Only a slash in -run or -skip can select a subset of this test's subtests.
+	filtered := strings.Contains(flag.Lookup("test.run").Value.String(), "/") ||
+		strings.Contains(flag.Lookup("test.skip").Value.String(), "/")
+	if !filtered && ran != len(cases) {
+		t.Errorf("%d of %d cases were judged", ran, len(cases))
+	}
+	t.Logf("%d of %d cases judged", ran, len(cases))
 }
 
 func corpusCase(t *testing.T, c expectedCase, source fs.FS) {

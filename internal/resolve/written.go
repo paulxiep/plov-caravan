@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/paulxiep/caravan/definition"
 	"github.com/paulxiep/caravan/internal/diag"
@@ -37,6 +38,7 @@ type sizing struct {
 	of      extent
 	longest int  // of the keys and the texts, in bytes
 	over    bool // a limit is passed
+	garbled bool // a key or a text is not UTF-8
 }
 
 // sizeOf counts what a definition comes to. The positions are no part of what a
@@ -165,6 +167,7 @@ func (s *sizing) text(text string) bool {
 		return false
 	}
 	s.longest = max(s.longest, len(text))
+	s.garbled = s.garbled || !utf8.ValidString(text)
 	return s.write(len(`""`) + measure.Text(text))
 }
 

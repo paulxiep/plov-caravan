@@ -1,0 +1,5 @@
+# The service "web" is the entry "web" of caravan.yaml. It starts from a public image.
+services:
+  web:
+    image: traefik/whoami:v1.10.4
+    expose: ["80"]

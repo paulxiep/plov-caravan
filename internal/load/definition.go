@@ -40,27 +40,30 @@ func Definition(name string, data []byte, hints ...structure.KeyHint) (Loaded, d
 	}
 	schema, err := structure.Definition()
 	if err != nil {
-		return refused(read), ourFault(name, "its schema cannot be used")
+		return refused(read), OurFault(name, "its schema cannot be used")
 	}
 	report := schema.Diagnose(read.Tree, structure.Given{KeyHints: hints, Plain: read.Places.Plain, View: display.Written(read.Places.Own)})
 	if report.Len() > 0 {
-		return refused(read), read.advised(name, report)
+		return refused(read), Advised(name, report, func(pointer string, onKey bool) definition.Position {
+			at := read.position(pointer, onKey)
+			return definition.Position{Line: at.Line, Column: at.Column}
+		})
 	}
 	return typed(name, read)
 }
 
-// advised returns what the schema refuses, at most maxFindings of it, with positions and
+// Advised returns what the schema refuses, at most maxFindings of it, with positions and
 // hints. A text can have many times more faults than that, and a hint costs far more than
 // a finding. No hint has a part in which are kept, so hints are made only for those.
 //
 // A position is looked up by the exact pointer, since the public one may be that of a
-// part further out.
-func (r Result) advised(name string, report *structure.Report) diag.Diagnostics {
+// part further out. at returns that of the value at a pointer, or of its key.
+func Advised(name string, report *structure.Report, at func(pointer string, onKey bool) definition.Position) diag.Diagnostics {
 	var found bound.Bounded
 	for i := range report.Len() {
 		f := report.Finding(i)
-		at := r.position(f.Exact, f.OnKey)
-		f.File, f.Line, f.Column = name, at.Line, at.Column
+		where := at(f.Exact, f.OnKey)
+		f.File, f.Line, f.Column = name, where.Line, where.Column
 		found.Add(f.Diagnostic)
 	}
 	report.Returns(found.Numbers())
@@ -85,11 +88,11 @@ func (r Result) position(pointer string, onKey bool) Position {
 func typed(name string, read Result) (Loaded, diag.Diagnostics) {
 	d, err := decodeTree(read.Tree)
 	if err != nil {
-		return refused(read), ourFault(name, "its types do not take what its schema accepts")
+		return refused(read), OurFault(name, "its types do not take what its schema accepts")
 	}
 	digest, err := Digest(d)
 	if err != nil {
-		return refused(read), ourFault(name, "no digest of the definition can be made")
+		return refused(read), OurFault(name, "no digest of the definition can be made")
 	}
 	d.Positions = definition.NewPositions(digest, positions(name, read.Places))
 	return Loaded{Definition: d, Result: read}, nil
@@ -171,11 +174,11 @@ func Digest(d *definition.Definition) (string, error) {
 
 const reportIt = "report it, with the file if you can share it"
 
-// ourFault reports what can only be a defect of Caravan's: a schema that does not
+// OurFault reports what can only be a defect of Caravan's: a schema that does not
 // compile, or a definition the schema accepts and the types do not. It is given words of
 // its own for what failed. The error itself can name a key or a value of the file, so it
 // is not passed on.
-func ourFault(name, failed string) diag.Diagnostics {
+func OurFault(name, failed string) diag.Diagnostics {
 	d := diag.New(diag.DefinitionInternal, "Caravan failed to load the definition, which is a fault in Caravan and not in the file: "+failed)
 	d.File, d.Hint = name, reportIt
 	return diag.Diagnostics{d}

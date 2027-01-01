@@ -1,0 +1,26 @@
+# Two processes that share a Postgres database and a Redis Streams queue.
+#
+#   caravan validate --config examples/db-and-queue/caravan.yaml
+#   caravan spec --config examples/db-and-queue/caravan.yaml
+caravan: "0.1" # the version of the definition format
+name: db-and-queue
+
+entries:
+  api:
+    language: go
+    uses: [db, jobs]
+    triggers:
+      - http: { port: 80 }
+  worker:
+    language: go
+    uses: [db]
+    triggers:
+      - queue: { from: jobs } # the queue's messages are this entry's work
+
+resources:
+  db: { type: db.sql, variant: postgres }
+  jobs: { type: queue, variant: redis-streams }
+
+targets:
+  local:
+    runtime: docker-compose

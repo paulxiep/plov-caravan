@@ -117,6 +117,7 @@ var (
 	DefinitionNameCollision        = entry("definition", "name-collision", SeverityError, "two services of one target would have one name")
 	DefinitionFindingsCut          = entry("definition", "findings-cut", SeverityWarning, "more was found than one call returns")
 	DefinitionVersionMissing       = entry("definition", "version-missing", SeverityError, "the definition does not state the version of the format it is written in")
+	DefinitionInputInvalid         = entry("definition", "input-invalid", SeverityError, "a call was given no definition (library only)")
 )
 
 // The area "fate": what became of a key or a value of the format that a definition without a version is written in.
@@ -180,6 +181,12 @@ var (
 	TargetSelectorConflict    = entry("target", "selector-conflict", SeverityError, "one process uses two queues or two buckets that need different values of one setting")
 	TargetResourceProperty    = entry("target", "resource-property", SeverityError, "a resource states a property that no target applies yet")
 	TargetStateBackend        = entry("target", "state-backend-required", SeverityError, "a target states no backend, and keeping its state in a local file is not supported yet")
+)
+
+// The area "cli": the command itself.
+var (
+	CLICommandUnavailable = entry("cli", "command-unavailable", SeverityError, "a command that this build does not have")
+	CLIFileUnreadable     = entry("cli", "file-unreadable", SeverityError, "a file that the command needs is not there, or cannot be read")
 )
 
 // catalog lists every code, the reserved ones included. The codes of an area stand
@@ -246,6 +253,7 @@ var catalog = []Code{
 	DefinitionNameCollision,
 	DefinitionFindingsCut,
 	DefinitionVersionMissing,
+	DefinitionInputInvalid,
 	FateMoved,
 	FateRenamed,
 	FateDropped,
@@ -288,6 +296,8 @@ var catalog = []Code{
 	TargetSelectorConflict,
 	TargetResourceProperty,
 	TargetStateBackend,
+	CLICommandUnavailable,
+	CLIFileUnreadable,
 }
 
 // areas lists the areas a code can belong to. An area may hold no code yet.

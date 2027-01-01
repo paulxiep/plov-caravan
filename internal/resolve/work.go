@@ -46,12 +46,19 @@ func workOf(a advice) int {
 // lengthOfStep is how many bytes of a text one look covers. An id has at most 63.
 const lengthOfStep = 64
 
+// stepsBetweenAsks is how many steps are done before it is asked again whether a call has ended.
+const stepsBetweenAsks = 1 << 14
+
 // work counts the steps of one call against its budget.
 type work struct {
 	left int
 	out  bool
 	// unit is how many steps a look costs. Zero is one.
 	unit int
+	// ended, which may be nil, says that nobody waits for the result any more. It is asked each
+	// time so many steps are done, see stepsBetweenAsks.
+	ended func() bool
+	ask   int
 }
 
 // stepsOf returns how many steps it takes to look once at a text of a length.
@@ -72,6 +79,10 @@ func (w *work) take(looks int) bool {
 
 // pay counts steps whatever a look costs, and answers as take does.
 func (w *work) pay(steps int) bool {
+	if w.ended != nil && (w.ask == 0 || w.left < w.ask) {
+		w.ask = max(w.left-stepsBetweenAsks, 1)
+		w.out = w.out || w.ended()
+	}
 	if w.out || steps > w.left {
 		w.out = true
 		return false

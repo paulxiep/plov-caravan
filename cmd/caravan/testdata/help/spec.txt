@@ -1,0 +1,18 @@
+Usage: caravan spec [--config <file>] [--target <name>]
+
+Prints what one target gets, as JSON: its processes with their settings and
+access, its resources, wagons, queue deliveries and secrets. A setting that is a
+secret is shown with where its value comes from, and never with the value.
+
+  --config <file>   the definition; caravan.yaml when not given
+  --target <name>   the target; when not given the only one, or else the default one
+  -h, --help        this help
+
+The keys that "spec" printed in earlier releases are gone. The output may change
+until the next version.
+
+Diagnostics go to standard error, and nothing is printed to standard output when
+there is an error.
+
+Exit status: 0 when the target is printed, 1 when there is an error or a file
+cannot be read, 2 when the command line is invalid.

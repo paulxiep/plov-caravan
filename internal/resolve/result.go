@@ -166,6 +166,26 @@ func (r Result) Resolved(target string) (Resolved, bool) {
 	return built.copy(), true
 }
 
+// Sole is Resolved for a call that selected one target, whichever it was.
+func (r Result) Sole() (Resolved, bool) {
+	if len(r.built) == 1 {
+		for id := range r.built {
+			return r.Resolved(id)
+		}
+	}
+	return Resolved{}, false
+}
+
+// Shown returns what the setting holds, where that is known and the setting is no secret.
+// Whether it is one is said by its name's entry in the table of settings, and never read from
+// the value: a local engine's user can equal its password.
+func (s Setting) Shown() (string, bool) {
+	if s.Secret || s.value == nil {
+		return "", false
+	}
+	return *s.value, true
+}
+
 // copy returns a result that shares nothing with this one that can be written to.
 func (r *Resolved) copy() Resolved {
 	out := *r

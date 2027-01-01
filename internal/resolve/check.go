@@ -108,7 +108,7 @@ func newCheckOf(d *definition.Definition, in Inputs, selected Selection, budget 
 	}
 	c := &check{d: d, in: in, work: &work{left: budget}, words: words{view: display.Changed()}}
 	size := sizeOf(d, most, c.work)
-	c.over = size.over
+	c.over, c.garbled = size.over, size.garbled && !size.over
 	if !c.over && !c.work.exhausted() {
 		c.words = wordsFor(d)
 	}
@@ -203,9 +203,11 @@ type check struct {
 	// before its end adds to it.
 	stopped bool
 	// over says that the definition is past a limit on what it comes to.
-	over  bool
-	work  *work
-	words words
+	over bool
+	// garbled says that a key or a text of it is not UTF-8.
+	garbled bool
+	work    *work
+	words   words
 
 	findings []Finding
 	built    map[string]*Resolved

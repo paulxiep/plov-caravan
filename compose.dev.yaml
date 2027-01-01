@@ -319,8 +319,9 @@ services:
   # step 9, with its nine
   # controls. The definition's reader is given made-up texts by the script `verify` runs after its step 9, with its three
   # controls, and the compose file's reader by the same script. The list of time zone names is compared with what the
-  # Go toolchain carries, with its four controls. The independent validator then judges the definition's fixtures by the
-  # same script `verify` runs in its step 2d, with its five controls.
+  # Go toolchain carries, with its four controls. The independent validator and the built command then judge the
+  # definition's fixtures by the same script `verify` runs in its step 2d, with its twelve controls. Both build the
+  # command with the module file the root module's script wrote.
   verify-root-module-offline:
     build:
       context: .
@@ -361,8 +362,8 @@ services:
         sh tools/verify/zone-list.sh /workspace /tmp/root-local.mod
         sh tools/verify/zone-list-controls.sh /workspace /tmp/root-local.mod
         cp -a /prepared/schema-check/node_modules tools/schema-check/node_modules
-        sh tools/verify/definition-agreement.sh /workspace
-        sh tools/verify/definition-agreement-controls.sh /workspace
+        sh tools/verify/definition-agreement.sh /workspace /tmp/root-local.mod
+        sh tools/verify/definition-agreement-controls.sh /workspace /tmp/root-local.mod
 
   verify:
     build:
@@ -491,7 +492,7 @@ services:
         test "pnpm@$$(pnpm --version)" = "$$(sed -n 's/.*"packageManager": *"\([^"]*\)".*/\1/p' tools/schema-check/package.json)"
         pnpm -C tools/schema-check install --frozen-lockfile --ignore-scripts
         pnpm -C tools/schema-check exec tsc --noEmit -p tsconfig.json
-        (cd tools/schema-check && node --test check.test.ts listed.test.ts)
+        (cd tools/schema-check && node --test check.test.ts listed.test.ts command.test.ts)
         if grep -Eq '"(dependencies|optionalDependencies|peerDependencies)"' tools/schema-check/package.json; then
           echo "FAIL: schema-check declares a runtime dependency" >&2; exit 1
         fi
@@ -518,8 +519,10 @@ services:
         node tools/schema-check/wagons-bytes.ts testdata/wagons/cases testdata/wagons/README.md
 
         #     The definition: schema/definition.json against every fixture testdata/definition/coverage.json lists, with
-        #     the number the validator judged compared with the number listed. The script says how; the Go check judges
-        #     the same files in step 9, and `verify-root-module-offline` runs the same script with the network off.
+        #     the number the validator judged compared with the number listed. Then the command, built here, against the
+        #     same fixtures and what testdata/expectations says of each. This is the first step that builds the root
+        #     module, so it fetches the module's dependencies. The script says how; the Go tests judge the same files in
+        #     step 9, and `verify-root-module-offline` runs the same script with the network off.
         sh tools/verify/definition-agreement.sh /workspace
 
         # 2e. The TypeScript package: the pnpm its manifest names, frozen install, scripts off, no runtime dependency; strict

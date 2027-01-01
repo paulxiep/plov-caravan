@@ -1,0 +1,187 @@
+{
+  "definition": {
+    "name": "invoice-parse"
+  },
+  "target": {
+    "name": "dev-inproc",
+    "kind": "docker-compose"
+  },
+  "units": [
+    {
+      "name": "processing",
+      "kind": "entry",
+      "placement": "container",
+      "codeSet": "services/processing",
+      "role": "",
+      "settings": [
+        {
+          "name": "AWS_ACCESS_KEY_ID",
+          "secret": false,
+          "from": {
+            "output": "invoice_blobs.access_key_id"
+          },
+          "value": "minioadmin"
+        },
+        {
+          "name": "AWS_REGION",
+          "secret": false,
+          "from": {
+            "literal": "us-east-1"
+          }
+        },
+        {
+          "name": "AWS_SECRET_ACCESS_KEY",
+          "secret": true,
+          "from": {
+            "output": "invoice_blobs.secret_access_key"
+          }
+        },
+        {
+          "name": "CARAVAN_BLOB_BACKEND",
+          "secret": false,
+          "from": {
+            "literal": "local-fs"
+          }
+        },
+        {
+          "name": "CARAVAN_QUEUE_BACKEND",
+          "secret": false,
+          "from": {
+            "literal": "redis-streams"
+          }
+        },
+        {
+          "name": "CARAVAN_RPC_PEERS",
+          "secret": false,
+          "from": {
+            "peers": {
+              "LLMExtraction": {
+                "mode": "inproc"
+              }
+            }
+          }
+        },
+        {
+          "name": "DATABASE_HOST",
+          "secret": false,
+          "from": {
+            "output": "invoice_db.host"
+          },
+          "value": "postgres"
+        },
+        {
+          "name": "DATABASE_NAME",
+          "secret": false,
+          "from": {
+            "output": "invoice_db.database"
+          },
+          "value": "caravan"
+        },
+        {
+          "name": "DATABASE_PASSWORD",
+          "secret": true,
+          "from": {
+            "output": "invoice_db.password"
+          }
+        },
+        {
+          "name": "DATABASE_PORT",
+          "secret": false,
+          "from": {
+            "output": "invoice_db.port"
+          },
+          "value": "5432"
+        },
+        {
+          "name": "DATABASE_URL",
+          "secret": true,
+          "from": {
+            "output": "invoice_db.url"
+          }
+        },
+        {
+          "name": "DATABASE_USER",
+          "secret": false,
+          "from": {
+            "output": "invoice_db.user"
+          },
+          "value": "caravan"
+        },
+        {
+          "name": "QUEUE_URL",
+          "secret": true,
+          "from": {
+            "output": "invoice_queue.url"
+          }
+        },
+        {
+          "name": "S3_BUCKET",
+          "secret": false,
+          "from": {
+            "output": "invoice_blobs.bucket"
+          },
+          "value": "invoice-blobs"
+        },
+        {
+          "name": "S3_ENDPOINT_URL",
+          "secret": false,
+          "from": {
+            "output": "invoice_blobs.endpoint"
+          },
+          "value": "http://minio:9000"
+        }
+      ],
+      "grants": []
+    }
+  ],
+  "resources": [
+    {
+      "name": "invoice_blobs",
+      "type": "bucket",
+      "variant": "minio",
+      "composition": "oss-local",
+      "properties": {}
+    },
+    {
+      "name": "invoice_db",
+      "type": "db.sql",
+      "variant": "postgres",
+      "composition": "oss-local",
+      "properties": {
+        "database": "caravan"
+      }
+    },
+    {
+      "name": "invoice_queue",
+      "type": "queue",
+      "variant": "redis-streams",
+      "composition": "oss-local",
+      "properties": {}
+    }
+  ],
+  "seams": [
+    {
+      "interface": "LLMExtraction",
+      "provider": "processing",
+      "placement": "inproc",
+      "callers": [
+        "processing"
+      ]
+    }
+  ],
+  "deliveries": [
+    {
+      "queue": "invoice_queue",
+      "unit": "processing",
+      "batch": 1,
+      "by": "target"
+    }
+  ],
+  "secrets": [
+    {
+      "name": "gemini_key",
+      "from": "env",
+      "readers": []
+    }
+  ]
+}

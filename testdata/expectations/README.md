@@ -54,4 +54,19 @@ The folder of a fixture limits what its file may hold:
 | `valid/accept/refused/` | none | at least one |
 | `valid/accept/mixed/` | at least one | at least one, in the same run |
 
-`internal/resolve/expectations_test.go` reads these files.
+`internal/resolve/expectations_test.go` reads these files, and so does
+`tools/schema-check/command.ts`, which shares no code with it and compares them
+with what the built command prints.
+
+## What version 0.1 means
+
+`testdata/definition-0.1.sha256` holds the SHA-256 of every file that says what
+version 0.1 of the definition means, in the format of `sha256sum`, in the order
+of the paths. They are `schema/definition.json`, `schema/settings.json`, every
+fixture of `testdata/definition/`, every expectation here, and each compose file
+and source tree that an expectation names.
+
+`pin_test.go` in the root folder compares the list with the files, in both
+directions. When it fails, what version 0.1 means has changed. A later version
+is added beside this one, with a list of its own. Edit this list only when the
+change is meant. The test prints each line that would be right.

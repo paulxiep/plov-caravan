@@ -1,0 +1,20 @@
+Usage: caravan validate [--config <file>] [--target <name>] [--json]
+
+Checks a definition: its keys and values, what its parts say of each other, the
+compose file, the source tree, and what Caravan does not do on a target. Every
+target is checked when none is named. It only reads files: nothing is built,
+written or started. "caravan check" is the same command.
+
+  --config <file>   the definition; caravan.yaml when not given
+  --target <name>   check this target alone
+  --json            print the diagnostics as JSON, {"diagnostics":[...]}
+  -h, --help        this help
+
+The compose file is the one that "compose" in the definition names. Without that
+key it is looked for beside the definition, as infra/docker-compose.yaml,
+docker-compose.yaml or compose.yaml, each also with .yml.
+
+Diagnostics go to standard error, and with --json to standard output.
+
+Exit status: 0 when there is no error, which a warning is not, 1 when there is
+one or a file cannot be read, 2 when the command line is invalid.

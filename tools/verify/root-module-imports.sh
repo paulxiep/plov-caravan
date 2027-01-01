@@ -24,7 +24,7 @@ WS="${1:?usage: root-module-imports.sh <workspace> <modfile>}"
 MODFILE="${2:?usage: root-module-imports.sh <workspace> <modfile>}"
 
 PACKAGES='. ./internal/fate ./schema ./definition ./internal/structure ./internal/load ./internal/display ./internal/bound ./internal/measure ./internal/composefile ./internal/tree ./internal/edit ./internal/naming ./internal/resolve'
-FORBIDDEN='os/exec net/http crypto/tls'
+FORBIDDEN='os/exec net net/http crypto/tls'
 SYSTEMS='linux windows darwin'
 MODULE=github.com/paulxiep/caravan
 COMMAND="$MODULE/cmd/caravan"

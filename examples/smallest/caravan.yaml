@@ -1,0 +1,15 @@
+# The smallest definition: one process and one place to run it.
+#
+#   caravan validate --config examples/smallest/caravan.yaml
+caravan: "0.1" # the version of the definition format
+name: smallest
+
+entries:
+  web: # the compose file has a service of the same name
+    language: go
+    triggers:
+      - http: { port: 80 }
+
+targets:
+  local:
+    runtime: docker-compose
