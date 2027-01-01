@@ -11,10 +11,9 @@
 # no edit here. The modules nested in the repository (the SDKs, the conformance tools, the description reader) are
 # not part of it; their own steps check them.
 #
-# The tests run with the race detector in three calls of `go test`. The first has every package of the module but
-# internal/resolve. Its tests take most of the time the Go tool gives one package, so they run in two calls of their
-# own, each with that time: one without the tests whose names begin with TestFollowed, one with those alone.
-# tools/verify/root-module-groups.sh makes the two and checks that together they ran every test of the package once.
+# The first race run has every package but internal/resolve. Go gives a whole package ten minutes. The resolver's
+# allocation measurements, checks of followed fixes and two other large suites get separate runs so that time spent
+# on earlier tests cannot exhaust their budgets. root-module-groups.sh checks that each test runs exactly once.
 #
 # The root module requires the description reader at a pinned revision. Its packages are built against this working
 # copy's conformance/wire instead, through an alternate module file written here and never committed, with no
@@ -41,15 +40,16 @@ go mod edit -replace github.com/paulxiep/caravan/conformance/wire=./conformance/
 
 GOWORK=off go vet -modfile="$MODFILE" ./...
 
-# The package whose tests run in two groups, and the name pattern of the second group.
 GROUPED=github.com/paulxiep/caravan/internal/resolve
-SLOW='^TestFollowed'
 packages="$(GOWORK=off go list -modfile="$MODFILE" ./...)"
 printf '%s\n' "$packages" | grep -qxF "$GROUPED" || { echo "FAIL: no package $GROUPED in $WS" >&2; exit 1; }
 others="$(printf '%s\n' "$packages" | grep -vxF "$GROUPED")"
 # An import path holds no space and no pattern of file names, so each is one argument.
 GOWORK=off go test -race -modfile="$MODFILE" $others
-sh "$HERE/root-module-groups.sh" . "$MODFILE" "$GROUPED" "$SLOW"
+sh "$HERE/root-module-groups.sh" . "$MODFILE" "$GROUPED" \
+  '^TestFollowed' \
+  '^TestCostFollowsTheSteps$' \
+  '^Test(WhatRulesShow|RelationsOfAnyDefinition)$'
 
 sh "$HERE/root-module-panic.sh" . "$MODFILE"
 sh "$HERE/root-module-imports.sh" . "$MODFILE"

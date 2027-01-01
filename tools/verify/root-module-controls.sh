@@ -30,16 +30,14 @@
 #      check must fail naming that package and that system, and no other package or system.
 #
 # Four run on a module of a few lines, so that none waits for the tests of the workspace. Three of them run
-# tools/verify/root-module-groups.sh alone, which tests one package in two runs:
-#   9. A healthy package, with a test, a skipped test, a fuzz target and an example outside the second group and a
-#      test in it: the check must pass and count each once.
-#  10. The package's TestMain leaves one test out of the first run, and the pattern does not match it for the
-#      second: the check must fail naming that test.
-#  11. The package's TestMain lets the first run skip nothing, so the test of the second group runs in both: the
-#      check must fail naming it.
+# tools/verify/root-module-groups.sh alone:
+#   9. A healthy package has a test, a skipped test, a fuzz target and an example outside three named groups.
+#      The check must pass and count every test once, including both tests of the last group.
+#  10. TestMain leaves one test out of the first run. No other group runs it. The check must name that test.
+#  11. Two groups run one test in common. The check must name just that test.
 #
 # One runs the whole check, on a module that has the path of this one and an internal/resolve of its own:
-#  12. A test of the second group fails: the check must fail, in internal/resolve and no other package.
+#  12. A test of the last group fails: the check must fail, in internal/resolve and no other package.
 #
 # It needs no network once the module's dependencies are in the module cache.
 set -eu
@@ -206,7 +204,7 @@ module() {
   : > "$T/$1/go.sum"
 }
 
-# grouped <name>: a module whose one package is healthy, with four tests outside the second group and one in it.
+# grouped <name>: a module with four tests outside the named groups and four in them.
 GROUPS_PACKAGE=example.invalid/groups
 grouped() {
   module "$1" "$GROUPS_PACKAGE"
@@ -235,48 +233,27 @@ func ExampleAnswer() {
 }
 
 func TestFollowedThing(t *testing.T) {}
+func TestCost(t *testing.T) {}
+func TestFirst(t *testing.T) {}
+func TestSecond(t *testing.T) {}
 GO
 }
 
-# main_sets_skip <name> <expression>: the package is given a TestMain that, in a run told to skip tests, tells it to
-# skip what the Go expression says, in which `told` is what it was told.
-main_sets_skip() {
-  cat > "$T/$1/main_test.go" <<GO
-package groups
-
-import (
-	"flag"
-	"os"
-	"testing"
-)
-
-func TestMain(m *testing.M) {
-	flag.Parse()
-	skip := flag.Lookup("test.skip")
-	if told := skip.Value.String(); told != "" {
-		if err := skip.Value.Set($2); err != nil {
-			panic(err)
-		}
-	}
-	os.Exit(m.Run())
-}
-GO
-}
-
-# groups_check <name>: the check of the two runs alone on the module, its output kept; its exit status is returned.
+# groups_check <name>: exercise the groups alone, keeping the output and exit status.
 groups_check() {
-  sh "$HERE/root-module-groups.sh" "$T/$1" "$T/$1.mod" "$GROUPS_PACKAGE" '^TestFollowed' > "$T/$1.log" 2>&1
+  sh "$HERE/root-module-groups.sh" "$T/$1" "$T/$1.mod" "$GROUPS_PACKAGE" \
+    '^TestFollowed' '^TestCost$' '(First|Second)$' > "$T/$1.log" 2>&1
 }
 
-# names_test <name> <line>: the check of the two runs failed on that one test.
+# names_test <name> <line>: the check failed on that one test.
 names_test() {
   if groups_check "$1"; then
     cat "$T/$1.log" >&2
     fail "control $1: the check passed"
   fi
-  got="$(grep -E '^FAIL: .+ (ran in neither run|ran [0-9]+ times|is not in the list of the tests of .+)$' "$T/$1.log" || true)"
+  got="$(grep -E '^FAIL: .+ (did not run|ran [0-9]+ times|is not in the list of the tests of .+)$' "$T/$1.log" || true)"
   [ "$got" = "$2" ] || { cat "$T/$1.log" >&2; fail "control $1: the check did not name that test, and no other"; }
-  grep -qxF "FAIL: the two runs of $GROUPS_PACKAGE did not run each of its tests once" "$T/$1.log" \
+  grep -qxF "FAIL: the runs of $GROUPS_PACKAGE did not run each of its tests once" "$T/$1.log" \
     || { cat "$T/$1.log" >&2; fail "control $1: the check did not fail on the count"; }
 }
 
@@ -286,38 +263,68 @@ if ! groups_check healthy; then
   cat "$T/healthy.log" >&2
   fail "control healthy: the check failed"
 fi
-grep -qxF "OK: each of the 5 tests of $GROUPS_PACKAGE ran once: 4 without ^TestFollowed and 1 by it" "$T/healthy.log" \
-  || { cat "$T/healthy.log" >&2; fail "control healthy: the check did not count the five tests"; }
-echo "OK: control 9, a healthy package, passes the check of its two runs with each test counted once"
+grep -qxF "OK: each of the 8 tests of $GROUPS_PACKAGE ran once in 4 groups" "$T/healthy.log" \
+  && grep -qxF "$GROUPS_PACKAGE -run (First|Second)$  count=2" "$T/healthy.log" \
+  || { cat "$T/healthy.log" >&2; fail "control healthy: wrong groups or count"; }
+echo "OK: control 9, a healthy package, passes the check of its four runs with each test counted once"
 
-# 10. A test that neither run runs.
+# 10. A test that no group runs.
 grouped neither
-printf 'package groups\n\nimport "testing"\n\nfunc TestLeftOut(t *testing.T) {}\n' > "$T/neither/left_test.go"
-main_sets_skip neither 'told + "|^TestLeftOut$"'
-names_test neither "FAIL: TestLeftOut of $GROUPS_PACKAGE ran in neither run"
-echo "OK: control 10, a test that neither run runs, fails the check by name"
+cat > "$T/neither/main_test.go" <<'GO'
+package groups
 
-# 11. A test that both runs run.
+import (
+	"flag"
+	"os"
+	"testing"
+)
+
+func TestLeftOut(t *testing.T) {}
+
+func TestMain(m *testing.M) {
+	flag.Parse()
+	skip := flag.Lookup("test.skip")
+	if told := skip.Value.String(); told != "" {
+		if err := skip.Value.Set(told + "|^TestLeftOut$"); err != nil {
+			panic(err)
+		}
+	}
+	os.Exit(m.Run())
+}
+GO
+names_test neither "FAIL: TestLeftOut of $GROUPS_PACKAGE did not run"
+echo "OK: control 10, a test left out of every group, fails the check by name"
+
+# 11. One test matches both the first and last named groups.
 grouped both
-main_sets_skip both '""'
-names_test both "FAIL: TestFollowedThing of $GROUPS_PACKAGE ran 2 times"
-echo "OK: control 11, a test that both runs run, fails the check by name"
+printf '\nfunc TestFollowedSecond(t *testing.T) {}\n' >> "$T/both/groups_test.go"
+names_test both "FAIL: TestFollowedSecond of $GROUPS_PACKAGE ran 2 times"
+echo "OK: control 11, a test in two named groups, fails the check by name"
 
-# 12. A failing test in the second group alone.
+# 12. A failing test in the last group alone.
 module slow "$MODULE"
 mkdir -p "$T/slow/conformance/wire" "$T/slow/internal/resolve" "$T/slow/zzcontrol"
 printf 'package resolve\n' > "$T/slow/internal/resolve/resolve.go"
-printf 'package resolve\n\nimport "testing"\n\nfunc TestPlain(t *testing.T) {}\n\nfunc TestFollowedThing(t *testing.T) { t.Fatal("control: this test fails") }\n' > "$T/slow/internal/resolve/resolve_test.go"
+cat > "$T/slow/internal/resolve/resolve_test.go" <<'GO'
+package resolve
+
+import "testing"
+
+func TestPlain(t *testing.T) {}
+func TestFollowedThing(t *testing.T) {}
+func TestCostFollowsTheSteps(t *testing.T) {}
+func TestWhatRulesShow(t *testing.T) { t.Fatal("control: this test fails") }
+GO
 printf 'package zzcontrol\n' > "$T/slow/zzcontrol/zzcontrol.go"
 printf 'package zzcontrol\n\nimport "testing"\n\nfunc TestPlain(t *testing.T) {}\n' > "$T/slow/zzcontrol/zzcontrol_test.go"
 run slow
 only_package_failed slow "$MODULE/internal/resolve"
-for package in zzcontrol internal/resolve; do
-  grep -qE "^ok[[:space:]]+$MODULE/${package}[[:space:]]" "$T/slow.log" \
-    || { cat "$T/slow.log" >&2; fail "control slow: a run of $package without the failing test did not pass"; }
-done
-grep -qF -- '--- FAIL: TestFollowedThing ' "$T/slow.log" || { cat "$T/slow.log" >&2; fail "control slow: TestFollowedThing did not fail"; }
-echo "OK: control 12, a failing test of the second group, fails the check in internal/resolve alone"
+grep -qE "^ok[[:space:]]+$MODULE/zzcontrol[[:space:]]" "$T/slow.log" \
+  || { cat "$T/slow.log" >&2; fail "control slow: the other package did not pass"; }
+test "$(grep -cE "^ok[[:space:]]+$MODULE/internal/resolve[[:space:]]" "$T/slow.log")" -eq 3 \
+  || { cat "$T/slow.log" >&2; fail "control slow: expected three groups to pass before the failed group"; }
+grep -qF -- '--- FAIL: TestWhatRulesShow ' "$T/slow.log" || { cat "$T/slow.log" >&2; fail "control slow: TestWhatRulesShow did not fail"; }
+echo "OK: control 12, a failing test of the last group, fails the check in internal/resolve alone"
 
 rm -r "$T"
 echo "OK: the twelve controls of the root module check each have their own outcome and no other"
