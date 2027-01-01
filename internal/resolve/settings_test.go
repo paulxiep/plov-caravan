@@ -34,7 +34,7 @@ func TestSettingsOfAUnit(t *testing.T) {
 		plain  = "runtime: docker-compose"
 		stated = plain + ", region: eu"
 		hybrid = stated + ", creds_passthrough: true"
-		cloud  = "runtime: aws, region: eu, default_composition: cloud-managed"
+		cloud  = "runtime: aws, backend: {bucket: b, lock_table: l}, region: eu, default_composition: cloud-managed"
 		local  = "b: {type: bucket}"
 		queue  = "q: {type: queue, composition: cloud-managed}"
 		blob   = "CARAVAN_BLOB_BACKEND =local-fs, "
@@ -82,7 +82,7 @@ func withQueue(resources string) string {
 func TestPeersOfUnits(t *testing.T) {
 	text := head + "entries: {a: {language: go}, b: {path: b, language: go}, c: {}}\nseams: {" +
 		"In: {provider: a, callers: [a]}, Apart: {provider: a, callers: [a]}, Off: {provider: a, callers: [a]}, Across: {provider: b, callers: [a], interface: i}}\n" +
-		"targets: {cloud: {runtime: aws, region: r, seams: {Apart: function, Off: external, Across: container}}, " +
+		"targets: {cloud: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r, seams: {Apart: function, Off: external, Across: container}}, " +
 		"left: {runtime: docker-compose, entries: {b: container}, seams: {Apart: container, Off: external, Across: container}}}\n"
 	r := every(t, loaded(t, text))
 	units := map[string]string{}

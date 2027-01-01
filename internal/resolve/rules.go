@@ -7,7 +7,6 @@ import (
 
 	"github.com/paulxiep/caravan/definition"
 	"github.com/paulxiep/caravan/internal/diag"
-	"github.com/paulxiep/caravan/internal/edit"
 )
 
 // definitionRules are the rules about the definition alone. Each runs once,
@@ -146,11 +145,13 @@ func (c *check) use(entry string, u definition.Use, pointer string) {
 	if isResource {
 		what = "a resource of " + c.typeOf(id, r.Type) + " does not have"
 	}
-	a := advice{rule: "the accesses are " + byType(accesses) + "; a secret has none"}
+	a := advice{rule: "the accesses are " + byType(accesses) + "; a secret has none", fixes: []Fix{settingValue(pointer, id)}}
 	if len(allowed) > 0 {
-		a.fixes = setting(access.pointer, allowed, leadsOf.Access...)
-	} else {
-		a.fixes = []Fix{settingValue(pointer, id, leadsOf.Access...)}
+		a.after = givenAlone(r.Type) + "; access levels are not supported yet"
+	}
+	if c.support.wantedBy(entry, id).alone > 0 {
+		// Another item names it alone.
+		a.fixes, a.after = removing(pointer), ""
 	}
 	c.raise(diag.DefinitionAccessNotAllowed, "", about, access,
 		fmt.Sprintf("%s uses %s with %s, which %s", c.words.the(OfEntry, entry), c.words.name(named.pointer, id),
@@ -406,7 +407,7 @@ func keysOfTypes(c *check) {
 // where another one is written and what is taken out when there is none, and with what
 // another one can lead to.
 func (c *check) variantAdvice(t definition.ResourceType, written, removed string, leads []Lead) advice {
-	a := advice{rule: "the variants are " + byType(variants), fixes: reaching(c.ofEngines(t), setting(written, variants[t], leads...))}
+	a := advice{rule: "the variants are " + byType(variants), fixes: reaching(c.ofEngines(t), setting(written, offered(t), leads...))}
 	if len(a.fixes) == 0 {
 		a.fixes = removing(removed)
 	}
@@ -459,8 +460,7 @@ func idOfSecrets(c *check) {
 		c.raise(diag.DefinitionKeyWithoutEffect, "", Subject{Kind: OfSecret, ID: id, Part: "id"}, p,
 			fmt.Sprintf(`%s does not come from a store, so its "id" cannot act`, c.words.the(OfSecret, id)),
 			advice{rule: `"id" names an entry of a secret store, and acts only where "from" is "store"`,
-				fixes:   append(removing(p.pointer), setting(whole+"/from", []definition.SecretSource{definition.SecretFromStore})...),
-				between: struct{ before, after string }{after: ", whichever says where the secret comes from"}})
+				fixes: removing(p.pointer), after: "; to read the secret from a store is not supported yet"})
 	}
 }
 
@@ -566,34 +566,10 @@ func interfaces(c *check) {
 		// Taking the outside callers from it mends nothing while another needs the
 		// description as well.
 		if w.WithoutSDK == 0 {
-			a.fixes = append(a.fixes, c.insideAlone(id))
+			a.fixes = append(a.fixes, c.fewerCallers(id, ProvidersCode))
 		}
 		c.raise(diag.DefinitionInterfaceRequired, "", Subject{Kind: OfWagon, ID: id, Part: "interface"}, p, message, a)
 	}
-}
-
-// insideAlone is the fix that leaves a wagon only the callers that have its
-// provider's code.
-func (c *check) insideAlone(wagon string) Fix {
-	k, callers := c.outsideKey(wagon)
-	ids, ok := c.inside[k]
-	if !ok {
-		c.work.take(callers.Len())
-		stay := []any{}
-		for id := range callers.All() {
-			if c.facts.entries[id].Code.value == k.home {
-				stay = append(stay, id)
-			}
-		}
-		if c.inside == nil {
-			c.inside = map[outsideKey]any{}
-		}
-		ids = edit.Freeze(stay)
-		c.inside[k] = ids
-	}
-	fix := settingValue(at("seams", wagon, "callers"), ids, leadsOf.CallersInside...)
-	fix.Reaches = c.ofWagon(wagon)
-	return fix
 }
 
 // callersWithoutSDK names the callers of a wagon whose language has no SDK.

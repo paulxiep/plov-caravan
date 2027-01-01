@@ -1,0 +1,15 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [],
+      "rules_without_source": null,
+      "refusals": [
+        {"code": "target.local-engine", "pointer": "/resources/jobs/composition", "severity": "error", "target": "cloud"}
+      ],
+      "refusals_without_source": null
+    }
+  ]
+}

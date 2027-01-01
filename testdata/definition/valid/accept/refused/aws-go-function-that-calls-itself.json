@@ -1,0 +1,7 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {"language": "go"}},
+  "seams": {"Billing": {}},
+  "targets": {"cloud": {"runtime": "aws", "region": "eu-west-1", "backend": {"bucket": "shop-state", "lock_table": "shop-locks"}, "seams": {"Billing": "function"}}}
+}

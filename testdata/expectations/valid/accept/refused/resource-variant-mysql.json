@@ -6,7 +6,10 @@
       "reads": [],
       "rules": [],
       "rules_without_source": null,
-      "refusals": "not yet judged"
+      "refusals": [
+        {"code": "target.resource-property", "pointer": "/resources/db/variant", "severity": "error", "target": "local"}
+      ],
+      "refusals_without_source": null
     }
   ]
 }

@@ -7,14 +7,14 @@ import (
 )
 
 const (
-	inProcess = "targets: {t: {runtime: aws, region: r, entries: {}}}\n"
-	apart     = "targets: {t: {runtime: aws, region: r, entries: {}, seams: {W: external}}}\n"
-	apartHeld = "targets: {t: {runtime: aws, region: r, entries: {b: external}, seams: {W: external}}}\n"
+	inProcess = "targets: {t: {runtime: docker-compose, entries: {}}}\n"
+	apart     = "targets: {t: {runtime: docker-compose, entries: {}, seams: {W: container}}}\n"
+	apartHeld = "targets: {t: {runtime: docker-compose, entries: {b: container}, seams: {W: container}}}\n"
 )
 
 // languageCases are the cases of the rules that read the source tree and of those
-// about languages. None places a container, so that no compose file is needed.
-var languageCases = []inputCase{
+// about languages.
+var languageCases = withServices([]inputCase{
 	{name: "a path that is not there", text: head + "entries: {a: {path: x}}\n" + inProcess, files: []string{"y/go.mod"}, want: []string{"source.path-missing /entries/a/path"}},
 	{name: "a path that is a file", text: head + "entries: {a: {path: x}}\n" + inProcess, files: []string{"x"}, want: []string{"source.path-unreadable /entries/a/path"}},
 	{name: "a path that is there", text: head + "entries: {a: {path: x}}\n" + inProcess, files: []string{"x/y"}},
@@ -34,7 +34,7 @@ var languageCases = []inputCase{
 		want: []string{"language-required /entries/a@t", "language-required /entries/b@t"}},
 	{name: "a caller off the target", text: head + "entries: {a: {path: a}, b: {path: a}}\nseams: {W: {provider: a, callers: [b]}}\n" + apart, files: []string{"a/x"},
 		want: []string{"language-required /entries/a@t"}},
-	{name: "a language that files show", text: head + "entries: {a: {path: a}, b: {path: a}}\nseams: {W: {provider: a}}\n" + apartHeld, files: []string{"a/go.mod"}},
+	{name: "a language that files show", text: head + "entries: {a: {path: a}, b: {path: a}}\nseams: {W: {provider: a}}\n" + apartHeld, files: []string{"a/Cargo.toml"}},
 	{name: "a language that is needed, no tree", text: head + "entries: {a: {path: a}, b: {path: a}}\nseams: {W: {provider: a}}\n" + apartHeld,
 		want: []string{"language-required /entries/a@t", "language-required /entries/b@t"}},
 	{name: "in process, no language is needed", text: head + "entries: {a: {path: a}, b: {path: a}}\nseams: {W: {provider: a}}\n" + inProcess, files: []string{"a/x"}},
@@ -51,11 +51,21 @@ var languageCases = []inputCase{
 	{name: "no SDK and no wagon", text: head + "entries: {a: {path: a, language: go}, b: {path: a, language: c++}}\nseams: {W: {provider: a, callers: []}}\n" + inProcess},
 	{name: "a time zone and a schedule", text: head + "entries: {a: {triggers: [{cron: {schedule: '@daily', path: /t}}, {cron: {schedule: '0 9 * * 1', path: /u, timezone: europe/paris}}, {cron: {schedule: '0 9 * * 1', path: /v, timezone: Mars/Base}}]}}\n" + inProcess,
 		want: []string{"cron-schedule /entries/a/triggers/0/cron/schedule", "cron-timezone /entries/a/triggers/1/cron/timezone", "cron-timezone /entries/a/triggers/2/cron/timezone"}},
+})
+
+const bothServices = "services: {a: {image: x}, b: {image: x}}\n"
+
+// withServices gives each case a compose file with the services of a and b.
+func withServices(cases []inputCase) []inputCase {
+	for i := range cases {
+		cases[i].compose = bothServices
+	}
+	return cases
 }
 
 func TestLanguageFact(t *testing.T) {
 	d := loaded(t, head+"entries: {stated: {path: x, language: rust}, shown: {path: x}, none: {}, outside: {path: ../x}}\n"+inProcess)
-	in := inputCase{files: []string{"x/Cargo.toml"}}.inputs()
+	in := inputCase{compose: bothServices, files: []string{"x/Cargo.toml"}}.inputs()
 	r := Check(d, in, EveryTarget())
 	for id, want := range map[string]Fact[string]{
 		"stated":  known("rust", Origin{"/entries/stated/language", true}),
@@ -79,7 +89,7 @@ func TestPathsThatCannotBeRead(t *testing.T) {
 		"with Open alone": openAlone{shutting{&noting{files: tree}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			same(t, told(Check(d, Inputs{Source: source}, EveryTarget()).Findings), want)
+			same(t, told(Check(d, Inputs{Compose: composeFor(d), Source: source}, EveryTarget()).Findings), want)
 		})
 	}
 }
@@ -98,7 +108,7 @@ func (s shutting) Open(name string) (fs.File, error) {
 func TestPathsAreReadOnce(t *testing.T) {
 	tree := &noting{files: fstest.MapFS{"x/go.mod": {}}}
 	d := loaded(t, head+"entries: {a: {path: x}, b: {path: ./x}, c: {path: ../x}, d: {}}\n"+inProcess)
-	same(t, told(Check(d, Inputs{Source: tree}, EveryTarget()).Findings), nil)
+	same(t, told(Check(d, Inputs{Compose: composeFor(d), Source: tree}, EveryTarget()).Findings), nil)
 	once := len(tree.made)
 	alone := &noting{files: tree.files}
 	readSource(alone, "x")
@@ -114,14 +124,14 @@ func TestHintOfTimezone(t *testing.T) {
 		"Mars/Base":    `write the name of a time zone, such as "Europe/Paris" or "UTC"`,
 	} {
 		d := loaded(t, head+"entries: {a: {triggers: [{cron: {schedule: '0 9 * * 1', path: /v, timezone: "+zone+"}}]}}\n"+inProcess)
-		if r := Check(d, Inputs{}, EveryTarget()); len(r.Findings) != 1 || r.Findings[0].Diagnostic.Hint != want {
+		if r := every(t, d); len(r.Findings) != 1 || r.Findings[0].Diagnostic.Hint != want {
 			t.Errorf("%s: %s", zone, r.Diagnostics.Text())
 		}
 	}
 	// The right spelling tells what was written, so a definition changed since does not say it.
 	d := loaded(t, head+"entries: {a: {triggers: [{cron: {schedule: '0 9 * * 1', path: /v, timezone: europe/paris}}]}}\n"+inProcess)
 	d.Name = "other"
-	if hint := Check(d, Inputs{}, EveryTarget()).Diagnostics[0].Hint; hint != `write the name of a time zone, such as "Europe/Paris" or "UTC"` {
+	if hint := every(t, d).Diagnostics[0].Hint; hint != `write the name of a time zone, such as "Europe/Paris" or "UTC"` {
 		t.Errorf("got %s", hint)
 	}
 }

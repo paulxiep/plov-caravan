@@ -66,8 +66,8 @@ func TestHintsOfPorts(t *testing.T) {
 						// The words ask for a port of the service. Another one is refused where it is stated.
 						other := fix
 						other.Edits = []edit.Edit{fix.Edits[0].With(json.Number("9999"))}
-						if err := follow(t, text, in, r.Findings[0], other); err == nil || !strings.Contains(err.Error(), "does not announce") || !strings.Contains(err.Error(), "the service does not have it") || !strings.Contains(fix.Choice.What, "the service's ports") {
-							t.Errorf("9999, for %s: %v", fix.Choice.What, err)
+						if err := follow(t, text, in, r.Findings[0], other); err == nil || !strings.Contains(err.Error(), "does not announce") || !strings.Contains(err.Error(), "the service does not have it") || !strings.Contains(fix.choice(0).What, "the service's ports") {
+							t.Errorf("9999, for %s: %v", fix.choice(0).What, err)
 						}
 					}
 					fix.Edits = []edit.Edit{fix.Edits[0].With(json.Number(c.choice))}
@@ -266,9 +266,9 @@ func TestBudgetOfPorts(t *testing.T) {
 // is not settled in this version, so nothing asks for the service. This holds what is
 // checked today.
 func TestProviderWithoutAServiceOnAWS(t *testing.T) {
-	text := head + "entries: {a: {language: go}, b: {}}\nseams: {W: {provider: a, callers: []}}\n" +
-		"targets: {cloud: {runtime: aws, region: r, entries: {b: external}, seams: {W: container}}}\n"
-	in := inputCase{compose: "services: {unrelated: {image: x}}\n"}.inputs()
+	text := head + "entries: {a: {language: rust}, b: {}}\nseams: {W: {provider: a, callers: []}}\n" +
+		"targets: {cloud: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r, entries: {b: container}, seams: {W: container}}}\n"
+	in := inputCase{compose: "services: {b: {image: x}, unrelated: {image: x}}\n"}.inputs()
 	same(t, told(Check(loaded(t, text), in, EveryTarget()).Findings), nil)
 	// Without any compose file one is asked for.
 	same(t, told(Check(loaded(t, text), Inputs{}, EveryTarget()).Findings), []string{"compose.required /targets/cloud@cloud"})

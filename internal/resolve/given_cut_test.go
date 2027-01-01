@@ -34,7 +34,7 @@ func givenOrder(a, b Finding) int {
 // The findings about settings stand among those of the rules, in one order, each with its
 // target and what it is about.
 func TestGivenFindingsInOneOrder(t *testing.T) {
-	text := givenMeeting + "targets: {b: {runtime: docker-compose}, c: {runtime: docker-compose, creds_passthrough: true}, a: {runtime: docker-compose}, d: {runtime: docker-compose, entries: {web: inproc}}}\n"
+	text := givenMeeting + "targets: {b: {runtime: docker-compose}, c: {runtime: docker-compose, backend: {bucket: b, lock_table: l}, creds_passthrough: true}, a: {runtime: docker-compose}, d: {runtime: docker-compose, entries: {web: inproc}}}\n"
 	text = strings.Replace(text, "entries: {web: inproc}", "entries: {}, seams: {No: container}", 1)
 	text = strings.Replace(text, "refunds: {type: queue,", "sessions: {type: cache, settings: {host: X}}, refunds: {type: queue,", 1)
 	r := givenOf(t, text)

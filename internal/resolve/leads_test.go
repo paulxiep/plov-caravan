@@ -40,6 +40,10 @@ var leadCases = slices.Concat([]inputCase{
 		compose: "services: {a: {image: x}, b: {image: x}}\n"},
 	{name: "a language of the author's choice", text: head + "entries: {a: {path: a}, b: {path: a, language: go}}\nseams: {W: {provider: b, callers: [a]}}\n" + apartOf("a: external", "W: container"),
 		compose: "services: {b: {image: x}}\n"},
+	{name: "two local buckets of one name, once one is no longer managed", text: head + "entries: {c: {uses: [x_y, x-y]}}\nresources: {x_y: {type: bucket, composition: cloud-managed}, x-y: {type: bucket}}\n" +
+		"targets: {t: {" + onCompose + "}}\n"},
+	{name: "a name that only the local bucket gives", text: head + "entries: {c: {uses: [a, b, k]}}\nresources: {a: {type: bucket, composition: cloud-managed, settings: {endpoint: SAME}}, b: {type: bucket}, k: {type: cache, settings: {url: SAME}}}\n" +
+		"targets: {t: {" + onCompose + "}}\n"},
 	{name: "engines with the names of wagons", text: head + "entries: {c: {language: go}}\nresources: {q: {type: cache, variant: minio}, r: {type: cache}}\nseams: {Redis: {callers: []}}\n" +
 		"targets: {t: {" + onCompose + ", default_composition: cloud-managed, composition: {q: oss-local}, seams: {Redis: container}}, u: {" + onCompose + ", default_composition: cloud-managed, composition: {r: {mode: oss-local, variant: minio}}, seams: {Redis: container}}}\n",
 		compose: alone},
@@ -57,6 +61,7 @@ var leadCases = slices.Concat([]inputCase{
 		"targets: {t: {" + onCompose + ", composition: {no: cloud-managed}, seams: {Redis: container}}}\n", compose: including},
 },
 	settingCases,
+	refusedCases,
 	from(shutting{&noting{files: fstest.MapFS{"here/x": {}, "shut/x": {}, "go/go.mod": {}, "two/go.mod": {}, "two/Cargo.toml": {}}}},
 		withAndWithout("a path of other code", "entries: {a: {path: gone}, b: {path: gone, language: go}, c: {path: here, language: go}, d: {path: gone, language: python}}\n"+
 			"seams: {V: {provider: a, callers: [c], interface: i, service_name: s}, W: {provider: a, callers: [b]}, X: {provider: c, callers: [], service_name: s}}\n"+
@@ -105,7 +110,7 @@ var settingCases = []inputCase{
 	{name: "a key that becomes an entry with two settings", text: head + "entries: {c: {uses: [k, l]}}\n" + twoSecrets + apartOf("no: container", ""), compose: alone},
 	{name: "a key that becomes an entry with the name of a wagon", text: head + "entries: {a: {}, c: {path: c, language: go}}\nseams: {W: {provider: c, callers: [], service_name: a}}\n" + apartOf("no: external", "W: container"), compose: alone},
 	{name: "a key that becomes a wagon with two settings", text: head + "entries: {c: {language: go, uses: [k, l]}}\n" + twoSecrets + "seams: {W: {}}\n" + apartOf("", "No: container"), compose: alone},
-	{name: "a wagon placed with two settings", text: head + "entries: {c: {language: go, uses: [k, l]}}\n" + twoSecrets + "seams: {W: {}}\n" + apartOf("", "W: function"), compose: alone},
+	{name: "a wagon placed with two settings", text: head + "entries: {c: {language: rust, uses: [k, l]}}\n" + twoSecrets + "seams: {W: {}}\n" + apartOf("", "W: function"), compose: alone},
 
 	{name: "a provider with two settings", text: head + "entries: {a: {path: a, language: go}, c: {path: c, language: go, uses: [k, l]}}\n" + twoSecrets +
 		"seams: {W: {provider: no, callers: [c]}}\n" + apartOf("", "W: container"), compose: alone},
@@ -245,7 +250,7 @@ func TestLeadOnEveryTarget(t *testing.T) {
 // variable leaves open which it has, one that the file does not show.
 func TestChosenPort(t *testing.T) {
 	in := inputCase{compose: "services: {a/b: {image: x, expose: ['${P}', '81-90', 80]}}\n"}.inputs()
-	f := Fix{Edits: []edit.Edit{{Action: edit.Set, Pointer: "/entries/a~1b/triggers/0/http/port", Choose: true}}, Choice: Choice{What: "the port"}}
+	f := Fix{Edits: []edit.Edit{{Action: edit.Set, Pointer: "/entries/a~1b/triggers/0/http/port", Choose: true}}, Choices: listOf(Choice{What: "the port"})}
 	got := tried(t, in, f)
 	if len(got) != 2 || got[0].Edits[0].Value != json.Number("81") || got[1].Edits[0].Value != json.Number("9000") || got[0].Edits[0].Choose {
 		t.Errorf("got %+v", got)
@@ -303,7 +308,7 @@ func TestLeadOfAnotherWagonsCallers(t *testing.T) {
 // A text that a fix writes and that is no id, such as a placement, is not taken for the
 // id of a thing whose id is the same word.
 func TestLeadOfWhatIsNoID(t *testing.T) {
-	text := head + "entries: {a: {language: go}, container: {}}\nseams: {W: {provider: a, callers: []}, X: {provider: container, callers: []}}\n" +
+	text := head + "entries: {a: {language: rust}, container: {}}\nseams: {W: {provider: a, callers: []}, X: {provider: container, callers: []}}\n" +
 		"targets: {t: {" + onCompose + ", seams: {W: function}}}\n"
 	from, about, fixes := fixesOf(t, text, inputCase{compose: "services: {a: {image: x}, container: {image: x}}\n"}.inputs(), "definition.placement-not-legal")
 	i := slices.IndexFunc(fixes, func(f Fix) bool { return f.Edits[0].Value == "container" })
@@ -319,12 +324,13 @@ func TestLeadOfWhatIsNoID(t *testing.T) {
 // A default target brings what a check of that target finds, and nothing else.
 func TestLeadOfASelectedTarget(t *testing.T) {
 	for name, line := range map[string]string{"definition.target-required": "", "definition.unknown-target": "default_target: no\n"} {
-		text := head + line + "entries: {a: {}}\ntargets: {t: {runtime: aws, entries: {}}, u: {runtime: aws, region: r, entries: {}}}\n"
-		from := startWith(t, text, Inputs{}, OneTarget(""))
+		text := head + line + "entries: {a: {}}\ntargets: {t: {runtime: docker-compose, backend: {bucket: b, lock_table: l}, entries: {}}, u: {runtime: docker-compose, region: r, entries: {}}}\n"
+		in := inputCase{compose: "services: {other: {image: x}}\n"}.inputs()
+		from := startWith(t, text, in, OneTarget(""))
 		if len(from.found) != 1 || from.found[0].Code.String() != name || len(from.found[0].Fixes) != 1 {
 			t.Fatalf("%s: got %q", name, told(from.found))
 		}
-		about, fixes := from.found[0], tried(t, Inputs{}, from.found[0].Fixes[0])
+		about, fixes := from.found[0], tried(t, in, from.found[0].Fixes[0])
 		if len(fixes) != 2 {
 			t.Fatalf("%s: %d targets to choose", name, len(fixes))
 		}
@@ -343,7 +349,7 @@ func TestLeadOfASelectedTarget(t *testing.T) {
 		quiet.Leads = List[Lead]{}
 		refusedFor(t, from.follow(t, about, quiet, nil), "definition.region-required")
 		// On the target that is selected, and about the definition.
-		refusedFor(t, from.followAnyEdits(t, about, with(fixes[1], "/targets/u/entries/a", "container"), nil), "compose.required", `"u"`)
+		refusedFor(t, from.followAnyEdits(t, about, with(fixes[1], "/targets/u/entries/a", "container"), nil), "compose.service-missing", `"u"`)
 		refusedFor(t, from.followAnyEdits(t, about, with(fixes[1], "/entries/a/uses", []any{"no"}), nil), "definition.unknown-reference", "{entry a uses no}")
 		// On the target that is not selected, which the call does not check.
 		refusedFor(t, from.followAnyEdits(t, about, with(fixes[1], "/targets/t/seams", map[string]any{"V": "container"}), nil), "with every target checked", `"t"`)
@@ -357,24 +363,25 @@ func TestMoves(t *testing.T) {
 	set := func(pointer string, v any) edit.Edit { return edit.Edit{Action: edit.Set, Pointer: pointer, Value: v} }
 	const gone = "gone"
 	for _, c := range []struct {
-		name  string
-		edits []edit.Edit
-		want  map[string]string
+		name    string
+		renames bool
+		edits   []edit.Edit
+		want    map[string]string
 	}{
-		{"an item is taken out", []edit.Edit{remove("/entries/a/uses/1")}, map[string]string{
+		{"an item is taken out", false, []edit.Edit{remove("/entries/a/uses/1")}, map[string]string{
 			"/entries/a/uses/0": "/entries/a/uses/0", "/entries/a/uses/1": gone, "/entries/a/uses/2": "/entries/a/uses/1", "/entries/a/uses/3/access": "/entries/a/uses/2/access",
 			"/entries/a/uses": "/entries/a/uses", "/entries/a/triggers/1": "/entries/a/triggers/1", "": ""}},
-		{"two items are taken out", []edit.Edit{remove("/entries/a/uses/2"), remove("/entries/a/uses/0")}, map[string]string{
+		{"two items are taken out", false, []edit.Edit{remove("/entries/a/uses/2"), remove("/entries/a/uses/0")}, map[string]string{
 			"/entries/a/uses/1": "/entries/a/uses/0", "/entries/a/uses/3": "/entries/a/uses/1", "/entries/a/uses/2": gone}},
-		{"the first trigger is taken out", []edit.Edit{remove("/entries/a/triggers/0")}, map[string]string{
+		{"the first trigger is taken out", false, []edit.Edit{remove("/entries/a/triggers/0")}, map[string]string{
 			"/entries/a/triggers/1/http/port": "/entries/a/triggers/0/http/port", "/entries/a/triggers/0/http": gone}},
-		{"a member gets another name", []edit.Edit{remove("/targets/t/composition/no"), set("/targets/t/composition/a", edit.Freeze(map[string]any{"variant": "redis"}))}, map[string]string{
+		{"a member gets another name", true, []edit.Edit{remove("/targets/t/composition/no"), set("/targets/t/composition/a", edit.Freeze(map[string]any{"variant": "redis"}))}, map[string]string{
 			"/targets/t/composition/no": "/targets/t/composition/a", "/targets/t/composition/no/variant": "/targets/t/composition/a/variant", "/targets/t/composition/nor": "/targets/t/composition/nor"}},
-		{"a member is taken out, and another one set", []edit.Edit{remove("/targets/t/composition/no"), set("/targets/t/composition/a", "oss-local")}, map[string]string{
+		{"a member is taken out, and another one set", false, []edit.Edit{remove("/targets/t/composition/no"), set("/targets/t/composition/a", "oss-local")}, map[string]string{
 			"/targets/t/composition/no": gone, "/targets/t/composition/no/variant": gone, "/targets/t/composition/a10": "/targets/t/composition/a10"}},
-		{"a value is replaced", []edit.Edit{set("/entries/a/uses/1", "x")}, map[string]string{"/entries/a/uses/1": "/entries/a/uses/1", "/entries/a/uses/2": "/entries/a/uses/2"}},
+		{"a value is replaced", false, []edit.Edit{set("/entries/a/uses/1", "x")}, map[string]string{"/entries/a/uses/1": "/entries/a/uses/1", "/entries/a/uses/2": "/entries/a/uses/2"}},
 	} {
-		moved := moves(tree, c.edits)
+		moved := moves(tree, Fix{Renames: c.renames, Edits: c.edits})
 		for from, want := range c.want {
 			got, stays := moved(from)
 			if !stays {

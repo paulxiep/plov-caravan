@@ -8,7 +8,8 @@
         {"code": "definition.unknown-reference", "pointer": "/seams/Billing/provider", "severity": "error", "target": null}
       ],
       "rules_without_source": null,
-      "refusals": "not yet judged"
+      "refusals": [],
+      "refusals_without_source": null
     }
   ]
 }

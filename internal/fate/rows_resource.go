@@ -2,6 +2,7 @@ package fate
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/paulxiep/caravan/internal/diag"
 	"github.com/paulxiep/caravan/internal/edit"
@@ -249,7 +250,15 @@ const (
 func removingByID(then string) func(*file, hit) advice {
 	return func(f *file, h hit) advice {
 		a := do(removing(h.place, "remove it", asQuoted("", h.key)))
-		a.after = phraseOf(": the format has nothing in its place, and " + then + ", which it did not before")
+		without := ""
+		runtime := ""
+		if strings.HasPrefix(h.pointer(), "/targets/") {
+			runtime = runtimeOf(f.targetOf(h))
+		}
+		if runtime == fargate || runtime == aws {
+			without = `; an "aws" target runs no local engine, so a resource there is to be "cloud-managed"`
+		}
+		a.after = phraseOf(": the format has nothing in its place, and " + then + ", which it did not before" + without)
 		return a
 	}
 }

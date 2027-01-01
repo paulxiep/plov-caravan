@@ -133,6 +133,10 @@ type WagonFacts struct {
 	// WithoutSDK is how many callers are written in a language with no SDK. It is 0
 	// when Relation is not known.
 	WithoutSDK int
+	// WithoutLanguage is how many callers have a language that is not known. With any,
+	// NeedsInterface can be false and the wagon need its interface all the same. It is 0 when
+	// Relation is not known.
+	WithoutLanguage int
 	// NeedsInterface says that the wagon must state its interface: a caller is
 	// outside the provider's code, or is written in a language with no SDK. It is
 	// decided by the callers.
@@ -197,6 +201,7 @@ type Facts struct {
 	codeSets   map[CodeSet][]string           // the entries of each, sorted
 	withoutSDK []string                       // the entries in a language with no SDK, sorted
 	unspoken   []string                       // the entries whose language nothing says, sorted
+	languages  int                            // how many entries have a language that is known
 	stated     map[definition.Composition]int // how many resources state each, "" for none
 }
 
@@ -290,6 +295,9 @@ func deriveFacts(d *definition.Definition, source fs.FS, w *work) *Facts {
 			ties:      tiesOf(d, e),
 		}
 		facts.Language, facts.lacks = languageOf(id, e, found)
+		if facts.lacks == languageKnown {
+			f.languages++
+		}
 		if facts.withoutSDK() {
 			f.withoutSDK = append(f.withoutSDK, id)
 		}
@@ -423,10 +431,14 @@ func (f *Facts) wagonFacts(d *definition.Definition, id string) WagonFacts {
 	if callers.every {
 		w.Outside = len(f.entryIDs) - len(f.codeSets[home])
 		w.WithoutSDK = len(f.withoutSDK)
+		w.WithoutLanguage = len(f.entryIDs) - f.languages
 	} else {
 		for _, caller := range callers.ids {
 			if f.entries[caller].withoutSDK() {
 				w.WithoutSDK++
+			}
+			if f.entries[caller].lacks != languageKnown {
+				w.WithoutLanguage++
 			}
 			if f.entries[caller].Code.value != home {
 				w.Outside++

@@ -144,10 +144,10 @@ func (m making) files() []string {
 	return nil
 }
 
-// TestEveryFixOfAnyDefinition makes definitions at random, and does what every hint
+// TestFollowedFixesOfAnyDefinition makes definitions at random, and does what every hint
 // about them says. Each fix mends what it is for, and leads to nothing that it does not
 // announce.
-func TestEveryFixOfAnyDefinition(t *testing.T) {
+func TestFollowedFixesOfAnyDefinition(t *testing.T) {
 	const definitions, shards = 2000, 8
 	made, selecting := 0, 0
 	codes, failed := map[string]int{}, map[string]bool{}

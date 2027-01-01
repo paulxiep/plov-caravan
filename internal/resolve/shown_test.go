@@ -469,14 +469,16 @@ func TestSharedTwin(t *testing.T) {
 	if twin.Definition == nil {
 		t.Fatal(found.Text())
 	}
+	refused := []string{"target.access-level /entries/a/uses/0/access@local", "target.access-level /entries/b/uses/0/access@local"}
 	one, other := every(t, twin.Definition), every(t, yaml)
 	permittedDifferences(t, "a shared list", one, other)
+	one, other = whatElse(t, one, refused...), whatElse(t, other, refused...)
 	if len(other.Findings) != 2 {
 		t.Fatalf("got %s", other.Diagnostics.Text())
 	}
 	for i := range other.Findings {
 		a, b := one.Findings[i].Diagnostic, other.Findings[i].Diagnostic
-		if !strings.Contains(a.Message, `"read"`) || !strings.HasPrefix(a.Hint, "write ") || strings.Contains(b.Message, "read") || strings.HasPrefix(b.Hint, "write ") {
+		if !strings.Contains(a.Message, `"read"`) || !strings.HasPrefix(a.Hint, "name it alone, with no access") || strings.Contains(b.Message, "read") || strings.HasPrefix(b.Hint, "name it alone") {
 			t.Errorf("as JSON %s\nas YAML %s", a.Text(), b.Text())
 		}
 	}
@@ -493,11 +495,11 @@ func TestWithheldByRules(t *testing.T) {
 		{"the id of a secret is said, and what is below it is not",
 			head + "entries: {a: {}}\nsecrets: {stripe: {from: env, id: hunter-two}}\n" + target,
 			"/secrets/stripe/id", `the secret "stripe" does not come from a store, so its "id" cannot act`,
-			`remove "id", or state "from" as "store", whichever says where the secret comes from`},
+			`remove "id"; to read the secret from a store is not supported yet`},
 		{"an id of a secret that an alias writes",
 			"caravan: \"0.1\"\nname: &n hunter-two\nentries: {a: {}}\nsecrets: {*n : {from: env, id: x}}\n" + target,
 			"/secrets", `a secret does not come from a store, so its "id" cannot act`,
-			`remove "id", or state "from" as "store", whichever says where the secret comes from`},
+			`remove "id"; to read the secret from a store is not supported yet`},
 		{"an ordinary field",
 			cron("europe/paris", ""), "/entries/a/triggers/0/cron/timezone",
 			`trigger 1 of the entry "a" has the time zone "europe/paris", which is not a known one`, `write "Europe/Paris"`},
@@ -520,6 +522,9 @@ func TestWithheldByRules(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := every(t, loaded(t, c.text))
+			if strings.Contains(c.text, "cron:") {
+				r = whatElse(t, r, "target.cron /entries/a/triggers/0/cron@local")
+			}
 			if len(r.Diagnostics) != 1 {
 				t.Fatalf("got %s", r.Diagnostics.Text())
 			}

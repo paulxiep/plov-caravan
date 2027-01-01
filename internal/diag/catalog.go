@@ -155,6 +155,33 @@ var (
 	SettingsUnknownDetail = entry("settings", "unknown-detail", SeverityError, "a resource names a setting for a detail that its type does not have")
 )
 
+// The area "target": what a definition asks of a target that Caravan does not do there. Most of it is not supported yet,
+// and the rest is what the kind of the target does not have.
+var (
+	TargetExternal            = entry("target", "external", SeverityError, "an entry or a seam is placed outside of what Caravan runs, which is not supported yet")
+	TargetSecretStore         = entry("target", "secret-store", SeverityError, "a secret comes from a secret store, which is not supported yet")
+	TargetSecretNotDelivered  = entry("target", "secret-not-delivered", SeverityError, "an entry uses a secret on a target that does not deliver secrets yet")
+	TargetAccessLevel         = entry("target", "access-level", SeverityError, "an entry asks for an access to a resource, and access levels are not supported yet")
+	TargetHTTPTrigger         = entry("target", "http-trigger", SeverityError, "an http trigger on a target that does not support one yet")
+	TargetSingleton           = entry("target", "singleton", SeverityError, "an entry of which one instance may run, on a target that does not see to it yet")
+	TargetVolume              = entry("target", "volume", SeverityError, "a volume, which is not supported yet")
+	TargetCron                = entry("target", "cron", SeverityError, "a cron trigger, which is not supported yet")
+	TargetKV                  = entry("target", "kv", SeverityError, "a kv resource, which is not supported yet")
+	TargetQueueBatch          = entry("target", "queue-batch", SeverityError, "a queue trigger takes several messages at a time, which is not supported yet")
+	TargetPythonProviderApart = entry("target", "python-provider-apart", SeverityError, "a seam with a Python provider is placed apart from its callers, which is not supported yet")
+	TargetProviderApart       = entry("target", "provider-apart", SeverityError, "a seam is placed in a container, which is not supported yet for the language of its provider")
+	TargetFunctionProvider    = entry("target", "function-provider", SeverityError, "a seam is placed as a function, and the SDK of its provider cannot run it as one")
+	TargetAcrossCodeSets      = entry("target", "across-code-sets", SeverityError, "a seam that is placed apart has a caller with other code or states its interface, which is not supported yet")
+	TargetProviderNoSDK       = entry("target", "provider-no-sdk", SeverityError, "a seam is placed apart, which is not supported yet for a provider in a language with no SDK")
+	TargetFunctionCaller      = entry("target", "function-caller", SeverityError, "a seam is placed as a function, and the SDK of a caller cannot call one")
+	TargetCallerNoSDK         = entry("target", "caller-no-sdk", SeverityError, "a seam is placed apart, which is not supported yet for a caller in a language with no SDK")
+	TargetLocalEngine         = entry("target", "local-engine", SeverityError, "a resource has a local engine on a target that runs none")
+	TargetNoEntry             = entry("target", "no-entry", SeverityError, "a target that needs an entry has none")
+	TargetSelectorConflict    = entry("target", "selector-conflict", SeverityError, "one process uses two queues or two buckets that need different values of one setting")
+	TargetResourceProperty    = entry("target", "resource-property", SeverityError, "a resource states a property that no target applies yet")
+	TargetStateBackend        = entry("target", "state-backend-required", SeverityError, "a target states no backend, and keeping its state in a local file is not supported yet")
+)
+
 // catalog lists every code, the reserved ones included. The codes of an area stand
 // together; those of "wagons" are in the order of its contract's table.
 var catalog = []Code{
@@ -239,6 +266,28 @@ var catalog = []Code{
 	ComposeUndecided,
 	SettingsCollision,
 	SettingsUnknownDetail,
+	TargetExternal,
+	TargetSecretStore,
+	TargetSecretNotDelivered,
+	TargetAccessLevel,
+	TargetHTTPTrigger,
+	TargetSingleton,
+	TargetVolume,
+	TargetCron,
+	TargetKV,
+	TargetQueueBatch,
+	TargetPythonProviderApart,
+	TargetProviderApart,
+	TargetFunctionProvider,
+	TargetAcrossCodeSets,
+	TargetProviderNoSDK,
+	TargetFunctionCaller,
+	TargetCallerNoSDK,
+	TargetLocalEngine,
+	TargetNoEntry,
+	TargetSelectorConflict,
+	TargetResourceProperty,
+	TargetStateBackend,
 }
 
 // areas lists the areas a code can belong to. An area may hold no code yet.

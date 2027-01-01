@@ -1,0 +1,17 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "definition.access-not-allowed", "pointer": "/entries/worker/uses/0/access", "severity": "error", "target": null},
+        {"code": "definition.cron-schedule", "pointer": "/entries/worker/triggers/0/cron/schedule", "severity": "error", "target": null},
+        {"code": "definition.cron-timezone", "pointer": "/entries/worker/triggers/1/cron/timezone", "severity": "error", "target": null}
+      ],
+      "rules_without_source": null,
+      "refusals": [],
+      "refusals_without_source": null
+    }
+  ]
+}

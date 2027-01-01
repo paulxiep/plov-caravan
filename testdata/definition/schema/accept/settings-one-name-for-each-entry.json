@@ -6,5 +6,5 @@
     "orders": {"type": "queue", "composition": "cloud-managed", "settings": {"url": "INBOX"}},
     "returns": {"type": "queue", "composition": "cloud-managed", "settings": {"url": "INBOX"}}
   },
-  "targets": {"local": {"runtime": "docker-compose", "entries": {"api": "container"}}, "cloud": {"runtime": "aws", "region": "eu-west-1"}}
+  "targets": {"local": {"runtime": "docker-compose", "entries": {"api": "container"}}, "cloud": {"runtime": "aws", "region": "eu-west-1", "backend": {"bucket": "shop-state", "lock_table": "shop-locks"}}}
 }

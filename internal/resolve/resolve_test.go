@@ -28,8 +28,14 @@ func builtOf(t *testing.T, r Result, target string) *Resolved {
 func TestWholeResult(t *testing.T) {
 	d := loaded(t, head+"entries: {a: {path: ./code/, language: go, uses: [s], triggers: [{queue: {from: q, batch: 5}}]}, web: {}, out: {triggers: [{queue: {from: q}}]}}\n"+
 		"resources: {q: {type: queue}, d: {type: db.sql, database: main}}\nsecrets: {s: {from: store, id: x}, t: {}}\nseams: {W: {provider: a, callers: [a, web], interface: i}, V: {provider: a, callers: []}}\n"+
-		"targets: {t: {runtime: aws, region: r, default_composition: cloud-managed, entries: {a: container, out: external}, seams: {W: container, V: container}}}\n")
-	got, err := json.Marshal(resolvedOf(t, every(t, d), "t"))
+		"targets: {t: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r, default_composition: cloud-managed, entries: {a: container, out: external}, seams: {W: container, V: container}}}\n")
+	// Much of it is not supported yet, and the result is built all the same.
+	r := every(t, d)
+	same(t, told(r.Findings), []string{
+		"target.across-code-sets /targets/t/seams/W@t", "target.external /targets/t/entries/out@t", "target.provider-apart /targets/t/seams/V@t",
+		"target.provider-apart /targets/t/seams/W@t", "target.queue-batch /entries/a/triggers/0/queue/batch@t", "target.secret-store /secrets/s/from@t",
+	})
+	got, err := json.Marshal(builtOf(t, r, "t"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,15 +62,15 @@ func TestWholeResult(t *testing.T) {
 // An error of one target leaves the result of another as it is, and one of the definition
 // leaves none.
 func TestUsable(t *testing.T) {
-	const targets = "targets: {good: {runtime: aws, region: r}, bad: {runtime: aws}}\n"
+	const targets = "targets: {good: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r}, bad: {runtime: aws, backend: {bucket: b, lock_table: l}}}\n"
 	for _, c := range []struct {
 		name, text string
 		good, bad  bool
 	}{
-		{"no fault", "entries: {a: {}}\ntargets: {good: {runtime: aws, region: r}, bad: {runtime: aws, region: r}}\n", true, true},
+		{"no fault", "entries: {a: {}}\ntargets: {good: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r}, bad: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r}}\n", true, true},
 		{"a fault of a target", "entries: {a: {}}\n" + targets, true, false},
 		{"a fault of the definition", "entries: {a: {}}\nresources: {a: {type: cache, composition: cloud-managed}}\n" + targets, false, false},
-		{"a warning", "entries: {a: {language: kotlin}, b: {language: go}}\nseams: {W: {provider: a, callers: [], interface: i}}\ntargets: {good: {runtime: aws, region: r, seams: {W: container}}, bad: {runtime: aws}}\n", true, false},
+		{"a warning", "entries: {a: {language: kotlin}, b: {language: go}}\nseams: {W: {provider: a, callers: []}}\ntargets: {good: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r, seams: {W: inproc}}, bad: {runtime: aws, backend: {bucket: b, lock_table: l}}}\n", true, false},
 	} {
 		r := every(t, loaded(t, head+c.text))
 		_, good := r.Resolved("good")
@@ -85,14 +91,18 @@ func TestUsable(t *testing.T) {
 }
 
 func TestLacks(t *testing.T) {
-	for _, c := range []struct{ text, want string }{
-		{"entries: {a: {}}\nresources: {b: {type: bucket}, k: {type: kv}, m: {type: db.sql, variant: mysql}}\ntargets: {t: {runtime: aws, region: r}}\n",
-			"[{{resource b } 1} {{resource k } 2} {{resource m } 1} {{resource m } 3}]"},
-		{"entries: {a: {uses: [q, r]}, b: {uses: [q]}}\nresources: {q: {type: queue}, r: {type: queue, composition: cloud-managed}}\n" + composeOnly, "[{{entry a queue} 4}]"},
-		{"entries: {a: {path: a, language: go}, b: {path: b, language: go}}\nseams: {W: {provider: a, callers: [b], interface: i}}\ntargets: {t: {runtime: aws, region: r, entries: {b: container}, seams: {W: container}}}\n",
-			"[{{wagon W } 5}]"},
+	for _, c := range []struct {
+		text, want string
+		refused    []string
+	}{
+		{"entries: {a: {}}\nresources: {b: {type: bucket}, k: {type: kv}, m: {type: db.sql, variant: mysql}}\ntargets: {t: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r}}\n",
+			"[{{resource b } 1} {{resource k } 2} {{resource m } 1} {{resource m } 3}]",
+			[]string{"target.local-engine /resources/b@t", "target.kv /resources/k/type@t", "target.local-engine /resources/m@t", "target.resource-property /resources/m/variant@t"}},
+		{"entries: {a: {uses: [q, r]}, b: {uses: [q]}}\nresources: {q: {type: queue}, r: {type: queue, composition: cloud-managed}}\n" + composeOnly, "[{{entry a queue} 4}]", []string{"target.selector-conflict /entries/a@t"}},
+		{"entries: {a: {path: a, language: go}, b: {path: b, language: go}}\nseams: {W: {provider: a, callers: [b], interface: i}}\ntargets: {t: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r, entries: {b: container}, seams: {W: container}}}\n",
+			"[{{wagon W } 5}]", []string{"target.across-code-sets /targets/t/seams/W@t", "target.provider-apart /targets/t/seams/W@t"}},
 	} {
-		r := every(t, loaded(t, head+c.text))
+		r := whatElse(t, every(t, loaded(t, head+c.text)), c.refused...)
 		if got := fmt.Sprint(r.lacks["t"]); got != c.want || r.built["t"] != nil || len(r.Findings) != 0 {
 			t.Errorf("lacks %s, want %s; built %t; %s", got, c.want, r.built["t"] != nil, r.Diagnostics.Text())
 		}
@@ -115,7 +125,7 @@ func TestLacks(t *testing.T) {
 
 // A result shares nothing with the definition, nor with another one of the same call.
 func TestResultIsItsOwn(t *testing.T) {
-	d := loaded(t, head+"entries: {a: {path: a, uses: [b, s]}}\nresources: {b: {type: bucket}, d: {type: db.sql}}\nsecrets: {s: {}}\nseams: {W: {}}\n"+composeOnly)
+	d := loaded(t, head+"entries: {a: {path: a, uses: [b, s]}}\nresources: {b: {type: bucket}, d: {type: db.sql}}\nsecrets: {s: {}}\nseams: {W: {}}\ntargets: {t: {"+onCloud+"}}\n")
 	r := every(t, d)
 	first, kept := resolvedOf(t, r, "t"), resolvedOf(t, r, "t")
 	u := &first.Units[0]

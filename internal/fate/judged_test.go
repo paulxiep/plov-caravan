@@ -46,6 +46,152 @@ var classes = []class{
 	{"missing-key access-not-allowed", "/entries/*/uses/*/access", anything, "a new form of an item of uses"},
 }
 
+// refusals are what Caravan does not do yet on a target, by where that stands. The old format
+// took each of them. Where the file had it before, no advice is at fault for it. Where the
+// advice stood or wrote there, it has to have said so.
+var refusals = []class{
+	{"target.kv target.volume", "/resources/*/type", something, "a type of resource"},
+	{"target.resource-property", "/resources/*/* /targets/*/composition/*/variant", something, "a property or an engine of a resource"},
+	{"target.local-engine", "/resources/* /resources/*/composition /targets/*/default_composition /targets/*/composition/* /targets/*/composition/*/mode", something, "a local engine in the cloud"},
+	{"target.secret-store", "/secrets/*/from", something, "a secret from a store"},
+	{"target.secret-not-delivered", "/entries/*/uses/*", something, "a secret of a target that delivers none"},
+	{"target.access-level", "/entries/*/uses/*/access", something, "an access"},
+	{"target.cron target.http-trigger", "/entries/*/triggers/*/*", anything, "a trigger"},
+	{"target.queue-batch", "/entries/*/triggers/*/queue/batch", something, "several messages at a time"},
+	{"target.singleton", "/entries/*/singleton", something, "a singleton"},
+	{"target.selector-conflict", "/entries/*", anything, "two engines for one process"},
+	{"target.state-backend-required", "/targets/*", something, "a target without a backend"},
+	{"target.no-entry", "/targets/*/entries", bare, "a target without an entry"},
+	{"target.external", "/targets/*/entries/* /targets/*/seams/*", something, "what someone else runs"},
+	{"target.across-code-sets", "/targets/*/seams/* /seams/*/interface", something, "a wagon that is called from outside"},
+	{"target.python-provider-apart target.provider-apart target.function-provider target.provider-no-sdk target.function-caller target.caller-no-sdk", "/targets/*/seams/*", something, "a language that cannot do it"},
+}
+
+// unsupported is what an advice says of a thing that Caravan does not do yet, by the code of
+// the refusal where that is not the usual text.
+var unsupported = map[string]string{"target.local-engine": "runs no local engine"}
+
+// refusedRightly says of a refusal that is left whether the file had it before, or else
+// whether the advice that wrote it said so itself. What another advice on the way said does not
+// count.
+func refusedRightly(way []step, d diag.Diagnostic, tree any) bool {
+	if !slices.ContainsFunc(refusals, func(c class) bool { return c.has(d, d.Pointer, tree) }) {
+		return false
+	}
+	writer, place := wrote(way, d.Pointer)
+	if writer == 0 || hadBefore(way, d) {
+		return true
+	}
+	return saysOf(way, d.Code, writer, place)
+}
+
+// saysOf says whether the offer with which a step wrote a place says itself that something is
+// not supported yet.
+func saysOf(way []step, code string, writer int, place string) bool {
+	says := unsupported[code]
+	if says == "" {
+		says = "not supported yet"
+	}
+	return slices.ContainsFunc(way[writer-1].told, func(c counsel) bool {
+		return slices.ContainsFunc(c.offers, func(o offer) bool {
+			return slices.ContainsFunc(o.edits, func(e edit.Edit) bool { return within(place, e.Pointer) || within(e.Pointer, place) })
+		}) && strings.Contains(c.hint(), says)
+	})
+}
+
+// toldOfAll says of a refusal that is left whether the step that brought it onto its target said
+// so, also where no offer wrote what is refused: an entry that a target lists from now on brings
+// all that it asks for. Where the file before a step loads, the findings of the two are compared.
+// Where it does not, and in any case, an entry that a target did not have is looked for in its map.
+func toldOfAll(t testing.TB, way []step, f resolve.Finding, last resolve.Result) bool {
+	t.Helper()
+	entry, listed := f.Subject.ID, ""
+	if f.Subject.Kind == resolve.OfEntry || f.Subject.Kind == resolve.OfTrigger {
+		listed = at("targets", f.Target, "entries", entry)
+	}
+	now, loads := last, true
+	for i := len(way) - 1; i > 0; i-- {
+		if listed != "" {
+			_, was := (&file{tree: way[i-1].tree}).placeAt(listed)
+			_, is := (&file{tree: way[i].tree}).placeAt(listed)
+			if _, stated := (&file{tree: way[i-1].tree}).placeAt(at("targets", f.Target, "entries")); stated && is && !was && !saysOf(way, f.Code.String(), i, listed) {
+				return false
+			}
+		}
+		if !loads {
+			continue
+		}
+		before, all := resultOf(t, way[i-1])
+		if loads = all; !loads {
+			continue
+		}
+		if timesOf(before, f) < timesOf(now, f) && !slices.ContainsFunc(way[i].by, func(e edit.Edit) bool { return saysOf(way, f.Code.String(), i, e.Pointer) }) {
+			return false
+		}
+		now = before
+	}
+	return true
+}
+
+// resultOf checks the file of a step, where it loads once it states the version.
+func resultOf(t testing.TB, s step) (resolve.Result, bool) {
+	t.Helper()
+	loaded, found := load.Definition("caravan.yaml", []byte(textOfTree(t, versioned(t, s.tree))))
+	if len(found) > 0 || loaded.Definition == nil {
+		return resolve.Result{}, false
+	}
+	return resolve.Check(loaded.Definition, resolve.Inputs{}, resolve.EveryTarget()), true
+}
+
+// timesOf counts the findings of a result that are of the same thing as another one. A trigger
+// counts for its entry, since its number can change.
+func timesOf(r resolve.Result, like resolve.Finding) int {
+	n := 0
+	for _, f := range r.Findings {
+		if f.Code == like.Code && f.Target == like.Target && f.Subject.Kind == like.Subject.Kind && f.Subject.ID == like.Subject.ID &&
+			(f.Subject.Part == like.Subject.Part || f.Subject.Kind == resolve.OfTrigger) {
+			n++
+		}
+	}
+	return n
+}
+
+// within says whether a place is another one or a part of it.
+func within(place, whole string) bool { return strings.HasPrefix(place+"/", whole+"/") }
+
+// wrote returns the number of the last step that wrote a place of the last file, or what it is
+// in, with the place as that step had it. It is 0 where no offer on the way wrote it.
+func wrote(way []step, place string) (int, string) {
+	for i := len(way) - 1; i > 0; i-- {
+		was, written := back(way[i-1].tree, way[i], place, false)
+		if written {
+			return i, place
+		}
+		place = was
+	}
+	return 0, place
+}
+
+// hadBefore says whether the advice wrote only what the file said in other words: a wagon that
+// was a function still is, and a secret that a wagon used is used by its provider.
+func hadBefore(way []step, d diag.Diagnostic) bool {
+	first, last := &file{tree: way[0].tree}, &file{tree: way[len(way)-1].tree}
+	switch {
+	case matches("/targets/*/seams/*", d.Pointer):
+		was, stated := first.placeAt(d.Pointer)
+		is, _ := last.placeAt(d.Pointer)
+		return stated && (was.value == is.value || was.value == "lambda" && is.value == "function")
+	case matches("/entries/*/uses/*", d.Pointer):
+		use, _ := last.placeAt(d.Pointer)
+		for _, wagon := range mapOf(mapOf(first.tree)["seams"]) {
+			if slices.ContainsFunc(listOf(mapOf(wagon)["uses"]), func(one any) bool { return reflect.DeepEqual(one, use.value) }) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // mistakes are what the old format refused as well, so that no file that it took has one.
 // The cases of the rows have some.
 var mistakes = []class{
@@ -130,6 +276,7 @@ func judged(t testing.TB, text string, way []step) (known map[int]bool, wrong []
 		switch {
 		case i >= 0 && !touched(way, place, d.Code):
 			known[i] = true
+		case refusedRightly(way, d, last.tree) && toldOfAll(t, way, resolvedOf(result.Findings, d), result):
 		case slices.ContainsFunc(mistakes, of) && formerPlan(text) == nil:
 		case d.Code == diag.SettingsCollision.String() && metBefore(originsOf(t, way[0].tree), result.Facts, subjectOf(result.Findings, d)):
 		case i >= 0:
@@ -166,11 +313,15 @@ func metBefore(first map[string]map[string][]origin, facts *resolve.Facts, about
 
 // subjectOf returns what a diagnostic is about, and nothing where no finding of the call has it.
 func subjectOf(found []resolve.Finding, d diag.Diagnostic) resolve.Subject {
+	return resolvedOf(found, d).Subject
+}
+
+func resolvedOf(found []resolve.Finding, d diag.Diagnostic) resolve.Finding {
 	i := slices.IndexFunc(found, func(f resolve.Finding) bool { return reflect.DeepEqual(f.Diagnostic, d) })
 	if i < 0 {
-		return resolve.Subject{}
+		return resolve.Finding{}
 	}
-	return found[i].Subject
+	return found[i]
 }
 
 // announced says whether a hint on the way told of what a rule asks for.

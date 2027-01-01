@@ -210,7 +210,18 @@ func TestRulesOnMigratedDefinitions(t *testing.T) {
 				Compose: &ComposeFile{Name: "compose.yaml", Data: fileOf(t, migratedDir, "compose.yaml")},
 				Source:  os.DirFS(migratedDir),
 			}, EveryTarget())
-			same(t, told(r.Findings), nil)
+			// The provider of both is written in Python.
+			same(t, told(r.Findings), map[string][]string{
+				"invoice-parse-bootstrap": {
+					"target.python-provider-apart /targets/dev-bootstrap/seams/LLMExtraction@dev-bootstrap",
+					"target.python-provider-apart /targets/dev-rabbitmq-flip/seams/LLMExtraction@dev-rabbitmq-flip",
+				},
+				"invoice-parse-two-seams": {
+					"target.python-provider-apart /targets/dev-bootstrap-twoseams/seams/LLMExtraction@dev-bootstrap-twoseams",
+					"target.python-provider-apart /targets/dev-bootstrap-twoseams/seams/OCRText@dev-bootstrap-twoseams",
+					"target.python-provider-apart /targets/dev-split-llm/seams/LLMExtraction@dev-split-llm",
+				},
+			}[m.file])
 			if len(r.Diagnostics) > 0 {
 				t.Log(r.Diagnostics.Text())
 			}

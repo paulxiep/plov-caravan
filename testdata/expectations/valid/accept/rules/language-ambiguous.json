@@ -8,7 +8,8 @@
         {"code": "source.language-ambiguous", "pointer": "/entries/api", "severity": "error", "target": null}
       ],
       "rules_without_source": [],
-      "refusals": "not yet judged"
+      "refusals": [],
+      "refusals_without_source": null
     }
   ]
 }

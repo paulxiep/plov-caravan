@@ -82,144 +82,151 @@ var ruleCases = []struct {
 	name, bad string
 	want      []string
 	good      string
+	// refused is what the good one has that is not supported yet.
+	refused []string
 }{
 	{"an id of an entry and a resource",
 		"entries: {a: {}}\nresources: {a: {type: cache}}\n" + local, []string{"duplicate-id !/resources/a"},
-		"entries: {a: {}}\nresources: {b: {type: cache}}\n" + local},
+		"entries: {a: {}}\nresources: {b: {type: cache}}\n" + local, nil},
 	{"an id of three things",
 		"entries: {a: {}}\nresources: {a: {type: cache}}\nsecrets: {a: {}}\n" + local, []string{"duplicate-id !/resources/a", "duplicate-id !/secrets/a"},
-		"entries: {a: {}}\nresources: {b: {type: cache}}\nsecrets: {c: {}}\ntargets: {a: {runtime: docker-compose}}\n"},
+		"entries: {a: {}}\nresources: {b: {type: cache}}\nsecrets: {c: {}}\ntargets: {a: {runtime: docker-compose}}\n", nil},
 	{"uses of nothing",
 		"entries: {a: {uses: [x, {resource: y, access: read}]}}\n" + local, []string{"unknown-reference /entries/a/uses/0", "unknown-reference /entries/a/uses/1/resource"},
-		"entries: {a: {uses: [x, y]}}\nresources: {x: {type: kv}}\nsecrets: {y: {}}\n" + local},
+		"entries: {a: {uses: [x, y]}}\nresources: {x: {type: cache}}\nsecrets: {y: {}}\n" + local, []string{"target.secret-not-delivered /entries/a/uses/1@local"}},
 	{"uses of an entry",
 		"entries: {a: {uses: [b]}, b: {}}\n" + local, []string{"unknown-reference /entries/a/uses/0"},
-		"entries: {a: {}, b: {}}\n" + local},
+		"entries: {a: {}, b: {}}\n" + local, nil},
 	{"an access of another type",
 		"entries: {a: {uses: [{resource: q, access: read}, {resource: d, access: read}, {resource: s, access: read}]}}\nresources: {q: {type: queue}, d: {type: db.sql}}\nsecrets: {s: {}}\n" + local,
-		[]string{"access-not-allowed /entries/a/uses/0/access", "access-not-allowed /entries/a/uses/1/access", "access-not-allowed /entries/a/uses/2/access"},
-		"entries: {a: {uses: [{resource: q, access: consumer}, {resource: b, access: read}, {resource: i, access: read-write}, {resource: v, access: mount}]}}\nresources: {q: {type: queue}, b: {type: bucket}, i: {type: search}, v: {type: volume, size_gib: 1}}\n" + local},
+		[]string{"access-not-allowed /entries/a/uses/0/access", "access-not-allowed /entries/a/uses/1/access", "access-not-allowed /entries/a/uses/2/access",
+			"target.access-level /entries/a/uses/0/access@local", "target.access-level /entries/a/uses/1/access@local", "target.secret-not-delivered /entries/a/uses/2@local"},
+		"entries: {a: {uses: [{resource: q, access: consumer}, {resource: b, access: read}, {resource: i, access: read-write}, {resource: v, access: mount}]}}\nresources: {q: {type: queue}, b: {type: bucket}, i: {type: search}, v: {type: volume, size_gib: 1}}\n" + local,
+		[]string{"target.access-level /entries/a/uses/0/access@local", "target.access-level /entries/a/uses/1/access@local", "target.access-level /entries/a/uses/2/access@local", "target.access-level /entries/a/uses/3/access@local", "target.volume /resources/v/type@local"}},
 	{"an access on an entry the target leaves out",
 		"entries: {a: {}, b: {uses: [{resource: q, access: read}]}}\nresources: {q: {type: queue}}\ntargets: {local: {runtime: docker-compose, entries: {a: container}}}\n",
 		[]string{"access-not-allowed /entries/b/uses/0/access"},
-		"entries: {a: {}, b: {uses: [q]}}\nresources: {q: {type: queue}}\ntargets: {local: {runtime: docker-compose, entries: {a: container}}}\n"},
+		"entries: {a: {}, b: {uses: [q]}}\nresources: {q: {type: queue}}\ntargets: {local: {runtime: docker-compose, entries: {a: container}}}\n", nil},
 	{"a trigger from something else",
 		"entries: {a: {triggers: [{queue: {from: c}}, {queue: {from: x}}, {queue: {from: s}}]}}\nresources: {c: {type: cache}}\nsecrets: {s: {}}\n" + local,
 		[]string{"not-a-queue /entries/a/triggers/0/queue/from", "unknown-reference /entries/a/triggers/1/queue/from", "unknown-reference /entries/a/triggers/2/queue/from"},
-		"entries: {a: {triggers: [{queue: {from: c}}]}}\nresources: {c: {type: queue}}\n" + local},
+		"entries: {a: {triggers: [{queue: {from: c}}]}}\nresources: {c: {type: queue}}\n" + local, nil},
 	{"items twice",
 		"entries: {a: {uses: [q, q, {resource: q, access: consumer}, {resource: q, access: consumer}]}}\nresources: {q: {type: queue}, d: {type: db.sql, extensions: [x, y, x]}}\nseams: {W: {callers: [a, a]}}\n" + local,
-		[]string{"duplicate-item /entries/a/uses/1", "duplicate-item /entries/a/uses/3", "duplicate-item /resources/d/extensions/2", "duplicate-item /seams/W/callers/1"},
-		"entries: {a: {uses: [q, {resource: q, access: producer}, {resource: q, access: consumer}]}}\nresources: {q: {type: queue}, d: {type: db.sql, extensions: [x, y]}}\nseams: {W: {callers: [a]}}\n" + local},
+		[]string{"duplicate-item /entries/a/uses/1", "duplicate-item /entries/a/uses/3", "duplicate-item /resources/d/extensions/2", "duplicate-item /seams/W/callers/1",
+			"target.access-level /entries/a/uses/2/access@local", "target.access-level /entries/a/uses/3/access@local", "target.resource-property /resources/d/extensions@local"},
+		"entries: {a: {uses: [q, {resource: q, access: producer}, {resource: q, access: consumer}]}}\nresources: {q: {type: queue}, d: {type: db.sql, extensions: [x, y]}}\nseams: {W: {callers: [a]}}\n" + local,
+		[]string{"target.access-level /entries/a/uses/1/access@local", "target.access-level /entries/a/uses/2/access@local", "target.resource-property /resources/d/extensions@local"}},
 	{"triggers twice",
 		"entries: {a: {triggers: [{http: {}}, {queue: {from: q}}, {http: {port: 80}}, {queue: {from: q}}]}}\nresources: {q: {type: queue}}\n" + local,
 		[]string{"duplicate-trigger /entries/a/triggers/2", "duplicate-trigger /entries/a/triggers/3"},
-		"entries: {a: {triggers: [{http: {}}, {queue: {from: q}}, {queue: {from: r}}]}, b: {triggers: [{http: {}}]}}\nresources: {q: {type: queue}, r: {type: queue}}\n" + local},
+		"entries: {a: {triggers: [{http: {}}, {queue: {from: q}}, {queue: {from: r}}]}, b: {triggers: [{http: {}}]}}\nresources: {q: {type: queue}, r: {type: queue}}\n" + local, nil},
 	{"keys of another type",
 		"entries: {a: {}}\nresources: {q: {type: queue, database: x, extensions: [], version: '1', public_read: false, size_gib: 1}, d: {type: db.sql, retention: 4d, max_message_bytes: 1}}\n" + local,
 		[]string{"key-not-for-type !/resources/q/database", "key-not-for-type !/resources/q/extensions", "key-not-for-type !/resources/q/version", "key-not-for-type !/resources/q/public_read", "key-not-for-type !/resources/q/size_gib", "key-not-for-type !/resources/d/retention", "key-not-for-type !/resources/d/max_message_bytes"},
-		"entries: {a: {}}\nresources: {q: {type: queue, retention: 4d, max_message_bytes: 1}, d: {type: db.sql, database: x, extensions: [], version: '1'}, b: {type: bucket, public_read: false}, c: {type: cache, version: '1'}, s: {type: search, version: '1'}, v: {type: volume, size_gib: 1}}\n" + local},
+		"entries: {a: {}}\nresources: {q: {type: queue, retention: 4d, max_message_bytes: 1}, d: {type: db.sql, database: x, extensions: [], version: '1'}, b: {type: bucket, public_read: false}, c: {type: cache, version: '1'}, s: {type: search, version: '1'}, v: {type: volume, size_gib: 1}}\n" + local,
+		[]string{"target.resource-property /resources/c/version@local", "target.resource-property /resources/d/version@local", "target.resource-property /resources/q/max_message_bytes@local", "target.resource-property /resources/q/retention@local", "target.resource-property /resources/s/version@local", "target.volume /resources/v/type@local"}},
 	{"the id of a secret that is in no store",
 		"entries: {a: {}}\nsecrets: {s: {id: x}, t: {from: env, id: x}}\n" + local, []string{"key-without-effect !/secrets/s/id", "key-without-effect !/secrets/t/id"},
-		"entries: {a: {}}\nsecrets: {s: {from: store, id: x}, t: {from: env, name: X}}\n" + local},
+		"entries: {a: {}}\nsecrets: {s: {from: store, id: x}, t: {from: env, name: X}}\n" + local, []string{"target.secret-store /secrets/s/from@local"}},
 	{"no singleton, with a volume",
 		"entries: {a: {uses: [v], singleton: false}, b: {uses: [{resource: v, access: mount}], singleton: false}}\nresources: {v: {type: volume, size_gib: 1}}\n" + local,
-		[]string{"key-without-effect !/entries/a/singleton", "key-without-effect !/entries/b/singleton"},
-		"entries: {a: {uses: [v], singleton: true}, b: {uses: [v]}, c: {singleton: false}}\nresources: {v: {type: volume, size_gib: 1}}\n" + local},
+		[]string{"key-without-effect !/entries/a/singleton", "key-without-effect !/entries/b/singleton", "target.access-level /entries/b/uses/0/access@local", "target.volume /resources/v/type@local"},
+		"entries: {a: {uses: [v], singleton: true}, b: {uses: [v]}, c: {singleton: false}}\nresources: {v: {type: volume, size_gib: 1}}\n" + local, []string{"target.volume /resources/v/type@local"}},
 	{"a stage of no function",
 		"entries: {a: {}}\nseams: {W: {function_stage: f}}\n" + local, []string{"key-without-effect !/seams/W/function_stage"},
-		"entries: {a: {language: python}}\nseams: {W: {function_stage: f}}\ntargets: {local: {runtime: docker-compose}, cloud: {runtime: aws, region: r, seams: {W: function}}}\n"},
+		"entries: {a: {language: rust}}\nseams: {W: {function_stage: f}}\ntargets: {local: {runtime: docker-compose}, cloud: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r, seams: {W: function}}}\n", nil},
 	{"no provider among several",
 		"entries: {a: {path: .}, b: {path: .}}\nseams: {W: {}}\n" + local, []string{"provider-required /seams/W"},
-		"entries: {a: {path: .}, b: {path: .}}\nseams: {W: {provider: b}}\n" + local},
+		"entries: {a: {path: .}, b: {path: .}}\nseams: {W: {provider: b}}\n" + local, nil},
 	{"a provider and a caller that are no entries",
 		"entries: {a: {}}\nseams: {V: {provider: x}, W: {callers: [a, x]}}\n" + local, []string{"unknown-reference /seams/V/provider", "unknown-reference /seams/W/callers/1"},
-		"entries: {a: {}}\nseams: {V: {provider: a}, W: {callers: []}}\n" + local},
+		"entries: {a: {}}\nseams: {V: {provider: a}, W: {callers: []}}\n" + local, nil},
 	{"a service name that would be too long",
 		"entries: {a: {}}\nseams: {W" + strings.Repeat("a", 63) + ": {}}\n" + local, []string{"invalid-name /seams/W" + strings.Repeat("a", 63)},
-		"entries: {a: {}}\nseams: {W" + strings.Repeat("a", 62) + ": {}, W" + strings.Repeat("b", 63) + ": {service_name: w}}\n" + local},
+		"entries: {a: {}}\nseams: {W" + strings.Repeat("a", 62) + ": {}, W" + strings.Repeat("b", 63) + ": {service_name: w}}\n" + local, nil},
 	{"a caller with other code, in process",
 		"entries: {a: {path: a}, b: {path: b}}\nseams: {W: {provider: a, interface: w, callers: [b]}}\n" + local, []string{"caller-outside-code-set /seams/W/callers@local"},
-		"entries: {a: {path: a}, b: {path: ./x/../a/}}\nseams: {W: {provider: a, callers: [b]}}\n" + local},
+		"entries: {a: {path: a}, b: {path: ./x/../a/}}\nseams: {W: {provider: a, callers: [b]}}\n" + local, nil},
 	{"the same, by default and off the target",
 		"entries: {a: {path: a}, b: {path: b}}\nseams: {W: {provider: a, interface: w}}\ntargets: {local: {runtime: docker-compose, entries: {a: container}}}\n", []string{"caller-outside-code-set /seams/W@local"},
-		"entries: {a: {path: a, language: go}, b: {path: b, language: go}}\nseams: {W: {provider: a, interface: w}}\ntargets: {local: {runtime: docker-compose, seams: {W: container}}}\n"},
+		"entries: {a: {path: a, language: rust}, b: {path: b, language: rust}}\nseams: {W: {provider: a, interface: w}}\ntargets: {local: {runtime: docker-compose, seams: {W: container}}}\n", []string{"target.across-code-sets /targets/local/seams/W@local"}},
 	{"no interface",
-		"entries: {a: {path: a, language: go}, b: {language: go}}\nseams: {W: {provider: a}}\ntargets: {local: {runtime: docker-compose, seams: {W: container}}}\n", []string{"interface-required /seams/W"},
-		"entries: {a: {path: a, language: go}, b: {language: go}}\nseams: {W: {provider: a, callers: []}}\ntargets: {local: {runtime: docker-compose, seams: {W: container}}}\n"},
+		"entries: {a: {path: a, language: rust}, b: {language: rust}}\nseams: {W: {provider: a}}\ntargets: {local: {runtime: docker-compose, seams: {W: container}}}\n", []string{"interface-required /seams/W", "target.across-code-sets /targets/local/seams/W@local"},
+		"entries: {a: {path: a, language: rust}, b: {language: rust}}\nseams: {W: {provider: a, callers: []}}\ntargets: {local: {runtime: docker-compose, seams: {W: container}}}\n", nil},
 	{"a variant of another type",
 		"entries: {a: {}}\nresources: {q: {type: queue, variant: minio}, k: {type: kv, variant: redis}}\ntargets: {local: {runtime: docker-compose, composition: {q: {variant: redis}, k: {variant: redis}}}}\n",
-		[]string{"variant-not-legal /resources/q/variant", "variant-not-legal /resources/k/variant", "variant-not-legal /targets/local/composition/q/variant@local", "variant-not-legal /targets/local/composition/k/variant@local"},
-		"entries: {a: {}}\nresources: {q: {type: queue, variant: rabbitmq}, d: {type: db.sql, variant: mysql}}\ntargets: {local: {runtime: docker-compose, composition: {q: {variant: redis-streams}}}}\n"},
+		[]string{"variant-not-legal /resources/q/variant", "variant-not-legal /resources/k/variant", "variant-not-legal /targets/local/composition/q/variant@local", "variant-not-legal /targets/local/composition/k/variant@local", "target.kv /resources/k/type@local"},
+		"entries: {a: {}}\nresources: {q: {type: queue, variant: rabbitmq}, d: {type: db.sql, variant: mysql}}\ntargets: {local: {runtime: docker-compose, composition: {q: {variant: redis-streams}}}}\n", []string{"target.resource-property /resources/d/variant@local"}},
 	{"a local engine for what is managed",
 		"entries: {a: {}}\nresources: {q: {type: queue, composition: cloud-managed}, b: {type: bucket}}\ntargets: {local: {runtime: docker-compose, composition: {q: {variant: rabbitmq}, b: {mode: cloud-managed, variant: minio}}}}\n",
 		[]string{"variant-not-legal /targets/local/composition/q/variant@local", "variant-not-legal /targets/local/composition/b/variant@local"},
-		"entries: {a: {}}\nresources: {q: {type: queue, composition: cloud-managed, variant: rabbitmq}, d: {type: db.sql}}\ntargets: {local: {runtime: docker-compose, composition: {q: {mode: oss-local, variant: rabbitmq}, d: {mode: cloud-managed, variant: mysql}}}}\n"},
+		"entries: {a: {}}\nresources: {q: {type: queue, composition: cloud-managed, variant: rabbitmq}, d: {type: db.sql}}\ntargets: {local: {runtime: docker-compose, composition: {q: {mode: oss-local, variant: rabbitmq}, d: {mode: cloud-managed, variant: mysql}}}}\n", []string{"target.resource-property /targets/local/composition/d/variant@local"}},
 	{"a default target that is none",
 		"default_target: x\nentries: {a: {}}\n" + local, []string{"unknown-target /default_target"},
-		"default_target: local\nentries: {a: {}}\n" + local},
+		"default_target: local\nentries: {a: {}}\n" + local, nil},
 	{"keys of a target that name nothing",
 		"entries: {a: {}}\ntargets: {local: {runtime: docker-compose, entries: {x: container}, seams: {X: inproc}, composition: {x: oss-local}}}\n",
 		[]string{"unknown-reference !/targets/local/entries/x@local", "unknown-reference !/targets/local/seams/X@local", "unknown-reference !/targets/local/composition/x@local"},
-		"entries: {a: {}}\nseams: {W: {}}\nresources: {r: {type: kv}}\ntargets: {local: {runtime: docker-compose, entries: {a: external}, seams: {W: inproc}, composition: {r: oss-local}}}\n"},
+		"entries: {a: {}}\nseams: {W: {}}\nresources: {r: {type: cache}}\ntargets: {local: {runtime: docker-compose, entries: {a: container}, seams: {W: inproc}, composition: {r: oss-local}}}\n", nil},
 	{"a function on Compose",
 		"entries: {a: {}}\nseams: {W: {}}\ntargets: {local: {runtime: docker-compose, seams: {W: function}}}\n", []string{"placement-not-legal /targets/local/seams/W@local"},
-		"entries: {a: {language: go}}\nseams: {W: {}}\ntargets: {cloud: {runtime: aws, region: r, seams: {W: function}}}\n"},
+		"entries: {a: {language: rust}}\nseams: {W: {}}\ntargets: {cloud: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r, seams: {W: function}}}\n", nil},
 	{"credentials for nothing",
-		"entries: {a: {}}\nresources: {q: {type: queue, composition: cloud-managed}}\ntargets: {local: {runtime: docker-compose, region: r, creds_passthrough: true, composition: {q: oss-local}}, cloud: {runtime: aws, region: r, creds_passthrough: true}}\n",
+		"entries: {a: {}}\nresources: {q: {type: queue, composition: cloud-managed}}\ntargets: {local: {runtime: docker-compose, backend: {bucket: b, lock_table: l}, region: r, creds_passthrough: true, composition: {q: oss-local}}, cloud: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r, creds_passthrough: true}}\n",
 		[]string{"passthrough-invalid /targets/local/creds_passthrough@local", "passthrough-invalid /targets/cloud/creds_passthrough@cloud"},
-		"entries: {a: {}}\nresources: {q: {type: queue}}\ntargets: {local: {runtime: docker-compose, region: r, creds_passthrough: true, default_composition: cloud-managed}, cloud: {runtime: aws, region: r, creds_passthrough: false}}\n"},
+		"entries: {a: {}}\nresources: {q: {type: queue, composition: cloud-managed}}\ntargets: {local: {runtime: docker-compose, backend: {bucket: b, lock_table: l}, region: r, creds_passthrough: true, default_composition: cloud-managed}, cloud: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r, creds_passthrough: false}}\n", nil},
 	{"no region",
-		"entries: {a: {}}\nresources: {q: {type: queue, composition: cloud-managed}}\ntargets: {a: {runtime: aws}, b: {runtime: docker-compose, creds_passthrough: true}, c: {runtime: docker-compose, backend: {bucket: b, lock_table: l, region: r}}}\n",
+		"entries: {a: {}}\nresources: {q: {type: queue, composition: cloud-managed}}\ntargets: {a: {runtime: aws, backend: {bucket: b, lock_table: l}}, b: {runtime: docker-compose, backend: {bucket: b, lock_table: l}, creds_passthrough: true}, c: {runtime: docker-compose, backend: {bucket: b, lock_table: l, region: r}}}\n",
 		[]string{"region-required /targets/a@a", "region-required /targets/b@b", "region-required /targets/c@c"},
-		"entries: {a: {}}\ntargets: {a: {runtime: aws, region: r}, b: {runtime: docker-compose, creds_passthrough: false}, c: {runtime: docker-compose, region: r, backend: {bucket: b, lock_table: l}}}\n"},
+		"entries: {a: {}}\ntargets: {a: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r}, b: {runtime: docker-compose, creds_passthrough: false}, c: {runtime: docker-compose, region: r, backend: {bucket: b, lock_table: l}}}\n", nil},
 
 	{"a secret with the name of a queue's setting",
-		"entries: {a: {uses: [q, s]}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: QUEUE_URL}}\n" + local, []string{"settings.collision /secrets/s/name@local"},
-		"entries: {a: {uses: [q]}, b: {uses: [s]}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: QUEUE_URL}}\n" + local},
+		"entries: {a: {uses: [q, s]}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: QUEUE_URL}}\n" + local, []string{"settings.collision /secrets/s/name@local", "target.secret-not-delivered /entries/a/uses/1@local"},
+		"entries: {a: {uses: [q]}, b: {uses: [s]}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: QUEUE_URL}}\n" + local, []string{"target.secret-not-delivered /entries/b/uses/0@local"}},
 	{"a secret whose id makes the name of a queue's setting",
-		"entries: {a: {uses: [q, queue_url]}}\nresources: {q: {type: queue}}\nsecrets: {queue_url: {}}\n" + local, []string{"settings.collision /secrets/queue_url@local"},
-		"entries: {a: {uses: [q, queue_url]}}\nresources: {q: {type: queue, settings: {url: INBOX}}}\nsecrets: {queue_url: {}}\n" + local},
+		"entries: {a: {uses: [q, queue_url]}}\nresources: {q: {type: queue}}\nsecrets: {queue_url: {}}\n" + local, []string{"settings.collision /secrets/queue_url@local", "target.secret-not-delivered /entries/a/uses/1@local"},
+		"entries: {a: {uses: [q, queue_url]}}\nresources: {q: {type: queue, settings: {url: INBOX}}}\nsecrets: {queue_url: {}}\n" + local, []string{"target.secret-not-delivered /entries/a/uses/1@local"}},
 	{"a secret with the name of what tells the engine",
-		"entries: {a: {uses: [q, s]}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: CARAVAN_QUEUE_BACKEND}}\n" + local, []string{"settings.collision /secrets/s/name@local"},
-		"entries: {a: {uses: [q, s]}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: CARAVAN_BLOB_BACKEND}}\n" + local},
+		"entries: {a: {uses: [q, s]}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: CARAVAN_QUEUE_BACKEND}}\n" + local, []string{"settings.collision /secrets/s/name@local", "target.secret-not-delivered /entries/a/uses/1@local"},
+		"entries: {a: {uses: [q, s]}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: CARAVAN_BLOB_BACKEND}}\n" + local, []string{"target.secret-not-delivered /entries/a/uses/1@local"}},
 	{"two details with one name",
 		"entries: {a: {uses: [d]}}\nresources: {d: {type: db.sql, settings: {user: WHO, host: WHO}}}\n" + local, []string{"settings.collision /resources/d/settings/user@local"},
-		"entries: {a: {uses: [d]}}\nresources: {d: {type: db.sql, settings: {user: WHO, host: WHERE}}}\n" + local},
+		"entries: {a: {uses: [d]}}\nresources: {d: {type: db.sql, settings: {user: WHO, host: WHERE}}}\n" + local, nil},
 	{"two resources whose ids make one name",
 		"entries: {a: {uses: [in-x, in_x]}}\nresources: {in-x: {type: queue}, in_x: {type: queue}}\n" + local, []string{"settings.collision /resources/in_x@local"},
-		"entries: {a: {uses: [in-x, in_y]}}\nresources: {in-x: {type: queue}, in_y: {type: queue}}\n" + local},
+		"entries: {a: {uses: [in-x, in_y]}}\nresources: {in-x: {type: queue}, in_y: {type: queue}}\n" + local, nil},
 	{"two resources whose ids make one name, one with a map that lacks it",
 		"entries: {a: {uses: [in-x, in_x]}}\nresources: {in-x: {type: queue}, in_x: {type: queue, settings: {}}}\n" + local, []string{"settings.collision /resources/in_x@local"},
-		"entries: {a: {uses: [in-x, in_x]}}\nresources: {in-x: {type: queue}, in_x: {type: queue, settings: {url: INBOX}}}\n" + local},
+		"entries: {a: {uses: [in-x, in_x]}}\nresources: {in-x: {type: queue}, in_x: {type: queue, settings: {url: INBOX}}}\n" + local, nil},
 	{"another detail with the name of the target's region",
-		"entries: {a: {uses: [q]}}\nresources: {q: {type: queue, composition: cloud-managed, settings: {url: AWS_REGION}}}\ntargets: {local: {runtime: docker-compose, region: r, creds_passthrough: true}}\n", []string{"settings.collision /resources/q/settings/url@local"},
-		"entries: {a: {uses: [q]}}\nresources: {q: {type: queue, composition: cloud-managed, settings: {url: AWS_REGION}}}\ntargets: {local: {runtime: docker-compose, region: r}}\n"},
+		"entries: {a: {uses: [q]}}\nresources: {q: {type: queue, composition: cloud-managed, settings: {url: AWS_REGION}}}\ntargets: {local: {runtime: docker-compose, backend: {bucket: b, lock_table: l}, region: r, creds_passthrough: true}}\n", []string{"settings.collision /resources/q/settings/url@local"},
+		"entries: {a: {uses: [q]}}\nresources: {q: {type: queue, composition: cloud-managed, settings: {url: AWS_REGION}}}\ntargets: {local: {runtime: docker-compose, region: r}}\n", nil},
 	{"a side that gets what its provider would",
-		"entries: {a: {uses: [q, s], language: go}, b: {}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: QUEUE_URL}}\nseams: {W: {provider: a, callers: []}}\ntargets: {local: {runtime: docker-compose, entries: {b: container}, seams: {W: container}}}\n",
-		[]string{"settings.collision /secrets/s/name@local"},
-		"entries: {a: {uses: [q, s], language: go}, b: {}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: QUEUE_URL}}\nseams: {W: {provider: a, callers: []}}\ntargets: {local: {runtime: docker-compose, entries: {b: container}}}\n"},
+		"entries: {a: {uses: [q, s], language: rust}, b: {}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: QUEUE_URL}}\nseams: {W: {provider: a, callers: []}}\ntargets: {local: {runtime: docker-compose, entries: {b: container}, seams: {W: container}}}\n",
+		[]string{"settings.collision /secrets/s/name@local", "target.secret-not-delivered /entries/a/uses/1@local"},
+		"entries: {a: {uses: [q, s], language: rust}, b: {}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: QUEUE_URL}}\nseams: {W: {provider: a, callers: []}}\ntargets: {local: {runtime: docker-compose, entries: {b: container}}}\n", nil},
 	{"reserved names",
 		"entries: {a: {}}\nresources: {q: {type: queue, settings: {url: PORT}}, caravan_rpc: {type: cache}, c: {type: cache}, d: {type: db.sql}, caravan-rpc: {type: db.sql}}\nsecrets: {port: {}, s: {name: CARAVAN_RPC_PEERS}}\n" + local,
 		[]string{"settings.collision /resources/q/settings/url", "settings.collision /resources/caravan_rpc", "settings.collision /resources/caravan-rpc", "settings.collision /secrets/port", "settings.collision /secrets/s/name"},
-		"entries: {a: {}}\nresources: {q: {type: queue, settings: {url: PORTS}}, caravan_rpc: {type: cache}, d: {type: db.sql, settings: {port: DATABASE_PORT}}}\nsecrets: {port: {name: HARBOR}, s: {name: CARAVAN_PEERS}}\n" + local},
+		"entries: {a: {}}\nresources: {q: {type: queue, settings: {url: PORTS}}, caravan_rpc: {type: cache}, d: {type: db.sql, settings: {port: DATABASE_PORT}}}\nsecrets: {port: {name: HARBOR}, s: {name: CARAVAN_PEERS}}\n" + local, nil},
 	{"details that are none",
 		"entries: {a: {}}\nresources: {q: {type: queue, settings: {host: X, url: Y}}, v: {type: volume, size_gib: 1, settings: {path: X}}}\n" + local,
-		[]string{"settings.unknown-detail !/resources/q/settings/host", "settings.unknown-detail !/resources/v/settings/path"},
-		"entries: {a: {}}\nresources: {q: {type: queue, settings: {url: Y}}, b: {type: bucket, composition: cloud-managed, settings: {endpoint: X}}}\n" + local},
+		[]string{"settings.unknown-detail !/resources/q/settings/host", "settings.unknown-detail !/resources/v/settings/path", "target.volume /resources/v/type@local"},
+		"entries: {a: {}}\nresources: {q: {type: queue, settings: {url: Y}}, b: {type: bucket, composition: cloud-managed, settings: {endpoint: X}}}\n" + local, nil},
 	{"two wagons with the same words",
 		"entries: {a: {path: a}, b: {path: b}}\nseams: {HTTPClient: {provider: a, callers: []}, HttpClient: {provider: a, callers: [a]}}\n" + local, []string{"settings.collision !/seams/HttpClient"},
-		"entries: {a: {path: a}, b: {path: b}}\nseams: {HTTPClient: {provider: a, callers: []}, HttpClient: {provider: b, callers: [b]}}\n" + local},
+		"entries: {a: {path: a}, b: {path: b}}\nseams: {HTTPClient: {provider: a, callers: []}, HttpClient: {provider: b, callers: [b]}}\n" + local, nil},
 	{"two wagons with the same words, one called by every entry",
 		"entries: {a: {path: a}, b: {path: a}}\nseams: {HTTPClient: {provider: a, callers: []}, HttpClient: {provider: b}}\n" + local, []string{"settings.collision !/seams/HttpClient"},
-		"entries: {a: {path: a}, b: {path: a}}\nseams: {HTTPClient: {provider: a, callers: []}, HttpClients: {provider: b}}\n" + local},
+		"entries: {a: {path: a}, b: {path: a}}\nseams: {HTTPClient: {provider: a, callers: []}, HttpClients: {provider: b}}\n" + local, nil},
 	{"two local buckets with one name",
 		"entries: {a: {}}\nresources: {b-c: {type: bucket}, b_c: {type: bucket}}\n" + local, []string{"settings.collision !/resources/b_c@local"},
-		"entries: {a: {}}\nresources: {b-c: {type: bucket}, b_c: {type: bucket, composition: cloud-managed}}\n" + local},
+		"entries: {a: {}}\nresources: {b-c: {type: bucket}, b_c: {type: bucket, composition: cloud-managed}}\n" + local, nil},
 	{"a wagon served apart with the name of an entry",
-		"entries: {a: {language: go}, w: {}}\nseams: {W: {provider: a, callers: []}}\ntargets: {one: {runtime: docker-compose, seams: {W: external}}, two: {runtime: aws, region: r, seams: {W: container}}, three: {runtime: aws, region: r, seams: {W: function}}}\n",
-		[]string{"name-collision /seams/W@one", "name-collision /seams/W@two", "name-collision /seams/W@three"},
-		"entries: {a: {language: go}, w: {}}\nseams: {W: {provider: a, callers: [], service_name: x}}\ntargets: {one: {runtime: docker-compose, seams: {W: external}}, two: {runtime: aws, region: r, seams: {W: container}}, three: {runtime: aws, region: r, entries: {a: container}, seams: {W: function}}}\n"},
+		"entries: {a: {language: rust}, w: {}}\nseams: {W: {provider: a, callers: []}}\ntargets: {one: {runtime: docker-compose, seams: {W: external}}, two: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r, seams: {W: container}}, three: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r, seams: {W: function}}}\n",
+		[]string{"name-collision /seams/W@one", "name-collision /seams/W@two", "name-collision /seams/W@three", "target.external /targets/one/seams/W@one"},
+		"entries: {a: {language: rust}, w: {}}\nseams: {W: {provider: a, callers: [], service_name: x}}\ntargets: {one: {runtime: docker-compose, seams: {W: external}}, two: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r, seams: {W: container}}, three: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r, entries: {a: container}, seams: {W: function}}}\n", []string{"target.external /targets/one/seams/W@one"}},
 }
 
 func TestRules(t *testing.T) {
@@ -237,23 +244,24 @@ func TestRules(t *testing.T) {
 				}
 				t.Log(d.Text())
 			}
-			same(t, told(every(t, loaded(t, head+c.good)).Findings), nil)
+			same(t, told(every(t, loaded(t, head+c.good)).Findings), c.refused)
 		})
 	}
 }
 
 func TestCron(t *testing.T) {
 	d := loaded(t, head+"entries: {a: {triggers: [{cron: {schedule: '0 9 * * 1', path: /t, timezone: UTC}}]}}\n"+local)
-	same(t, told(every(t, d).Findings), nil)
+	const cron = "target.cron /entries/a/triggers/0/cron@local"
+	same(t, told(every(t, d).Findings), []string{cron})
 	bad := ""
 	d.Entries["a"].Triggers[0].Cron.Timezone = &bad
-	same(t, told(every(t, d).Findings), []string{"cron-timezone /entries/a/triggers/0/cron/timezone"})
+	same(t, told(every(t, d).Findings), []string{"cron-timezone /entries/a/triggers/0/cron/timezone", cron})
 
 	if _, ok := checkSchedule("@daily"); ok {
 		t.Skip("checkSchedule accepts every schedule")
 	}
 	d = loaded(t, head+"entries: {a: {triggers: [{cron: {schedule: '@daily', path: /t}}]}}\n"+local)
-	same(t, told(every(t, d).Findings), []string{"cron-schedule /entries/a/triggers/0/cron/schedule"})
+	same(t, told(every(t, d).Findings), []string{"cron-schedule /entries/a/triggers/0/cron/schedule", cron})
 }
 
 // A provider that is no entry leaves the rest of the definition to be checked, and
@@ -261,7 +269,7 @@ func TestCron(t *testing.T) {
 func TestOneFaultHidesNoOther(t *testing.T) {
 	text := head + "entries: {a: {path: a, uses: [{resource: q, access: read}]}, b: {path: b}}\nresources: {q: {type: queue}}\nseams: {W: {provider: %s, callers: [b]}}\n" + local
 	r := every(t, loaded(t, fmt.Sprintf(text, "x")))
-	same(t, told(r.Findings), []string{"unknown-reference /seams/W/provider", "access-not-allowed /entries/a/uses/0/access"})
+	same(t, told(r.Findings), []string{"unknown-reference /seams/W/provider", "access-not-allowed /entries/a/uses/0/access", "target.access-level /entries/a/uses/0/access@local"})
 	w, _ := r.Facts.Wagon("W")
 	if _, ok := w.Relation.Get(); ok {
 		t.Error("the relation is known without a provider")
@@ -271,12 +279,12 @@ func TestOneFaultHidesNoOther(t *testing.T) {
 	}
 	// The control: with a provider, the rules about its callers do run.
 	same(t, told(every(t, loaded(t, fmt.Sprintf(text, "a"))).Findings), []string{
-		"access-not-allowed /entries/a/uses/0/access", "interface-required /seams/W", "caller-outside-code-set /seams/W/callers@local"})
+		"access-not-allowed /entries/a/uses/0/access", "interface-required /seams/W", "caller-outside-code-set /seams/W/callers@local", "target.access-level /entries/a/uses/0/access@local"})
 }
 
 func TestSelection(t *testing.T) {
-	two := "entries: {a: {}}\ntargets: {one: {runtime: aws}, two: {runtime: aws}}\n"
-	one := "entries: {a: {}}\ntargets: {one: {runtime: aws}}\n"
+	two := "entries: {a: {}}\ntargets: {one: {runtime: aws, backend: {bucket: b, lock_table: l}}, two: {runtime: aws, backend: {bucket: b, lock_table: l}}}\n"
+	one := "entries: {a: {}}\ntargets: {one: {runtime: aws, backend: {bucket: b, lock_table: l}}}\n"
 	region := func(id string) string { return "region-required /targets/" + id + "@" + id }
 	for _, c := range []struct {
 		name, text string
@@ -504,7 +512,7 @@ seams:
   Markerx: {provider: markerk}
   Markery: {callers: [markerl]}
 targets:
-  markert: {runtime: aws, creds_passthrough: true, entries: {markerm: container}, seams: {Markerz: inproc}, composition: {markern: oss-local, markere: {variant: minio}}}
+  markert: {runtime: aws, backend: {bucket: b, lock_table: l}, creds_passthrough: true, entries: {markerm: container}, seams: {Markerz: inproc}, composition: {markern: oss-local, markere: {variant: minio}}}
   markeru: {runtime: docker-compose, seams: {Markerw: function}}
 `
 	d := loaded(t, text)
@@ -528,16 +536,17 @@ targets:
 func TestAdviceAtSharedText(t *testing.T) {
 	shared := head + "entries: {a: {uses: &u [q, {resource: q, access: read}]}, b: {uses: *u}}\nresources: {q: {type: queue}}\n" + local
 	plain := head + "entries: {a: {uses: [q, {resource: q, access: read}]}, b: {uses: [q, {resource: q, access: read}]}}\nresources: {q: {type: queue}}\n" + local
-	one, other := every(t, loaded(t, shared)), every(t, loaded(t, plain))
+	refused := []string{"target.access-level /entries/a/uses/1/access@local", "target.access-level /entries/b/uses/1/access@local"}
+	one, other := whatElse(t, every(t, loaded(t, shared)), refused...), whatElse(t, every(t, loaded(t, plain)), refused...)
 	same(t, told(one.Findings), told(other.Findings))
 	if len(one.Findings) != 2 {
 		t.Fatalf("got %q", told(one.Findings))
 	}
 	for i := range one.Findings {
-		if hint := one.Findings[i].Diagnostic.Hint; strings.Contains(hint, "write ") {
+		if hint := one.Findings[i].Diagnostic.Hint; strings.Contains(hint, "remove ") {
 			t.Errorf("advice at shared text: %s", hint)
 		}
-		if hint := other.Findings[i].Diagnostic.Hint; hint != `write "producer" or "consumer"` {
+		if hint := other.Findings[i].Diagnostic.Hint; hint != "remove item 2" {
 			t.Errorf("no advice at plain text: %s", hint)
 		}
 	}
@@ -558,13 +567,13 @@ resources:
 
 func TestHints(t *testing.T) {
 	d := loaded(t, head+"entries: {a: {uses: [q]}}\nresources: {q: {type: queue}, r: {type: kv}}\ntargets: {local: {runtime: docker-compose, default_composition: cloud-managed, composition: {q: {variant: rabbitmq}, r: {mode: oss-local, variant: redis}}}}\n")
-	r := every(t, d)
+	r := whatElse(t, every(t, d), "target.kv /resources/r/type@local")
 	var hints []string
 	for _, f := range r.Findings {
 		hints = append(hints, f.Diagnostic.Hint)
 	}
 	// An override that would be left empty is taken out whole.
-	if want := []string{"remove what this target states of the resource", `remove "variant"`}; !slices.Equal(hints, want) {
+	if want := []string{"remove what this target states of the resource", `remove "variant" there`}; !slices.Equal(hints, want) {
 		t.Errorf("got %q", hints)
 	}
 }
@@ -573,7 +582,7 @@ func TestHints(t *testing.T) {
 // told to become one of its own type, which could not act there either.
 func TestHintLeadsToNoOtherFault(t *testing.T) {
 	text := head + "entries: {a: {}}\nresources: {q: {type: queue}}\ntargets: {local: {runtime: docker-compose, composition: {q: {mode: %s, variant: redis}}}}\n"
-	for mode, want := range map[string]string{"cloud-managed": `remove "variant"`, "oss-local": `write "redis-streams" or "rabbitmq"`} {
+	for mode, want := range map[string]string{"cloud-managed": `remove "variant" there`, "oss-local": `write "redis-streams" or "rabbitmq"`} {
 		if r := every(t, loaded(t, fmt.Sprintf(text, mode))); len(r.Findings) != 1 || r.Findings[0].Diagnostic.Hint != want {
 			t.Errorf("%s: got %s", mode, r.Diagnostics.Text())
 		}

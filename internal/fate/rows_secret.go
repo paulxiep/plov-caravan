@@ -16,10 +16,10 @@ var secretRows = []row{
 		id: "secret-from", at: "/secrets/*/from", about: aboutValue, code: diag.FateNotCarried,
 		when:    condition{"the value is neither env nor store", func(_ *file, p place) bool { return p.value != "env" && p.value != "store" }},
 		message: `"from" of a secret is "env" or "store", and any other value did nothing`,
-		rule:    `"from" of a secret is "env", for a value of the environment, or "store", for an entry of the cloud provider's secret store`,
+		rule:    `"from" of a secret is "env", for a value of the environment, or "store", for an entry of the cloud provider's secret store, which is not supported yet`,
 		advise: func(f *file, h hit) advice {
 			// An "id" that is there, or a "path" that becomes one, needs no other.
-			store := offering(`write "store" if it is in the cloud provider's secret store`, set(h.pointer(), "store"))
+			store := offering(`write "store", which is not supported yet, if it is in the cloud provider's secret store`, set(h.pointer(), "store"))
 			id, _ := h.sibling("id")
 			if path, _ := h.sibling("path"); isEmpty(id) && isEmpty(path) {
 				store = store.and(`, with its entry there under "id"`, chosen(h.holder+at("id")))
@@ -41,10 +41,10 @@ var secretRows = []row{
 		id: "secret-path-store", at: "/secrets/*/path", code: diag.FateRenamed, key: "id",
 		when:    condition{`"from" is neither env nor left out`, func(_ *file, p place) bool { return !fromEnvironment(p.object()) }},
 		message: `"path" of a secret from a store is now "id"`,
-		rule:    `"id" is the entry of the store that a secret comes from, and is needed where "from" is "store"`,
+		rule:    `"id" is the entry of the store that a secret comes from, and is needed where "from" is "store", which is not supported yet`,
 		advise: func(f *file, h hit) advice {
 			if h.object()["from"] != "store" {
-				return delivering(h, ask(`settle "from" of the secret first, and check the definition again: "path" is now "name" where "from" is "env", and "id" where it is "store"`))
+				return delivering(h, ask(`settle "from" of the secret first, and check the definition again: "path" is now "name" where "from" is "env", and "id" where it is "store", which is not supported yet`))
 			}
 			a := f.rename(renamed{to: "id", destination: "/secrets/*/id", form: "text on one line", unread: true}, h.place)
 			if _, there := h.sibling("id"); isEmpty(h.value) && !there {

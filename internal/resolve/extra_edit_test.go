@@ -38,7 +38,7 @@ func extraCases() []extraCase {
 		{"use: another item twice", "entries: {a: {uses: [no, {resource: q, access: consumer}]}}\n" + q + composeOnly, both, nil,
 			"definition.unknown-reference", "q", add("/entries/a/uses", map[string]any{"resource": "q", "access": "consumer"}), "definition.duplicate-item  {entry a uses q}"},
 		{"access: another item twice", "entries: {a: {uses: [{resource: q, access: read}, q]}}\n" + q + composeOnly, both, nil,
-			"definition.access-not-allowed", "consumer", add("/entries/a/uses", "q"), "definition.duplicate-item  {entry a uses q}"},
+			"definition.access-not-allowed", nil, add("/entries/a/uses", "q"), "definition.duplicate-item  {entry a uses q}"},
 
 		{"provider: the entry serves another wagon apart", "entries: {a: {language: go}, b: {}}\nseams: {W: {provider: no, callers: []}, X: {provider: b, callers: []}}\n" + one(", seams: {}"), both, nil,
 			"definition.unknown-reference", "b", setAt("/targets/t/seams/X", "container"), "definition.language-required t {entry b language}"},
@@ -54,15 +54,13 @@ func extraCases() []extraCase {
 			"definition.name-collision", nil, setAt("/targets/u/seams/W", "container"), "compose.undecided u {wagon W service_name}"},
 		{"variant: two wagons with the name, where the resource is managed", "entries: {a: {language: go}}\nresources: {q: {type: cache, variant: minio, composition: cloud-managed}}\nseams: {X: {callers: [], service_name: redis}, Y: {callers: [], service_name: redis}}\n" + one(", seams: {X: container}"), both, nil,
 			"definition.variant-not-legal", "redis", setAt("/targets/t/seams/Y", "container"), "definition.name-collision t {wagon Y service_name}"},
-		{"variant: an engine that has no service", "entries: {a: {language: go}}\nresources: {q: {type: db.sql, variant: minio}}\nseams: {X: {callers: [], service_name: postgres}, Y: {callers: [], service_name: postgres}}\n" + one(", seams: {X: container}"), both, nil,
-			"definition.variant-not-legal", "mysql", setAt("/targets/t/seams/Y", "container"), "definition.name-collision t {wagon Y service_name}"},
 
 		{"placement: in the callers' process, and another wagon apart", "entries: {a: {}}\nseams: {W: {callers: []}, X: {callers: []}}\n" + one(", seams: {W: function}"), both, nil,
 			"definition.placement-not-legal", "inproc", setAt("/targets/t/seams/X", "container"), "definition.language-required t {entry a language}"},
-		{"placement: an entry whose id is the placement", "entries: {a: {language: go}, container: {}}\nseams: {W: {provider: a, callers: []}, X: {provider: container, callers: []}}\n" + one(", seams: {W: function}"), "services: {a: {image: x}, container: {image: x}}\n", nil,
+		{"placement: an entry whose id is the placement", "entries: {a: {language: rust}, container: {}}\nseams: {W: {provider: a, callers: []}, X: {provider: container, callers: []}}\n" + one(", seams: {W: function}"), "services: {a: {image: x}, container: {image: x}}\n", nil,
 			"definition.placement-not-legal", "container", setAt("/targets/t/seams/X", "container"), "definition.language-required t {entry container language}"},
-		{"placement: an entry that is not on the target", "entries: {a: {language: go}, b: {}}\nseams: {W: {provider: a, interface: i}, X: {provider: b, callers: []}}\n" + one(", entries: {a: container}, seams: {W: function}"), both, nil,
-			"definition.placement-not-legal", "external", setAt("/targets/t/seams/X", "external"), "definition.language-required t {entry b language}"},
+		{"placement: an entry that is not on the target", "entries: {a: {language: rust}, b: {}}\nseams: {W: {provider: a, callers: [a]}, X: {provider: b, callers: []}}\n" + one(", entries: {a: container}, seams: {W: function}"), both, nil,
+			"definition.placement-not-legal", "container", setAt("/targets/t/seams/X", "external"), "definition.language-required t {entry b language}"},
 
 		{"entry renamed: it runs elsewhere, and another is a container", "entries: {a: {}, b: {}}\ntargets: {t: {runtime: aws, region: r, entries: {no: external}}}\n", "", nil,
 			"definition.unknown-reference", nil, setAt("/targets/t/entries/b", "container"), "compose.required t {target t compose}"},
@@ -153,13 +151,13 @@ func (s start) placesOf(t *testing.T, id string, edits ...edit.Edit) map[standin
 	return out
 }
 
-// The edits that a fix consists of, and those that none does.
+// The fixes that the type allows, and those that it does not.
 func TestShapeOfAFix(t *testing.T) {
-	tree := treeOf(loaded(t, head+"entries: {a: {uses: [q]}, b: {}}\nresources: {q: {type: queue}}\ntargets: {t: {"+onCompose+", entries: {no: container, b: external}, composition: {no: {mode: oss-local}}}}\n"))
+	tree := treeOf(loaded(t, head+"entries: {a: {uses: [q, q, q]}, b: {}}\nresources: {q: {type: queue}}\ntargets: {t: {"+onCompose+", entries: {no: container, b: external}, composition: {no: {mode: oss-local}}}}\n"))
 	remove, set := takenOut, setAt
 	add := edit.Edit{Action: edit.Add, Pointer: "/entries/a/uses", Value: "q"}
-	const no, a = "/targets/t/entries/no", "/targets/t/entries/a"
-	whole := map[string]any{"mode": "oss-local"}
+	const no, a, uses, backend = "/targets/t/entries/no", "/targets/t/entries/a", "/entries/a/uses", "/targets/t/backend"
+	whole, none := map[string]any{"mode": "oss-local"}, edit.Freeze(map[string]any{})
 	for _, c := range []struct {
 		name  string
 		edits []edit.Edit
@@ -167,13 +165,23 @@ func TestShapeOfAFix(t *testing.T) {
 	}{
 		{"a part is taken out", []edit.Edit{remove(no)}, ""},
 		{"a value is set", []edit.Edit{set(a, "container")}, ""},
-		{"a member gets another name", []edit.Edit{remove(no), set(a, "container")}, ""},
-		{"a member with parts gets another name", []edit.Edit{remove("/targets/t/composition/no"), set("/targets/t/composition/q", edit.Freeze(whole))}, ""},
 
 		{"an item is added", []edit.Edit{add}, add.Pointer},
 		{"two values are set", []edit.Edit{set(a, "container"), set("/entries/b/singleton", true)}, "/entries/b/singleton"},
 		{"two parts are taken out", []edit.Edit{remove(no), remove("/targets/t/entries/b")}, "/targets/t/entries/b"},
 		{"a value is set, and then a part taken out", []edit.Edit{set(a, "container"), remove(no)}, no},
+		{"another name that the fix does not state", []edit.Edit{remove(no), set(a, "container")}, a},
+	} {
+		shaped(t, c.name, tree, Fix{Edits: c.edits}, c.wrong)
+	}
+	for _, c := range []struct {
+		name  string
+		edits []edit.Edit
+		wrong string
+	}{
+		{"a member gets another name", []edit.Edit{remove(no), set(a, "container")}, ""},
+		{"a member with parts gets another name", []edit.Edit{remove("/targets/t/composition/no"), set("/targets/t/composition/q", edit.Freeze(whole))}, ""},
+
 		{"another name and another value", []edit.Edit{remove(no), set(a, "external")}, a},
 		{"another name, in place of a member that is there", []edit.Edit{remove("/targets/t/entries/b"), set(no, "external")}, no},
 		{"the same name", []edit.Edit{remove(no), set(no, "container")}, no},
@@ -183,13 +191,63 @@ func TestShapeOfAFix(t *testing.T) {
 		{"a member of a map that is in no target", []edit.Edit{remove("/entries/b"), set("/entries/c", map[string]any{})}, "/entries/c"},
 		{"another name, and one more value", []edit.Edit{remove(no), set(a, "container"), set("/entries/b/singleton", true)}, "/entries/b/singleton"},
 	} {
-		err := shapeOf(tree, c.edits)
-		if c.wrong == "" && err != nil || c.wrong != "" && (err == nil || err.Error() != noFixMakes+c.wrong) {
+		shaped(t, c.name, tree, Fix{Renames: true, Edits: c.edits}, c.wrong)
+	}
+	for _, c := range []struct {
+		name  string
+		edits []edit.Edit
+		wrong string
+	}{
+		{"one change", []edit.Edit{remove(no)}, ""},
+		{"two changes", []edit.Edit{set(a, "container"), set("/entries/b/singleton", true)}, ""},
+		{"a part is taken out, and another one set", []edit.Edit{remove(no), set(a, "external")}, ""},
+		{"a map is made, with two members", []edit.Edit{set(backend, none), set(backend+"/bucket", "b"), set(backend+"/lock_table", "l")}, ""},
+		{"a map with members is made, with one more", []edit.Edit{set(backend, edit.Freeze(map[string]any{"bucket": "b"})), set(backend+"/lock_table", "l"), remove(no)}, ""},
+		{"two items are taken out, the later one first", []edit.Edit{remove(uses + "/2"), remove(uses + "/0")}, ""},
+
+		{"an item is added as well", []edit.Edit{remove(no), add}, add.Pointer},
+		{"a value is set twice", []edit.Edit{set(a, "container"), set(a, "external")}, a},
+		{"a part is taken out and set again", []edit.Edit{remove(no), set(no, "external")}, no},
+		{"two items are taken out, the earlier one first", []edit.Edit{remove(uses + "/0"), remove(uses + "/2")}, uses + "/2"},
+		{"a member that the map was made with", []edit.Edit{set(backend, edit.Freeze(map[string]any{"bucket": "b"})), set(backend+"/bucket", "c")}, backend + "/bucket"},
+		{"a member of a map that was made before another change", []edit.Edit{set(backend, none), remove(no), set(backend+"/bucket", "b")}, backend + "/bucket"},
+		{"a part inside a member of a map that is made", []edit.Edit{set(backend, none), set(backend+"/bucket/x", "b")}, backend + "/bucket/x"},
+		{"a member is taken out of a map that is made", []edit.Edit{set(backend, none), remove(backend + "/bucket")}, backend + "/bucket"},
+		{"a map in place of what was set in it", []edit.Edit{set("/targets/t/composition/no/variant", "redis"), set("/targets/t/composition/no", none)}, "/targets/t/composition/no"},
+	} {
+		shaped(t, c.name, tree, Fix{Class: Equal, Edits: c.edits}, c.wrong)
+	}
+
+	one, effect := []edit.Edit{set(a, "container")}, listOf(Effect{NotShown, OfResource, SameID, SameTarget})
+	for _, c := range []struct {
+		name string
+		f    Fix
+		want string
+	}{
+		{"no edits", Fix{}, "no edit"},
+		{"half of another name", Fix{Renames: true, Edits: []edit.Edit{remove(no)}}, "no other name"},
+		{"equal with an effect", Fix{Class: Equal, Edits: one, Effects: effect}, "1 effects"},
+		{"nearest with none", Fix{Class: Nearest, Edits: one}, "0 effects"},
+		{"nearest", Fix{Class: Nearest, Edits: one, Effects: effect}, ""},
+		{"a rule's with an effect", Fix{Edits: one, Effects: effect}, ""},
+		{"targets that no effect is on", Fix{Class: Nearest, Edits: one, Effects: effect, On: listOf("t")}, "lists 1 targets"},
+		{"an effect on listed targets, and none listed", Fix{Class: Nearest, Edits: one, Effects: listOf(Effect{NotShown, OfResource, SameID, ListedTarget})}, "lists 0 targets"},
+		{"a choice", Fix{Edits: one, Choices: listOf(Choice{What: "x"})}, ""},
+		{"a choice for what is taken out", Fix{Edits: []edit.Edit{remove(no)}, Choices: listOf(Choice{What: "x"})}, "a choice for the edit 0"},
+		{"a choice for an edit that is not there", Fix{Edits: one, Choices: listOf(Choice{Edit: 1})}, "a choice for the edit 1"},
+		{"two choices for one edit", Fix{Edits: one, Choices: listOf(Choice{}, Choice{})}, "a choice for the edit 0"},
+	} {
+		if err := shapeOf(tree, c.f); c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
 			t.Errorf("%s: %v", c.name, err)
 		}
 	}
-	if err := shapeOf(tree, nil); err == nil || !strings.Contains(err.Error(), "no edit") {
-		t.Errorf("no edits: %v", err)
+}
+
+// shaped checks that a fix is allowed, or that it is refused for the edit at a pointer.
+func shaped(t *testing.T, name string, tree any, f Fix, wrong string) {
+	t.Helper()
+	if err := shapeOf(tree, f); wrong == "" && err != nil || wrong != "" && (err == nil || err.Error() != noFixMakes+wrong) {
+		t.Errorf("%s: %v", name, err)
 	}
 }
 

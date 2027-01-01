@@ -3,6 +3,7 @@ package resolve
 import (
 	"io/fs"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/paulxiep/caravan/internal/bound"
@@ -78,9 +79,17 @@ func corpusCase(t *testing.T, c expectedCase, source fs.FS) {
 	if len(r.Findings) <= bound.Most && len(r.Findings) != len(r.Diagnostics) {
 		t.Errorf("%d findings and %d diagnostics", len(r.Findings), len(r.Diagnostics))
 	}
-	got := reported(t, r)
-	compareFindings(t, c.Findings, got)
-	if !slices.Equal(c.Findings, got) {
+	var rules, refusals []expectedFinding
+	for _, one := range reported(t, r) {
+		if strings.HasPrefix(one.Code, refusalArea) {
+			refusals = append(refusals, one)
+		} else {
+			rules = append(rules, one)
+		}
+	}
+	compareFindings(t, c.Findings, rules)
+	compareFindings(t, c.Refusals, refusals)
+	if !slices.Equal(c.Findings, rules) || !slices.Equal(c.Refusals, refusals) {
 		t.Log(r.Diagnostics.Text())
 	}
 }

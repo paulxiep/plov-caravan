@@ -447,17 +447,20 @@ func TestEveryReplicaRemedy(t *testing.T) {
 // Where a hint does not say what to do in the compose file, there is no remedy.
 func TestNoRemedyThatIsNotTold(t *testing.T) {
 	for _, c := range []struct{ entries, compose string }{
-		{"entries: {a: &a {}, b: *a }\n", "services: {b: {image: x}}\n"},                                                                                     // the entry has an anchor
-		{"entries: {a: {triggers: [{http: {}}]}}\n", "services: {a: {image: x, expose: [80, 81]}}\n"},                                                        // which one is for the definition to say
-		{"entries: {a: {triggers: [{http: {}}]}}\n", "services: {a: {image: x, expose: ['${P}']}}\n"},                                                        // the rule alone
-		{"entries: {a: {}}\n", "include: [o.yaml]\nservices: {b: {image: x}}\n"},                                                                             // the same
-		{"entries: {a: {triggers: [{http: {port: &p 9}}, {queue: {from: q, batch: *p }}]}}\nresources: {q: {type: queue}}\n", "services: {a: {image: x}}\n"}, // the port has an anchor
+		{"entries: {a: &a {}, b: *a }\n", "services: {b: {image: x}}\n"},                                                                                                                   // the entry has an anchor
+		{"entries: {a: {triggers: [{http: {}}]}}\n", "services: {a: {image: x, expose: [80, 81]}}\n"},                                                                                      // which one is for the definition to say
+		{"entries: {a: {triggers: [{http: {}}]}}\n", "services: {a: {image: x, expose: ['${P}']}}\n"},                                                                                      // the rule alone
+		{"entries: {a: {}}\n", "include: [o.yaml]\nservices: {b: {image: x}}\n"},                                                                                                           // the same
+		{"entries: {a: {triggers: [{http: {port: &p 9}}, {queue: {from: q}}]}}\nresources: {q: {type: queue}, d: {type: queue, max_message_bytes: *p }}\n", "services: {a: {image: x}}\n"}, // the port has an anchor
 	} {
 		d, found := load.Definition("caravan.yaml", []byte(head+c.entries+local))
 		if d.Definition == nil {
 			t.Fatal(found.Text())
 		}
 		r := Check(d.Definition, inputCase{compose: c.compose}.inputs(), EveryTarget())
+		if strings.Contains(c.entries, "max_message_bytes") {
+			r = whatElse(t, r, "target.resource-property /resources/d/max_message_bytes@local")
+		}
 		if len(r.Findings) != 1 || r.Findings[0].remedy != nil {
 			t.Errorf("%s%s: %s", c.entries, c.compose, r.Diagnostics.Text())
 		}

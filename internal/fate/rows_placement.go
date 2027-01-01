@@ -10,13 +10,13 @@ var placementRows = []row{
 	{
 		id: "entry-lambda", at: "/targets/*/entries/*", about: aboutValue, code: diag.FateNotCarried, when: has("lambda"),
 		message: `the placement "lambda" for an entry is not part of the format`,
-		rule:    `an entry is placed "container" or "external", and one that the map leaves out is no part of the target`,
+		rule:    `an entry is placed "container", or "external", which is not supported yet, and one that the map leaves out is no part of the target`,
 		advise:  advisePlacement,
 	},
 	{
 		id: "entry-batch", at: "/targets/*/entries/*", about: aboutValue, code: diag.FateNotCarried, when: has("batch"),
 		message: `the placement "batch" for an entry is not part of the format`,
-		rule:    `an entry is placed "container" or "external", and one that the map leaves out is no part of the target`,
+		rule:    `an entry is placed "container", or "external", which is not supported yet, and one that the map leaves out is no part of the target`,
 		advise:  advisePlacement,
 	},
 	{
@@ -41,7 +41,11 @@ var placementRows = []row{
 				if len(names) > 0 {
 					other = "; what it read as " + quoted(names, "or") + ` then has another name, because its resource is not the only one of its type, unless "settings" of the resource state the old one`
 				}
-				return " to keep them, which also gives it the settings of its wagons" + but + other + "; a map that is stated is now the whole list of the target's entries"
+				brings := "whatever it asks for then counts on this target too, and is refused where it is not supported yet"
+				if len(listOf(f.entry(h.entry)["triggers"])) > 0 {
+					brings = "its triggers and whatever else it asks for then count on this target too, and are refused where they are not supported yet"
+				}
+				return " to keep them, which also gives it the settings of its wagons" + but + other + "; " + brings + "; a map that is stated is now the whole list of the target's entries"
 			})
 			return a
 		},
@@ -84,7 +88,7 @@ var placementRows = []row{
 				return do(offering(`write "function"`, set(h.pointer(), "function")))
 			}
 			a := ask(`a docker-compose target does not take it: `,
-				offering(`write "container" to run the wagon in a container of its own`, set(h.pointer(), "container")),
+				offering(`write "container" to run the wagon in a container of its own, which is not supported yet unless its provider is written in Rust and its callers have the provider's code`, set(h.pointer(), "container")),
 				offering(`"inproc" to run it in the process of its caller`, set(h.pointer(), "inproc")))
 			return a
 		},

@@ -8,7 +8,8 @@
         {"code": "definition.passthrough-invalid", "pointer": "/targets/local/creds_passthrough", "severity": "error", "target": "local"}
       ],
       "rules_without_source": null,
-      "refusals": "not yet judged"
+      "refusals": [],
+      "refusals_without_source": null
     }
   ]
 }

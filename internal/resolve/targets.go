@@ -79,40 +79,50 @@ func overrideOf(o definition.CompositionOverride) override {
 // something the definition does not have is left out: a rule refuses it.
 func (f *Facts) deriveTargets(d *definition.Definition, selected []string, w *work) {
 	for _, id := range selected {
-		t := d.Targets[id]
-		if !w.take(1 + len(t.Entries) + len(t.Seams) + len(t.Composition)) {
+		facts := f.targetFacts(d, id, w)
+		if facts == nil {
 			return
 		}
-		facts := &TargetFacts{
-			id: id, runtime: t.Runtime, shared: f,
-			entriesStated: t.Entries != nil, entryIDs: f.entryIDs,
-			entries: only(t.Entries, f.entries), wagons: only(t.Seams, f.wagons),
-		}
-		if t.Entries != nil {
-			facts.entryIDs = sortedKeys(facts.entries)
-		}
-		if t.DefaultComposition != nil {
-			facts.composition = *t.DefaultComposition
-		}
-		if len(t.Composition) > 0 {
-			facts.overrides = map[string]override{}
-			for resource, o := range only(t.Composition, f.resources) {
-				facts.overrides[resource] = overrideOf(o)
-			}
-		}
-		facts.serving = map[string]Fact[Serving]{}
-		for wagon := range facts.wagons {
-			facts.serving[wagon] = facts.servingOf(wagon)
-		}
-		region := Origin{at("targets", id, "region"), t.Region != nil}
-		facts.region = notKnown[string](region)
-		if t.Region != nil {
-			facts.region = known(*t.Region, region)
-		}
-		facts.passthrough = t.CredsPassthrough != nil && *t.CredsPassthrough
-		facts.backend = facts.backendOf(d.Name, t.Backend)
 		f.targets[id] = facts
 	}
+}
+
+// targetFacts derives the facts of one target, selected or not. It returns nil when the work
+// has run out.
+func (f *Facts) targetFacts(d *definition.Definition, id string, w *work) *TargetFacts {
+	t := d.Targets[id]
+	if !w.take(1 + len(t.Entries) + len(t.Seams) + len(t.Composition)) {
+		return nil
+	}
+	facts := &TargetFacts{
+		id: id, runtime: t.Runtime, shared: f,
+		entriesStated: t.Entries != nil, entryIDs: f.entryIDs,
+		entries: only(t.Entries, f.entries), wagons: only(t.Seams, f.wagons),
+	}
+	if t.Entries != nil {
+		facts.entryIDs = sortedKeys(facts.entries)
+	}
+	if t.DefaultComposition != nil {
+		facts.composition = *t.DefaultComposition
+	}
+	if len(t.Composition) > 0 {
+		facts.overrides = map[string]override{}
+		for resource, o := range only(t.Composition, f.resources) {
+			facts.overrides[resource] = overrideOf(o)
+		}
+	}
+	facts.serving = map[string]Fact[Serving]{}
+	for wagon := range facts.wagons {
+		facts.serving[wagon] = facts.servingOf(wagon)
+	}
+	region := Origin{at("targets", id, "region"), t.Region != nil}
+	facts.region = notKnown[string](region)
+	if t.Region != nil {
+		facts.region = known(*t.Region, region)
+	}
+	facts.passthrough = t.CredsPassthrough != nil && *t.CredsPassthrough
+	facts.backend = facts.backendOf(d.Name, t.Backend)
+	return facts
 }
 
 // only returns a copy of what a map holds for the ids that exist.

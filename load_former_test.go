@@ -334,7 +334,7 @@ func TestLoadKindOnTarget(t *testing.T) {
 				passes = "true"
 			}
 			text := fmt.Sprintf("name: shop\nentries: { api: { uses: [ it ] } }\nresources: { it: { %stype: %s } }\n"+
-				"targets: { dev: { runtime: docker-compose, region: r, %s%scomposition: { it: { %skind: %s } } } }\n",
+				"targets: { dev: { runtime: docker-compose, region: r, backend: { bucket: b, lock_table: l }, %s%scomposition: { it: { %skind: %s } } } }\n",
 				member("composition", c.own), resource, member("creds_passthrough", passes), member("default_composition", c.byDefault), member("mode", c.mode), engine)
 			_, without := loadText(text)
 			_, with := loadText(stated + text)

@@ -16,16 +16,17 @@ func composeCases() []inputCase {
 	on := func(target string) string { return "targets: {t: {" + target + "}}\n" }
 	compose := "runtime: docker-compose"
 	missing, undecided, replicas, byVolume := "compose.service-missing !/entries/a@t", "compose.undecided !/entries/a@t", "compose.replicas /entries/a/singleton@t", "compose.replicas /entries/a/uses/0@t"
+	noVolume := "target.volume /resources/v/type@t"
 	out := []inputCase{
 		{name: "no file on Compose", text: head + "entries: {a: {}}\n" + on(compose+", entries: {}"), want: []string{"compose.required /targets/t@t"}},
-		{name: "no file, an entry on aws", text: head + "entries: {a: {}}\n" + on("runtime: aws, region: r"), want: []string{"compose.required /targets/t@t"}},
-		{name: "no file, a wagon on aws", text: head + "entries: {a: {language: go}}\nseams: {W: {}}\n" + on("runtime: aws, region: r, entries: {}, seams: {W: container}"), want: []string{"compose.required /targets/t@t"}},
-		{name: "no file and none needed", text: head + "entries: {a: {}}\n" + on("runtime: aws, region: r, entries: {a: external}")},
+		{name: "no file, an entry on aws", text: head + "entries: {a: {}}\n" + on("runtime: aws, backend: {bucket: b, lock_table: l}, region: r"), want: []string{"compose.required /targets/t@t"}},
+		{name: "no file, a wagon on aws", text: head + "entries: {a: {language: rust}}\nseams: {W: {}}\n" + on("runtime: aws, backend: {bucket: b, lock_table: l}, region: r, entries: {}, seams: {W: container}"), want: []string{"compose.required /targets/t@t", "target.no-entry /targets/t/entries@t"}},
+		{name: "no file and none needed", text: head + "entries: {a: {}}\n" + on("runtime: aws, backend: {bucket: b, lock_table: l}, region: r, entries: {a: external}"), want: []string{"target.external /targets/t/entries/a@t"}},
 		{name: "an empty file", text: head + "entries: {a: {}}\n" + on(compose), compose: "\n", want: []string{"compose.syntax "}},
 		{name: "a malformed file", text: head + "entries: {a: {}}\n" + on(compose), compose: "services:\n  a: {image: [}\n", want: []string{"compose.syntax "}},
 		{name: "a service that lacks", text: head + "entries: {a: {}, b: {}}\n" + on(compose), compose: "services: {b: {image: x}}\n", want: []string{missing}},
 		{name: "an entry left out", text: head + "entries: {a: {}, b: {}}\n" + on(compose+", entries: {b: container}"), compose: "services: {b: {image: x}}\n"},
-		{name: "an external entry", text: head + "entries: {a: {triggers: [{http: {}}]}}\n" + on(compose+", entries: {a: external}"), compose: "services: {b: {image: x}}\n"},
+		{name: "an external entry", text: head + "entries: {a: {triggers: [{http: {}}]}}\n" + on(compose+", entries: {a: external}"), compose: "services: {b: {image: x}}\n", want: []string{"target.external /targets/t/entries/a@t"}},
 	}
 
 	// One verdict for each state of a service.
@@ -64,17 +65,20 @@ func composeCases() []inputCase {
 					c.want = []string{byVolume}
 				}
 			}
+			if strings.HasPrefix(e.name, "a user") {
+				c.want = append(c.want, noVolume)
+			}
 			out = append(out, c)
 		}
 	}
 	volume := "resources: {v: {type: volume, size_gib: 1}}\n"
 	for name, singleton := range map[string]string{"left out": "", "true": ", singleton: true"} {
 		out = append(out, inputCase{name: "a volume and one replica, singleton " + name,
-			text: head + "entries: {a: {uses: [v]" + singleton + "}}\n" + volume + on(compose), compose: "services: {a: {image: x, scale: 1}}\n"})
+			text: head + "entries: {a: {uses: [v]" + singleton + "}}\n" + volume + on(compose), compose: "services: {a: {image: x, scale: 1}}\n", want: []string{noVolume}})
 	}
 	out = append(out, inputCase{name: "a volume and one replica, singleton false",
 		text: head + "entries: {a: {uses: [v], singleton: false}}\n" + volume + on(compose), compose: "services: {a: {image: x, scale: 1}}\n",
-		want: []string{"key-without-effect !/entries/a/singleton"}})
+		want: []string{"key-without-effect !/entries/a/singleton", noVolume}})
 
 	// Ports.
 	for _, p := range []struct{ name, http, service, want string }{
@@ -101,7 +105,7 @@ func composeCases() []inputCase {
 	out = append(out, both)
 
 	// The services and names of peers.
-	entries := "entries: {a: {path: a, language: go}, b: {path: a, language: go}, x: {path: x, language: go}}\n"
+	entries := "entries: {a: {path: a, language: rust}, b: {path: a, language: rust}, x: {path: x, language: rust}}\n"
 	apart := compose + ", entries: {}, seams: {W: container}"
 	for _, p := range []struct{ name, wagon, rest, target, compose, want string }{
 		{"the provider's service lacks", "callers: []", "", apart, "services: {x: {image: x}}\n", "compose.service-missing !/seams/W@t"},
@@ -110,12 +114,12 @@ func composeCases() []inputCase {
 		{"callers off the target, no service", "callers: [b]", "", apart, "services: {x: {image: x}}\n", "compose.service-missing !/seams/W@t"},
 		{"callers off the target, a name taken", "callers: [b]", "", apart, "services: {a: {image: x}, w: {image: x}}\n", "name-collision /seams/W@t"},
 		{"the provider calls itself", "callers: [a]", "", apart, "services: {a: {image: x}, w: {image: x}}\n", "name-collision /seams/W@t"},
-		{"across by its callers", "interface: i, callers: [b, x]", "", apart, "services: {w: {image: x}}\n", ""},
-		{"across by default", "interface: i", "", apart, "services: {w: {image: x}}\n", ""},
+		{"across by its callers", "interface: i, callers: [b, x]", "", apart, "services: {w: {image: x}}\n", "target.across-code-sets /targets/t/seams/W@t"},
+		{"across by default", "interface: i", "", apart, "services: {w: {image: x}}\n", "target.across-code-sets /targets/t/seams/W@t"},
 		{"the provider's own name", "callers: [], service_name: a", "", apart, "services: {a: {image: x}}\n", "name-collision /seams/W/service_name@t"},
 		{"perhaps an included service", "callers: []", "", apart, "include: [o.yaml]\nservices: {a: {image: x}}\n", "compose.undecided /seams/W@t"},
-		{"external beside its name", "callers: []", "", compose + ", entries: {}, seams: {W: external}", "services: {w: {image: x}}\n", ""},
-		{"a function beside its name", "callers: []", "", "runtime: aws, region: r, entries: {}, seams: {W: function}", "services: {w: {image: x}}\n", ""},
+		{"external beside its name", "callers: []", "", compose + ", entries: {}, seams: {W: external}", "services: {w: {image: x}}\n", "target.external /targets/t/seams/W@t"},
+		{"a function beside its name", "callers: []", "", "runtime: aws, backend: {bucket: b, lock_table: l}, region: r, entries: {b: container}, seams: {W: function}", "services: {b: {image: x}, w: {image: x}}\n", ""},
 		{"a refused placement beside its name", "callers: []", "", compose + ", entries: {}, seams: {W: function}", "services: {w: {image: x}}\n", "placement-not-legal /targets/t/seams/W@t"},
 		{"the name of an engine", "callers: [], service_name: redis", "resources: {q: {type: cache}}\n", apart, "services: {a: {image: x}}\n", "name-collision /seams/W/service_name@t"},
 		{"the name of an engine, with include", "callers: [], service_name: redis", "resources: {q: {type: queue}}\n", apart, "include: [o.yaml]\nservices: {a: {image: x}}\n", "name-collision /seams/W/service_name@t"},
@@ -129,11 +133,11 @@ func composeCases() []inputCase {
 		out = append(out, c)
 	}
 	return append(out,
-		inputCase{name: "a wagon Redis beside a local cache", text: head + "entries: {a: {language: go}}\nresources: {q: {type: cache}}\nseams: {Redis: {}}\n" + on(compose+", seams: {Redis: container}"),
+		inputCase{name: "a wagon Redis beside a local cache", text: head + "entries: {a: {language: rust}}\nresources: {q: {type: cache}}\nseams: {Redis: {}}\n" + on(compose+", seams: {Redis: container}"),
 			compose: oneService, want: []string{"name-collision /seams/Redis@t"}},
-		inputCase{name: "two peers of one name", text: head + "entries: {a: {language: go}}\nseams: {V: {service_name: w}, W: {}}\n" + on(compose+", seams: {V: container, W: container}"),
+		inputCase{name: "two peers of one name", text: head + "entries: {a: {language: rust}}\nseams: {V: {service_name: w}, W: {}}\n" + on(compose+", seams: {V: container, W: container}"),
 			compose: oneService, want: []string{"name-collision /seams/W@t"}},
-		inputCase{name: "one service for an entry and its peers", text: head + "entries: {a: {language: go}}\nseams: {V: {}, W: {}}\n" + on(compose+", seams: {V: container, W: container}"),
+		inputCase{name: "one service for an entry and its peers", text: head + "entries: {a: {language: rust}}\nseams: {V: {}, W: {}}\n" + on(compose+", seams: {V: container, W: container}"),
 			compose: "services: {b: {image: x}}\n", want: []string{missing}},
 	)
 }
@@ -172,7 +176,7 @@ func TestHintsOfReplicas(t *testing.T) {
 // The services a target needs and the names it takes come from one fact, how a
 // wagon is served. With the fact changed under them, both rules follow it.
 func TestOneServingFact(t *testing.T) {
-	d := loaded(t, head+"entries: {a: {language: go}, b: {language: go}}\nseams: {V: {provider: a, callers: []}, W: {provider: b, callers: []}}\ntargets: {t: {runtime: docker-compose, entries: {}, seams: {V: container, W: container}}}\n")
+	d := loaded(t, head+"entries: {a: {language: rust}, b: {language: rust}}\nseams: {V: {provider: a, callers: []}, W: {provider: b, callers: []}}\ntargets: {t: {runtime: docker-compose, entries: {}, seams: {V: container, W: container}}}\n")
 	// The service of a lacks, and the name of W is taken.
 	in := Inputs{Compose: &ComposeFile{Name: "compose.yaml", Data: []byte("services: {b: {image: x}, w: {image: x}}\n")}}
 	run := func(change func(*TargetFacts)) []string {
@@ -223,7 +227,7 @@ func TestSharedServiceName(t *testing.T) {
 // The reader of the compose file stops at its limit, so how many findings there
 // are in all is not known then.
 func TestCutBesideManyFaultsOfTheFile(t *testing.T) {
-	d := loaded(t, head+"entries: {a: {}}\ntargets: {t: {runtime: aws}}\n")
+	d := loaded(t, head+"entries: {a: {}}\ntargets: {t: {runtime: aws, backend: {bucket: b, lock_table: l}}}\n")
 	for n, want := range map[int]string{101: "not everything was looked at, so there may be more findings than those shown", 100: "2 more findings are not shown", 99: ""} {
 		text := "services:\n"
 		for i := range n {

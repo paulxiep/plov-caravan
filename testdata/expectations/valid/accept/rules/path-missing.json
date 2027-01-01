@@ -8,7 +8,8 @@
         {"code": "source.path-missing", "pointer": "/entries/api/path", "severity": "error", "target": null}
       ],
       "rules_without_source": [],
-      "refusals": "not yet judged"
+      "refusals": [],
+      "refusals_without_source": null
     }
   ]
 }

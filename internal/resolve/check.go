@@ -133,6 +133,11 @@ func (c *check) run(selected Selection) Result {
 	for _, rule := range nameRules {
 		rule(c)
 	}
+	for _, id := range targets {
+		if t, ok := c.facts.Target(id); ok {
+			c.refuse(t)
+		}
+	}
 	if c.work.exhausted() {
 		return c.tooLarge()
 	}
@@ -148,6 +153,7 @@ func (c *check) run(selected Selection) Result {
 func (c *check) judge(selected Selection) []string {
 	d := c.d
 	c.facts = deriveFacts(d, c.in.Source, c.work)
+	c.support = &support{d: d, facts: c.facts, lacks: c.lacks, work: c.work}
 	targets := c.selectTargets(selected)
 	c.facts.deriveTargets(d, targets, c.work)
 	c.readCompose()
@@ -204,13 +210,22 @@ type check struct {
 	findings []Finding
 	built    map[string]*Resolved
 	lacks    map[string][]lack
-	// outside has the wording of callers that several findings name, and inside the
-	// callers that several hints would leave.
+	// outside has the wording of callers that several findings name, and left the callers that
+	// several hints would leave.
 	outside map[outsideKey]string
-	inside  map[outsideKey]any
+	left    map[leftKey]left
 	// queueIDs and usableIDs are ids that hints list, once one has asked for them.
 	queueIDs, usableIDs []string
 	reaches             reaches
+	// support says what Caravan does not do. having has the targets that have a unit with the code
+	// of an entry and something else, by the two.
+	support *support
+	having  map[[2]string]List[string]
+	// along has what an engine for a resource would have to come along with, compositions what
+	// each target states of its resources, and filled the effects of entries on an empty target.
+	along        map[alongKey]map[string][]string
+	compositions map[string]composition
+	filled       List[Effect]
 }
 
 // raise adds a finding.

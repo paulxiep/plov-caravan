@@ -33,8 +33,8 @@ var corpusExpectations = expectationDirs{
 	source:       "../../testdata/source",
 }
 
-// notYetJudged stands where the refusals of a context will be listed.
-const notYetJudged = "not yet judged"
+// refusalArea is how the code of a refusal starts. The rules have no code in it.
+const refusalArea = "target."
 
 // expectedFinding is one finding as far as an expectation states it.
 type expectedFinding struct {
@@ -49,9 +49,11 @@ type expectedContext struct {
 	compose, source      string // "" for none
 	reads                []string
 	rules, withoutSource []expectedFinding
+	// The refusals, kept apart from what the rules find.
+	refusals, refusalsWithout []expectedFinding
 }
 
-// expectedCase is one run of the rules and what it must give.
+// expectedCase is one run over a fixture and what it must give.
 type expectedCase struct {
 	Fixture    string // the path below testdata/definition
 	Definition []byte
@@ -63,6 +65,7 @@ type expectedCase struct {
 	Source      fs.FS
 	Reads       []string // the only paths that may be read in Source
 	Findings    []expectedFinding
+	Refusals    []expectedFinding
 }
 
 // judged returns every case of the corpus: each context of each fixture with its
@@ -152,8 +155,8 @@ func expectedCases(dirs expectationDirs) ([]expectedCase, []string) {
 			continue
 		}
 		contexts, err := readContexts(raw)
-		if errors.Is(err, errRefusalsFilled) {
-			problemf(name, "refusals", "%v", err)
+		if errors.Is(err, errWrongList) {
+			problemf(name, "area", "%v", err)
 			continue
 		}
 		if err != nil {
@@ -184,10 +187,10 @@ func expectedCases(dirs expectationDirs) ([]expectedCase, []string) {
 				}
 				supplied := run
 				supplied.SourceName, supplied.Source = c.source, os.DirFS(dir)
-				supplied.Reads, supplied.Findings = c.reads, c.rules
+				supplied.Reads, supplied.Findings, supplied.Refusals = c.reads, c.rules, c.refusals
 				cases = append(cases, supplied)
 			}
-			run.Findings = c.withoutSource
+			run.Findings, run.Refusals = c.withoutSource, c.refusalsWithout
 			cases = append(cases, run)
 		}
 	}
@@ -217,38 +220,53 @@ func filesBelow(dir string) ([]string, error) {
 // checkVerdict checks the findings against what the folder of a fixture says of
 // it, so that an expectation cannot quietly contradict its folder.
 func checkVerdict(name string, contexts []expectedContext) error {
-	var errs, warnings int
+	var errs, warnings, refusals, both int
 	for _, c := range contexts {
-		for _, f := range slices.Concat(c.rules, c.withoutSource) {
-			if f.Severity == "error" {
-				errs++
-			} else {
-				warnings++
+		for _, run := range [][2][]expectedFinding{{c.rules, c.refusals}, {c.withoutSource, c.refusalsWithout}} {
+			failed := 0
+			for _, f := range run[0] {
+				if f.Severity == "error" {
+					failed++
+				} else {
+					warnings++
+				}
+			}
+			errs += failed
+			refusals += len(run[1])
+			if failed > 0 && len(run[1]) > 0 {
+				both++
 			}
 		}
 	}
 	switch path.Dir(name) {
 	case "schema/accept":
-		if errs+warnings > 0 {
+		if errs+warnings+refusals > 0 {
 			return errors.New("a clean fixture expects no finding")
 		}
 	case "valid/accept/refused":
 		if errs > 0 {
 			return errors.New("a fixture that only a target refuses expects no error of the rules")
 		}
-	case "valid/accept/warned":
-		if errs > 0 || warnings == 0 {
-			return errors.New("a warned fixture expects warnings and no error")
+		if refusals == 0 {
+			return errors.New("a refused fixture expects a refusal")
 		}
-	case "valid/accept/rules", "valid/accept/mixed":
-		if errs == 0 {
-			return errors.New("the fixture expects no error of the rules")
+	case "valid/accept/warned":
+		if errs > 0 || warnings == 0 || refusals > 0 {
+			return errors.New("a warned fixture expects warnings, no error and no refusal")
+		}
+	case "valid/accept/rules":
+		if errs == 0 || refusals > 0 {
+			return errors.New("the fixture expects an error of the rules and no refusal")
+		}
+	case "valid/accept/mixed":
+		if both == 0 {
+			return errors.New("the fixture expects an error of the rules and a refusal together")
 		}
 	}
 	return nil
 }
 
-var errRefusalsFilled = errors.New("refusals are not yet judged, so the member must be " + `"` + notYetJudged + `"`)
+var errWrongList = errors.New(`the code of a refusal starts with "` + refusalArea + `", and that of no rule finding does`)
 
 // readContexts decodes an expectation file. It is strict: every member is
 // required, and none may be unknown, repeated, in another letter case or of
@@ -283,7 +301,7 @@ func readContexts(raw []byte) ([]expectedContext, error) {
 }
 
 func readContext(raw json.RawMessage) (c expectedContext, err error) {
-	m, err := membersExactly(raw, "compose", "source", "reads", "rules", "rules_without_source", "refusals")
+	m, err := membersExactly(raw, "compose", "source", "reads", "rules", "rules_without_source", "refusals", "refusals_without_source")
 	if err != nil {
 		return c, err
 	}
@@ -304,25 +322,39 @@ func readContext(raw json.RawMessage) (c expectedContext, err error) {
 		}
 		c.reads = append(c.reads, p)
 	}
-	if c.rules, err = findingList(m["rules"]); err != nil {
-		return c, fmt.Errorf("rules: %w", err)
-	}
-	c.withoutSource = c.rules
-	if !isNull(m["rules_without_source"]) {
-		if c.withoutSource, err = findingList(m["rules_without_source"]); err != nil {
-			return c, fmt.Errorf("rules_without_source: %w", err)
-		}
-		if c.source == "" || slices.Equal(c.rules, c.withoutSource) {
-			return c, errors.New("rules_without_source: stated only where it differs from rules")
-		}
-	}
 	if c.source == "" && len(c.reads) > 0 {
 		return c, errors.New("reads: there is no source tree to read")
 	}
-	if marker, err := stringValue(m["refusals"]); err != nil || marker != notYetJudged {
-		return c, errRefusalsFilled
+	if c.rules, c.withoutSource, err = listPair(m, "rules", c.source, false); err != nil {
+		return c, err
 	}
-	return c, nil
+	c.refusals, c.refusalsWithout, err = listPair(m, "refusals", c.source, true)
+	return c, err
+}
+
+// listPair reads the list of a context under the name, and the one without a
+// source tree, which is stated only where it differs. Every code of the two is
+// a refusal's, or none is.
+func listPair(m map[string]json.RawMessage, name, source string, refusals bool) (with, without []expectedFinding, err error) {
+	other := name + "_without_source"
+	if with, err = findingList(m[name]); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", name, err)
+	}
+	without = with
+	if !isNull(m[other]) {
+		if without, err = findingList(m[other]); err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", other, err)
+		}
+		if source == "" || slices.Equal(with, without) {
+			return nil, nil, fmt.Errorf("%s: stated only where it differs from %s", other, name)
+		}
+	}
+	for _, f := range slices.Concat(with, without) {
+		if strings.HasPrefix(f.Code, refusalArea) != refusals {
+			return nil, nil, fmt.Errorf("%s: %s: %w", name, f.Code, errWrongList)
+		}
+	}
+	return with, without, nil
 }
 
 func findingList(raw json.RawMessage) ([]expectedFinding, error) {
@@ -466,12 +498,16 @@ func TestExpectationContexts(t *testing.T) {
 const (
 	sampleWarning = `{"code": "area.one", "pointer": "/entries/api", "severity": "warning", "target": null}`
 	sampleError   = `{"code": "area.two", "pointer": "/entries/api", "severity": "error", "target": "local"}`
+	sampleRefusal = `{"code": "target.one", "pointer": "/entries/api", "severity": "error", "target": "local"}`
 )
 
-// sampleExpectation is an expectation file with one context.
-func sampleExpectation(rules string) string {
+// sampleExpectation is an expectation file with one context and no refusal.
+func sampleExpectation(rules string) string { return sampleRefused(rules, "") }
+
+// sampleRefused is an expectation file with one context.
+func sampleRefused(rules, refusals string) string {
 	return `{"contexts": [{"compose": "c.yaml", "source": "tree", "reads": ["."], "rules": [` + rules +
-		`], "rules_without_source": null, "refusals": "not yet judged"}]}`
+		`], "rules_without_source": null, "refusals": [` + refusals + `], "refusals_without_source": null}]}`
 }
 
 func writeFile(t *testing.T, root, name, content string) {
@@ -490,16 +526,20 @@ func sampleCorpus(t *testing.T) (string, expectationDirs) {
 	t.Helper()
 	root := t.TempDir()
 	for name, content := range map[string]string{
-		"definition/schema/accept/a.json":         "{}",
-		"definition/schema/reject/r.json":         "{}",
-		"definition/valid/accept/rules/b.json":    "{}",
-		"definition/valid/accept/warned/c.json":   "{}",
-		"expectations/README.md":                  "words",
-		"expectations/schema/accept/a.json":       sampleExpectation(""),
-		"expectations/valid/accept/rules/b.json":  sampleExpectation(sampleError),
-		"expectations/valid/accept/warned/c.json": sampleExpectation(sampleWarning),
-		"compose/c.yaml":                          "services: {}\n",
-		"source/tree/README":                      "no manifest\n",
+		"definition/schema/accept/a.json":          "{}",
+		"definition/schema/reject/r.json":          "{}",
+		"definition/valid/accept/rules/b.json":     "{}",
+		"definition/valid/accept/warned/c.json":    "{}",
+		"definition/valid/accept/refused/e.json":   "{}",
+		"definition/valid/accept/mixed/f.json":     "{}",
+		"expectations/README.md":                   "words",
+		"expectations/schema/accept/a.json":        sampleExpectation(""),
+		"expectations/valid/accept/rules/b.json":   sampleExpectation(sampleError),
+		"expectations/valid/accept/warned/c.json":  sampleExpectation(sampleWarning),
+		"expectations/valid/accept/refused/e.json": sampleRefused(sampleWarning, sampleRefusal),
+		"expectations/valid/accept/mixed/f.json":   sampleRefused(sampleError, sampleRefusal),
+		"compose/c.yaml":                           "services: {}\n",
+		"source/tree/README":                       "no manifest\n",
 	} {
 		writeFile(t, root, name, content)
 	}
@@ -523,11 +563,40 @@ func TestExpectationControls(t *testing.T) {
 			writeFile(t, root, b, strings.Replace(sound, old, new, 1))
 		}
 	}
+	write := func(name, content string) func(*testing.T, string) {
+		return func(t *testing.T, root string) { writeFile(t, root, "expectations/"+name, content) }
+	}
+	const (
+		clean   = "schema/accept/a.json"
+		ruled   = "valid/accept/rules/b.json"
+		warned  = "valid/accept/warned/c.json"
+		refused = "valid/accept/refused/e.json"
+		mixed   = "valid/accept/mixed/f.json"
+	)
+	apart := strings.TrimSuffix(sampleRefused(sampleError, ""), `]}`) + `, ` +
+		strings.TrimPrefix(strings.Replace(sampleRefused("", sampleRefusal), `"source": "tree"`, `"source": null`, 1), `{"contexts": [`)
+	apart = strings.Replace(apart, `"source": null, "reads": ["."]`, `"source": null, "reads": []`, 1)
 	for _, tc := range []struct {
 		name  string
 		fault func(t *testing.T, root string)
 		want  []string // parts of the one problem
 	}{
+		{"a refusal of a clean fixture", write(clean, sampleRefused("", sampleRefusal)), []string{"a.json: verdict: "}},
+		{"a refusal of a ruled fixture", write(ruled, sampleRefused(sampleError, sampleRefusal)), []string{"b.json: verdict: "}},
+		{"a refusal of a warned fixture", write(warned, sampleRefused(sampleWarning, sampleRefusal)), []string{"c.json: verdict: "}},
+		{"a refused fixture with no refusal", write(refused, sampleExpectation(sampleWarning)), []string{"e.json: verdict: "}},
+		{"a refused fixture with an error of the rules", write(refused, sampleRefused(sampleError, sampleRefusal)), []string{"e.json: verdict: "}},
+		{"a mixed fixture with no refusal", write(mixed, sampleExpectation(sampleError)), []string{"f.json: verdict: "}},
+		{"a mixed fixture with no error of the rules", write(mixed, sampleRefused(sampleWarning, sampleRefusal)), []string{"f.json: verdict: "}},
+		{"a mixed fixture whose two are in different contexts", write(mixed, apart), []string{"f.json: verdict: "}},
+		{"a refusal among the rules", write(ruled, sampleExpectation(sampleError+", "+sampleRefusal)), []string{"b.json: area: context 0: rules: target.one: "}},
+		{"a rule finding among the refusals", write(mixed, sampleRefused(sampleError, sampleError)), []string{"f.json: area: context 0: refusals: area.two: "}},
+		{"a rule finding among the refusals without a source", change(`"refusals_without_source": null`, `"refusals_without_source": [`+sampleError+`]`),
+			[]string{"b.json: area: ", "area.two"}},
+		{"the refusals not yet judged", change(`"refusals": []`, `"refusals": "not yet judged"`), []string{"b.json: unreadable: ", "refusals: ", "is not a list"}},
+		{"missing list of refusals without a source", change(`, "refusals_without_source": null`, ``), []string{"unreadable: ", `"refusals_without_source" is missing`}},
+		{"refusals without a source that do not differ", change(`"refusals_without_source": null`, `"refusals_without_source": []`),
+			[]string{"unreadable: ", "only where it differs"}},
 		{"missing", func(t *testing.T, root string) {
 			if err := os.Remove(filepath.Join(root, filepath.FromSlash(b))); err != nil {
 				t.Fatal(err)
@@ -558,7 +627,6 @@ func TestExpectationControls(t *testing.T) {
 		{"unknown severity", change(`"error"`, `"note"`), []string{"unreadable: ", "severity"}},
 		{"nil-source list that does not differ", change(`"rules_without_source": null`, `"rules_without_source": [`+sampleError+`]`),
 			[]string{"unreadable: ", "only where it differs"}},
-		{"filled refusals", change(`"not yet judged"`, `[]`), []string{"b.json: refusals: "}},
 		{"no such compose file", change(`c.yaml`, `d.yaml`), []string{`context: no compose file "d.yaml"`}},
 		{"no such source tree", change(`"tree"`, `"bush"`), []string{`context: no source tree "bush"`}},
 		{"against its folder", change(`"error"`, `"warning"`), []string{"b.json: verdict: "}},

@@ -6,7 +6,10 @@
       "reads": [],
       "rules": [],
       "rules_without_source": null,
-      "refusals": "not yet judged"
+      "refusals": [
+        {"code": "target.external", "pointer": "/targets/local/entries/worker", "severity": "error", "target": "local"}
+      ],
+      "refusals_without_source": null
     }
   ]
 }

@@ -1,0 +1,23 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": null,
+      "reads": [],
+      "rules": [
+        {"code": "definition.region-required", "pointer": "/targets/cloud", "severity": "error", "target": "cloud"}
+      ],
+      "rules_without_source": null,
+      "refusals": [
+        {"code": "target.access-level", "pointer": "/entries/task_delivery/uses/0/access", "severity": "error", "target": "cloud"},
+        {"code": "target.access-level", "pointer": "/entries/task_delivery/uses/1/access", "severity": "error", "target": "cloud"},
+        {"code": "target.resource-property", "pointer": "/resources/db/version", "severity": "error", "target": "cloud"},
+        {"code": "target.state-backend-required", "pointer": "/targets/cloud", "severity": "error", "target": "cloud"},
+        {"code": "target.external", "pointer": "/targets/cloud/entries/web", "severity": "error", "target": "cloud"},
+        {"code": "target.external", "pointer": "/targets/cloud/entries/billing", "severity": "error", "target": "cloud"},
+        {"code": "target.external", "pointer": "/targets/cloud/entries/task_delivery", "severity": "error", "target": "cloud"}
+      ],
+      "refusals_without_source": null
+    }
+  ]
+}

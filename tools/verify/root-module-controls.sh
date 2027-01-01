@@ -1,8 +1,8 @@
 #!/bin/sh
-# Controls for tools/verify/root-module.sh: eight checks in seven copies of the workspace, seven that must fail and
-# one that must pass. Each makes one change, runs the check on its copy, and requires the outcome that change must have
-# and no other. Controls 5 and 6 share a copy, so that the one line taken out between them is all that differs. The
-# workspace given is never edited.
+# Controls for tools/verify/root-module.sh: twelve checks, eight in seven copies of the workspace and four in four
+# small modules made for them, ten that must fail and two that must pass. Each makes one change, runs the check on
+# its copy or module, and requires the outcome that change must have and no other. Controls 5 and 6 share a copy, so
+# that the one line taken out between them is all that differs. The workspace given is never edited.
 #
 # Usage: sh tools/verify/root-module-controls.sh <workspace>
 #
@@ -28,6 +28,18 @@
 #      it is named too, so the control allows more lines, and none for another dependency or another system.
 #   8. A package is added at the top level that imports the earlier compiler, in a file built for Windows alone: the
 #      check must fail naming that package and that system, and no other package or system.
+#
+# Four run on a module of a few lines, so that none waits for the tests of the workspace. Three of them run
+# tools/verify/root-module-groups.sh alone, which tests one package in two runs:
+#   9. A healthy package, with a test, a skipped test, a fuzz target and an example outside the second group and a
+#      test in it: the check must pass and count each once.
+#  10. The package's TestMain leaves one test out of the first run, and the pattern does not match it for the
+#      second: the check must fail naming that test.
+#  11. The package's TestMain lets the first run skip nothing, so the test of the second group runs in both: the
+#      check must fail naming it.
+#
+# One runs the whole check, on a module that has the path of this one and an internal/resolve of its own:
+#  12. A test of the second group fails: the check must fail, in internal/resolve and no other package.
 #
 # It needs no network once the module's dependencies are in the module cache.
 set -eu
@@ -187,5 +199,125 @@ got="$(grep ' when built for ' "$T/earlier.log" || true)"
 grep -qxF 'FAIL: a package other than the command depends on the earlier compiler' "$T/earlier.log" || { cat "$T/earlier.log" >&2; fail "control earlier: the check did not fail on the import"; }
 echo "OK: control 8, a package that is not the command made to import the earlier compiler on Windows alone, fails the import check"
 
+# module <name> <path>: a module of its own at $T/<name>, with the Go version of the workspace.
+module() {
+  mkdir "$T/$1"
+  { printf 'module %s\n\n' "$2"; grep '^go ' "$WS/go.mod"; } > "$T/$1/go.mod"
+  : > "$T/$1/go.sum"
+}
+
+# grouped <name>: a module whose one package is healthy, with four tests outside the second group and one in it.
+GROUPS_PACKAGE=example.invalid/groups
+grouped() {
+  module "$1" "$GROUPS_PACKAGE"
+  cp "$T/$1/go.mod" "$T/$1.mod"
+  printf 'package groups\n\nfunc Answer() int { return 1 }\n' > "$T/$1/groups.go"
+  cat > "$T/$1/groups_test.go" <<'GO'
+package groups
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestPlain(t *testing.T) {}
+
+func TestSkipped(t *testing.T) { t.Skip("control") }
+
+func FuzzSeed(f *testing.F) {
+	f.Add(1)
+	f.Fuzz(func(t *testing.T, n int) {})
+}
+
+func ExampleAnswer() {
+	fmt.Println(Answer())
+	// Output: 1
+}
+
+func TestFollowedThing(t *testing.T) {}
+GO
+}
+
+# main_sets_skip <name> <expression>: the package is given a TestMain that, in a run told to skip tests, tells it to
+# skip what the Go expression says, in which `told` is what it was told.
+main_sets_skip() {
+  cat > "$T/$1/main_test.go" <<GO
+package groups
+
+import (
+	"flag"
+	"os"
+	"testing"
+)
+
+func TestMain(m *testing.M) {
+	flag.Parse()
+	skip := flag.Lookup("test.skip")
+	if told := skip.Value.String(); told != "" {
+		if err := skip.Value.Set($2); err != nil {
+			panic(err)
+		}
+	}
+	os.Exit(m.Run())
+}
+GO
+}
+
+# groups_check <name>: the check of the two runs alone on the module, its output kept; its exit status is returned.
+groups_check() {
+  sh "$HERE/root-module-groups.sh" "$T/$1" "$T/$1.mod" "$GROUPS_PACKAGE" '^TestFollowed' > "$T/$1.log" 2>&1
+}
+
+# names_test <name> <line>: the check of the two runs failed on that one test.
+names_test() {
+  if groups_check "$1"; then
+    cat "$T/$1.log" >&2
+    fail "control $1: the check passed"
+  fi
+  got="$(grep -E '^FAIL: .+ (ran in neither run|ran [0-9]+ times|is not in the list of the tests of .+)$' "$T/$1.log" || true)"
+  [ "$got" = "$2" ] || { cat "$T/$1.log" >&2; fail "control $1: the check did not name that test, and no other"; }
+  grep -qxF "FAIL: the two runs of $GROUPS_PACKAGE did not run each of its tests once" "$T/$1.log" \
+    || { cat "$T/$1.log" >&2; fail "control $1: the check did not fail on the count"; }
+}
+
+# 9. A healthy package.
+grouped healthy
+if ! groups_check healthy; then
+  cat "$T/healthy.log" >&2
+  fail "control healthy: the check failed"
+fi
+grep -qxF "OK: each of the 5 tests of $GROUPS_PACKAGE ran once: 4 without ^TestFollowed and 1 by it" "$T/healthy.log" \
+  || { cat "$T/healthy.log" >&2; fail "control healthy: the check did not count the five tests"; }
+echo "OK: control 9, a healthy package, passes the check of its two runs with each test counted once"
+
+# 10. A test that neither run runs.
+grouped neither
+printf 'package groups\n\nimport "testing"\n\nfunc TestLeftOut(t *testing.T) {}\n' > "$T/neither/left_test.go"
+main_sets_skip neither 'told + "|^TestLeftOut$"'
+names_test neither "FAIL: TestLeftOut of $GROUPS_PACKAGE ran in neither run"
+echo "OK: control 10, a test that neither run runs, fails the check by name"
+
+# 11. A test that both runs run.
+grouped both
+main_sets_skip both '""'
+names_test both "FAIL: TestFollowedThing of $GROUPS_PACKAGE ran 2 times"
+echo "OK: control 11, a test that both runs run, fails the check by name"
+
+# 12. A failing test in the second group alone.
+module slow "$MODULE"
+mkdir -p "$T/slow/conformance/wire" "$T/slow/internal/resolve" "$T/slow/zzcontrol"
+printf 'package resolve\n' > "$T/slow/internal/resolve/resolve.go"
+printf 'package resolve\n\nimport "testing"\n\nfunc TestPlain(t *testing.T) {}\n\nfunc TestFollowedThing(t *testing.T) { t.Fatal("control: this test fails") }\n' > "$T/slow/internal/resolve/resolve_test.go"
+printf 'package zzcontrol\n' > "$T/slow/zzcontrol/zzcontrol.go"
+printf 'package zzcontrol\n\nimport "testing"\n\nfunc TestPlain(t *testing.T) {}\n' > "$T/slow/zzcontrol/zzcontrol_test.go"
+run slow
+only_package_failed slow "$MODULE/internal/resolve"
+for package in zzcontrol internal/resolve; do
+  grep -qE "^ok[[:space:]]+$MODULE/${package}[[:space:]]" "$T/slow.log" \
+    || { cat "$T/slow.log" >&2; fail "control slow: a run of $package without the failing test did not pass"; }
+done
+grep -qF -- '--- FAIL: TestFollowedThing ' "$T/slow.log" || { cat "$T/slow.log" >&2; fail "control slow: TestFollowedThing did not fail"; }
+echo "OK: control 12, a failing test of the second group, fails the check in internal/resolve alone"
+
 rm -r "$T"
-echo "OK: the eight controls of the root module check each have their own outcome and no other"
+echo "OK: the twelve controls of the root module check each have their own outcome and no other"

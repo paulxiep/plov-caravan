@@ -121,7 +121,7 @@ func TestFixesShareNothingThatCanBeWritten(t *testing.T) {
 			"b: {path: b, triggers: [{cron: {schedule: x, path: /x, timezone: Mars}}, {cron: {schedule: y, path: /y, timezone: Venus}}]}}\n" +
 			"resources: {q: {type: queue, variant: minio}, r: {type: queue}, s: {type: queue}}\n" +
 			"seams: {T: {provider: no}, U: {callers: [no, none]}, V: {provider: a}, W: {provider: a}, X: {provider: a, callers: [a, b]}}\n" +
-			"targets: {one: {runtime: docker-compose, seams: {No: container}, composition: {no: {mode: oss-local, variant: rabbitmq}, none: {mode: oss-local, variant: rabbitmq}}}, two: {runtime: aws}}\n",
+			"targets: {one: {runtime: docker-compose, seams: {No: container}, composition: {no: {mode: oss-local, variant: rabbitmq}, none: {mode: oss-local, variant: rabbitmq}}}, two: {runtime: aws, backend: {bucket: b, lock_table: l}}}\n",
 	} {
 		d := loaded(t, head+text)
 		check := func() Result { return Check(d, Inputs{Compose: composeFor(d)}, EveryTarget()) }
@@ -131,7 +131,7 @@ func TestFixesShareNothingThatCanBeWritten(t *testing.T) {
 			for j, fix := range f.Fixes {
 				last := fix.Edits[len(fix.Edits)-1]
 				switch {
-				case len(fix.Edits) > 1:
+				case fix.Renames:
 					kinds["a name in place of another"]++
 				case last.Choose:
 					kinds["a choice"]++

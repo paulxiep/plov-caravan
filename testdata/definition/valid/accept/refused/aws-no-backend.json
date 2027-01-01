@@ -1,0 +1,6 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {}},
+  "targets": {"cloud": {"runtime": "aws", "region": "eu-west-1"}}
+}

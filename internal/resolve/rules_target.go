@@ -23,8 +23,9 @@ var targetRules = []func(*check, *TargetFacts){
 }
 
 // placed judges one placement: it is of something the definition has, and one that
-// the kind of the target has. The leads are those of placing it in another way.
-func placed[P ~string](c *check, t *TargetFacts, kind Kind, id string, exists bool, stated map[string]P, legal []P, leads []Lead) {
+// the kind of the target has. Of those, only the ones in offers are advised, with the leads
+// of placing it in another way.
+func placed[P ~string](c *check, t *TargetFacts, kind Kind, id string, exists bool, stated map[string]P, legal []P, offers func() []P, leads []Lead) {
 	n := nouns[kind]
 	pointer := at("targets", t.id, n.section, id)
 	placement := stated[id]
@@ -37,15 +38,18 @@ func placed[P ~string](c *check, t *TargetFacts, kind Kind, id string, exists bo
 		return
 	}
 	runtime := at("targets", t.id, "runtime")
-	fixes := setting(pointer, legal, leads...)
+	fixes := setting(pointer, offers(), leads...)
 	if kind == OfWagon {
 		fixes = reaching(c.ofWagon(id), fixes)
+	}
+	a := advice{rule: fmt.Sprintf("a %s target places %s as %s", quote(string(t.runtime)), n.a, list(legal, "or")), fixes: fixes}
+	if kind == OfWagon && len(fixes) == 0 {
+		a.rule += ", and none of them can be used here yet: " + c.toInside(instance{about: about}, ways{inside: c.obstacleOf(id)})
 	}
 	c.raise(diag.DefinitionPlacementNotLegal, t.id, about, value(pointer),
 		fmt.Sprintf("%s places %s as %s, which a target of %s does not have", c.words.the(OfTarget, t.id), c.words.the(kind, id),
 			c.words.valueOr(pointer, string(placement), "something"), c.words.valueAs("the kind", runtime, string(t.runtime), "its kind")),
-		advice{rule: fmt.Sprintf("a %s target places %s as %s", quote(string(t.runtime)), n.a, list(legal, "or")),
-			fixes: fixes})
+		a)
 }
 
 // unknownKey refuses a key of a target that names nothing of the definition. The
@@ -77,7 +81,10 @@ func (c *check) unknownKey(t *TargetFacts, kind Kind, id, pointer string, stated
 			}
 		}
 	}
-	a.fixes = append(a.fixes, removing(pointer)...)
+	if leads = nil; kind == OfEntry {
+		leads = leadsOf.EntryRemoved
+	}
+	a.fixes = append(a.fixes, removing(pointer, leads...)...)
 	c.raise(diag.DefinitionUnknownReference, t.id, Subject{Kind: kind, ID: id}, key(pointer),
 		fmt.Sprintf("%s has a setting for %s, which is not %s", c.words.the(OfTarget, t.id), c.words.keyOr(pointer, "a name"), n.a), a)
 }
@@ -92,7 +99,8 @@ func placementsOfEntries(c *check, t *TargetFacts) {
 	}
 	for id := range stated {
 		_, exists := c.facts.entries[id]
-		placed(c, t, OfEntry, id, exists, stated, placements[t.runtime].entries, nil)
+		legal := placements[t.runtime].entries
+		placed(c, t, OfEntry, id, exists, stated, legal, func() []definition.EntryPlacement { return filtered(legal, runsEntry) }, nil)
 	}
 }
 
@@ -104,8 +112,21 @@ func placementsOfWagons(c *check, t *TargetFacts) {
 	}
 	for id := range stated {
 		_, exists := c.facts.wagons[id]
-		placed(c, t, OfWagon, id, exists, stated, placements[t.runtime].wagons, leadsOf.WagonPlacement)
+		legal := placements[t.runtime].wagons
+		placed(c, t, OfWagon, id, exists, stated, legal, func() []definition.WagonPlacement {
+			return filtered(legal, func(p definition.WagonPlacement) bool {
+				if p == definition.WagonInProcess {
+					return c.obstacleOf(id) == noObstacle
+				}
+				return !c.support.refusesWagon(t, id, p)
+			})
+		}, leadsOf.WagonPlacement)
 	}
+}
+
+// filtered returns the items of a list that are of use.
+func filtered[T any](all []T, use func(T) bool) []T {
+	return slices.DeleteFunc(slices.Clone(all), func(one T) bool { return !use(one) })
 }
 
 // compositionOfTarget: a target overrides resources of the definition, with an
@@ -168,7 +189,7 @@ func callersInProcess(c *check, t *TargetFacts) {
 			fmt.Sprintf("on %s, %s runs in the process of its callers, but is called from outside its provider's code, by %s",
 				c.words.the(OfTarget, t.id), c.words.the(OfWagon, id), c.outsideCallers(id)),
 			advice{rule: `a wagon can run in the process of its callers only where each of them has the provider's code, which is to have the same "path"`,
-				fixes: []Fix{c.insideAlone(id)},
+				fixes: []Fix{c.fewerCallers(id, ProvidersCode)},
 				after: "; the other way, to place the wagon apart, is not supported yet for a caller with other code"})
 	}
 }

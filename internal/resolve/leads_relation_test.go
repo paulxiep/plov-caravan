@@ -3,6 +3,7 @@ package resolve
 import (
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/paulxiep/caravan/internal/edit"
@@ -220,6 +221,11 @@ func TestRelationsOfAnyDefinition(t *testing.T) {
 		for i, l := range table {
 			one := leads.seen[&table[i]]
 			if !relation(l) {
+				continue
+			}
+			// What leads to a refusal is the same for every kind of fix, and the definitions here
+			// have few of the things that are refused. See TestEveryFixWorks.
+			if one == nil && strings.HasPrefix(l.Code.String(), "target.") {
 				continue
 			}
 			if one == nil {

@@ -162,14 +162,14 @@ func TestCutOfWarnings(t *testing.T) {
 		var b strings.Builder
 		b.WriteString(head + "entries:\n")
 		for i := range entries {
-			fmt.Fprintf(&b, "  e%03d: {language: kotlin}\n", i)
+			fmt.Fprintf(&b, "  e%03d: {path: app, language: kotlin}\n", i)
 		}
 		b.WriteString("seams: {W: {provider: e000, interface: w, callers: [")
 		for i := range entries {
 			fmt.Fprintf(&b, "e%03d, ", i)
 		}
-		// All of them are left off the target, and no wagon is placed apart.
-		b.WriteString("]}}\ntargets: {t: {" + target + ", entries: {}, seams: {W: external}}}\n")
+		// All of them are left off the target, and the wagon is in their process.
+		b.WriteString("]}}\ntargets: {t: {" + target + ", entries: {}}}\n")
 		return b.String()
 	}
 	for _, c := range []struct {
@@ -179,13 +179,13 @@ func TestCutOfWarnings(t *testing.T) {
 		errors, warnings int
 		notice           string
 	}{
-		{"a hundred", 100, "runtime: aws, region: r", 0, 100, ""},
-		{"one more", 101, "runtime: aws, region: r", 0, 99, "2 more findings are not shown"},
-		{"an error after a hundred", 100, "runtime: aws", 1, 98, "2 more findings are not shown"},
+		{"a hundred", 100, "runtime: docker-compose", 0, 100, ""},
+		{"one more", 101, "runtime: docker-compose", 0, 99, "2 more findings are not shown"},
+		{"an error after a hundred", 100, "runtime: docker-compose, backend: {bucket: b, lock_table: l}", 1, 98, "2 more findings are not shown"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			check := func() diag.Diagnostics {
-				return Check(loaded(t, text(c.entries, c.target)), Inputs{}, EveryTarget()).Diagnostics
+				return every(t, loaded(t, text(c.entries, c.target))).Diagnostics
 			}
 			got := check()
 			errors, warnings, notice := 0, 0, ""

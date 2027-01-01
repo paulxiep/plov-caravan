@@ -20,6 +20,9 @@ var onceForReasons = map[string]string{
 	"a volume": "entries: {a: {uses: [v]}}\nresources: {v: {type: volume, size_gib: 1}}\n",
 }
 
+// refusedBeside is what else is refused of each of them.
+var refusedBeside = map[string][]string{"a volume": {"target.volume /resources/v/type@local"}}
+
 // The tags and the merge keys of a compose file never hide that a singleton runs more than
 // once. Docker Compose runs three replicas of each service here but the last two, which
 // have a tag it does not apply.
@@ -42,7 +45,7 @@ func TestTagsHideNoReplicas(t *testing.T) {
 	} {
 		for why, entries := range onceForReasons {
 			in := inputCase{compose: text}
-			r := Check(loaded(t, head+entries+local), in.inputs(), EveryTarget())
+			r := whatElse(t, Check(loaded(t, head+entries+local), in.inputs(), EveryTarget()), refusedBeside[why]...)
 			if len(r.Findings) != 1 || r.Findings[0].Code.String() != code {
 				t.Errorf("%s, %s%s", why, text, r.Diagnostics.Text())
 			}
@@ -69,7 +72,7 @@ func TestNoCountBesideAScaleThatIsAVariable(t *testing.T) {
 		"services: {a: {image: x, scale: '${N}', deploy: {replicas: 3}}}\n",
 	} {
 		for why, entries := range onceForReasons {
-			r := Check(loaded(t, head+entries+local), inputCase{compose: text}.inputs(), EveryTarget())
+			r := whatElse(t, Check(loaded(t, head+entries+local), inputCase{compose: text}.inputs(), EveryTarget()), refusedBeside[why]...)
 			if len(r.Findings) != 1 || r.Findings[0].Code.String() != "compose.replicas" || strings.Contains(r.Diagnostics.Text(), "runs 3") {
 				t.Errorf("%s, %s%s", why, text, r.Diagnostics.Text())
 			}
@@ -81,7 +84,7 @@ func TestNoCountBesideAScaleThatIsAVariable(t *testing.T) {
 		"services: {a: {image: x, deploy: {replicas: 3}}}\n",
 	} {
 		for why, entries := range onceForReasons {
-			r := Check(loaded(t, head+entries+local), inputCase{compose: text}.inputs(), EveryTarget())
+			r := whatElse(t, Check(loaded(t, head+entries+local), inputCase{compose: text}.inputs(), EveryTarget()), refusedBeside[why]...)
 			if len(r.Findings) != 1 || !strings.Contains(r.Diagnostics.Text(), "runs 3 replicas") {
 				t.Errorf("%s, %s%s", why, text, r.Diagnostics.Text())
 			}
@@ -104,7 +107,7 @@ func TestTagsThatLeaveOneReplica(t *testing.T) {
 		for why, entries := range onceForReasons {
 			// The port is stated, so that extends leaves nothing open about it.
 			entries = strings.Replace(entries, "a: {", "a: {triggers: [{http: {port: 80}}], ", 1)
-			r := Check(loaded(t, head+entries+local), inputCase{compose: text}.inputs(), EveryTarget())
+			r := whatElse(t, Check(loaded(t, head+entries+local), inputCase{compose: text}.inputs(), EveryTarget()), refusedBeside[why]...)
 			if len(r.Findings) != 0 {
 				t.Errorf("%s, %s%s", why, text, r.Diagnostics.Text())
 			}
@@ -305,7 +308,7 @@ func TestAnotherSourceHidesNoReplicas(t *testing.T) {
 		for why, entries := range onceForReasons {
 			in := inputCase{compose: file.text}
 			d := loaded(t, head+entries+local)
-			found := Check(d, in.inputs(), EveryTarget()).Findings
+			found := whatElse(t, Check(d, in.inputs(), EveryTarget()), refusedBeside[why]...).Findings
 			if len(found) != 1 || found[0].Code.String() != "compose.replicas" || !strings.HasSuffix(found[0].Diagnostic.Message, reasons[reason]) {
 				t.Errorf("%s, %s: %v\n%s", why, name, told(found), file.text)
 				continue
@@ -330,7 +333,7 @@ func TestAnotherSourceBesideAllThree(t *testing.T) {
 			t.Fatalf("%s: not in the file, or not one replica", name)
 		}
 		for why, entries := range onceForReasons {
-			if r := Check(loaded(t, head+entries+local), inputCase{compose: file.text}.inputs(), EveryTarget()); len(r.Findings) != 0 {
+			if r := whatElse(t, Check(loaded(t, head+entries+local), inputCase{compose: file.text}.inputs(), EveryTarget()), refusedBeside[why]...); len(r.Findings) != 0 {
 				t.Errorf("%s, %s: %s\n%s", why, name, r.Diagnostics.Text(), file.text)
 			}
 		}

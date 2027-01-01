@@ -1,0 +1,17 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [],
+      "rules_without_source": null,
+      "refusals": [
+        {"code": "target.access-level", "pointer": "/entries/worker/uses/0/access", "severity": "error", "target": "local"},
+        {"code": "target.cron", "pointer": "/entries/worker/triggers/0/cron", "severity": "error", "target": "local"},
+        {"code": "target.queue-batch", "pointer": "/entries/worker/triggers/1/queue/batch", "severity": "error", "target": "local"}
+      ],
+      "refusals_without_source": null
+    }
+  ]
+}

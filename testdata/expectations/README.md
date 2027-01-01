@@ -19,7 +19,10 @@ member shown is required, and no other member is allowed.
         {"code": "area.name", "pointer": "/entries/api", "severity": "error", "target": null}
       ],
       "rules_without_source": null,
-      "refusals": "not yet judged"
+      "refusals": [
+        {"code": "target.name", "pointer": "/entries/api", "severity": "error", "target": "local"}
+      ],
+      "refusals_without_source": null
     }
   ]
 }
@@ -32,7 +35,23 @@ member shown is required, and no other member is allowed.
   name of the target a finding is about, or `null` for the definition.
 - `rules_without_source`: the findings when no source tree is supplied, or `null`
   when they are the same as `rules`.
-- `refusals`: refusals are kept apart from the rule findings. They are not judged
-  yet, so this is always `"not yet judged"`.
+- `refusals`: what a target does not support yet, all of it and in order.
+- `refusals_without_source`: the refusals when no source tree is supplied, or
+  `null` when they are the same as `refusals`.
+
+The two kinds of finding are told apart by their codes. The code of a refusal
+starts with `target.`, and the code of a rule finding does not. Each list holds
+its own kind only, in the order in which the findings are reported, and each is
+compared exactly.
+
+The folder of a fixture limits what its file may hold:
+
+| Folder | Errors of the rules | Refusals |
+|---|---|---|
+| `schema/accept/` | none, and no warning | none |
+| `valid/accept/warned/` | none, and at least one warning | none |
+| `valid/accept/rules/` | at least one | none |
+| `valid/accept/refused/` | none | at least one |
+| `valid/accept/mixed/` | at least one | at least one, in the same run |
 
 `internal/resolve/expectations_test.go` reads these files.

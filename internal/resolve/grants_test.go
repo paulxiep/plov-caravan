@@ -32,7 +32,7 @@ func TestTies(t *testing.T) {
 func TestGrants(t *testing.T) {
 	text := head + "entries: {a: {uses: [b, d], triggers: [{queue: {from: q}}]}}\nresources: {q: {type: queue}, b: {type: bucket}, d: {type: db.sql}}\ntargets: {" +
 		"plain: {runtime: docker-compose}, supplied: {runtime: docker-compose, default_composition: cloud-managed}, " +
-		"hybrid: {runtime: docker-compose, region: r, creds_passthrough: true, composition: {b: cloud-managed}}, cloud: {runtime: aws, region: r, default_composition: cloud-managed}}\n"
+		"hybrid: {runtime: docker-compose, backend: {bucket: b, lock_table: l}, region: r, creds_passthrough: true, composition: {b: cloud-managed}}, cloud: {runtime: aws, backend: {bucket: b, lock_table: l}, region: r, default_composition: cloud-managed}}\n"
 	r := every(t, loaded(t, text))
 	for target, want := range map[string]string{
 		"plain": "[]", "supplied": "[]", "hybrid": "[{b read-write}]", "cloud": "[{b read-write} {q consumer}]",

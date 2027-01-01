@@ -8,7 +8,8 @@
         {"code": "definition.cron-timezone", "pointer": "/entries/worker/triggers/0/cron/timezone", "severity": "error", "target": null}
       ],
       "rules_without_source": null,
-      "refusals": "not yet judged"
+      "refusals": [],
+      "refusals_without_source": null
     }
   ]
 }

@@ -22,7 +22,7 @@ secrets:
   api_key: {from: env, name: PARTNER_TOKEN}
 targets:
   first: {runtime: docker-compose, region: eu-west-1, entries: {web: container, worker: container}, seams: {Billing: container}, composition: {jobs: {mode: oss-local}}}
-  second: {runtime: aws, region: eu-west-1, default_composition: cloud-managed, seams: {Billing: inproc}}
+  second: {runtime: aws, backend: {bucket: b, lock_table: l}, region: eu-west-1, default_composition: cloud-managed, seams: {Billing: inproc}}
 `
 
 // changeIn gives an entry in a map what a function makes of it, in place.

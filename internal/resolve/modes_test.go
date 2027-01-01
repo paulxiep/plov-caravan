@@ -14,8 +14,8 @@ import (
 func TestProvisionOf(t *testing.T) {
 	const (
 		plain  = "runtime: docker-compose"
-		hybrid = "runtime: docker-compose, region: r, creds_passthrough: true"
-		cloud  = "runtime: aws, region: r"
+		hybrid = "runtime: docker-compose, backend: {bucket: b, lock_table: l}, region: r, creds_passthrough: true"
+		cloud  = "runtime: aws, backend: {bucket: b, lock_table: l}, region: r"
 	)
 	for _, c := range []struct{ resource, target, want string }{
 		{"type: bucket", plain, "local minio local-fs"},

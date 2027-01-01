@@ -107,7 +107,8 @@
         {"code": "definition.region-required", "pointer": "/targets/local", "severity": "error", "target": "local"}
       ],
       "rules_without_source": null,
-      "refusals": "not yet judged"
+      "refusals": [],
+      "refusals_without_source": null
     }
   ]
 }

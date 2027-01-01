@@ -86,8 +86,8 @@ func TestServing(t *testing.T) {
 		{"in process", "callers: [q]", "runtime: docker-compose", Within, 0, Serving{NoSide, false}, []string{"q"}},
 		{"in process, across", "callers: [x], interface: i", "runtime: docker-compose", Across, 1, Serving{}, []string{"x"}},
 		{"external", "callers: [q]", "runtime: docker-compose, seams: {W: external}", Within, 0, Serving{DerivedSide, false}, []string{"q"}},
-		{"a function", "callers: [q]", "runtime: aws, region: r, seams: {W: function}", Within, 0, Serving{DerivedSide, false}, []string{"q"}},
-		{"a container on aws", "callers: [q]", "runtime: aws, region: r, seams: {W: container}", Within, 0, Serving{DerivedSide, false}, []string{"q"}},
+		{"a function", "callers: [q]", "runtime: aws, backend: {bucket: b, lock_table: l}, region: r, seams: {W: function}", Within, 0, Serving{DerivedSide, false}, []string{"q"}},
+		{"a container on aws", "callers: [q]", "runtime: aws, backend: {bucket: b, lock_table: l}, region: r, seams: {W: container}", Within, 0, Serving{DerivedSide, false}, []string{"q"}},
 		{"a function on Compose", "callers: [q]", "runtime: docker-compose, seams: {W: function}", Within, 0, Serving{}, []string{"q"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -159,7 +159,7 @@ targets:
   half: {runtime: docker-compose, composition: {own: {mode: oss-local}, free: {variant: rabbitmq}}}
 `)
 	r := every(t, d)
-	same(t, told(r.Findings), nil)
+	same(t, told(r.Findings), everywhere("target.kv /resources/none/type", "bare", "default", "over", "half"))
 	const (
 		localOne, managed = definition.CompositionLocal, definition.CompositionManaged
 		streams, rabbit   = definition.VariantRedisStreams, definition.VariantRabbitMQ

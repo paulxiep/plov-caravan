@@ -8,7 +8,8 @@
         {"code": "compose.replicas", "pointer": "/entries/jobs/singleton", "severity": "error", "target": "local"}
       ],
       "rules_without_source": null,
-      "refusals": "not yet judged"
+      "refusals": [],
+      "refusals_without_source": null
     }
   ]
 }

@@ -21,7 +21,7 @@ func composeText(t *testing.T, entries, target, services string) Result {
 // A peer needs the service of its provider to be there. How many replicas and which
 // ports that service has are matters of the provider's own entry, where a target runs it.
 func TestPeerNeedsPresenceAlone(t *testing.T) {
-	entries := "entries: {a: {language: go, singleton: true, triggers: [{http: {port: 81}}]}}\nseams: {W: {callers: []}}\n"
+	entries := "entries: {a: {language: rust, singleton: true, triggers: [{http: {port: 81}}]}}\nseams: {W: {callers: []}}\n"
 	const missing, undecided = "compose.service-missing !/seams/W@t", "compose.undecided !/seams/W@t"
 	const two, included, none = "services: {a: {image: x, scale: 2}}\n", "include: [o.yaml]\nservices: {b: {image: x}}\n", "services: {b: {image: x}}\n"
 	for _, c := range []struct {
@@ -29,8 +29,8 @@ func TestPeerNeedsPresenceAlone(t *testing.T) {
 		want             []string
 	}{
 		{", entries: {}, seams: {W: container}", two, nil},
-		{", entries: {a: external}, seams: {W: container}", two, nil},
-		{", entries: {a: external}", none, nil},
+		{", entries: {a: external}, seams: {W: container}", two, []string{"target.external /targets/t/entries/a@t"}},
+		{", entries: {a: external}", none, []string{"target.external /targets/t/entries/a@t"}},
 		{", entries: {}, seams: {W: container}", included, []string{undecided, "compose.undecided /seams/W@t"}},
 		{", entries: {}, seams: {W: container}", none, []string{missing}},
 		// The control: the entry runs.
@@ -134,9 +134,9 @@ func TestWordsOfTheFixesThatAreLeft(t *testing.T) {
 			"the two state different things, so decide which one stays: remove trigger 1, or remove trigger 2"},
 		{"one of them has an anchor", "entries: {a: {triggers: [{http: {port: &p 80}}, {http: {}}, {queue: {from: q, batch: *p }}]}}\nresources: {q: {type: queue}}\n",
 			"the two state different things; if the other is the one to keep, remove trigger 2"},
-		{"the id can go or the source can change", "entries: {a: {}}\nsecrets: {s: {from: env, id: x}}\n",
-			`remove "id", or state "from" as "store", whichever says where the secret comes from`},
-		{"the source has an anchor", "entries: {a: {}}\nsecrets: {r: {from: &f env}, s: {from: *f , id: x}}\n", `remove "id"`},
+		{"the id can go, and the source cannot change", "entries: {a: {}}\nsecrets: {s: {from: env, id: x}}\n",
+			`remove "id"; to read the secret from a store is not supported yet`},
+		{"the source has an anchor", "entries: {a: {}}\nsecrets: {r: {from: &f env}, s: {from: *f , id: x}}\n", `remove "id"; to read the secret from a store is not supported yet`},
 	} {
 		r := every(t, loaded(t, head+c.text+target))
 		if len(r.Diagnostics) != 1 {
@@ -152,7 +152,8 @@ func TestWordsOfTheFixesThatAreLeft(t *testing.T) {
 func TestReasonAtSharedText(t *testing.T) {
 	plain := "entries: {a: {uses: [q, {resource: q, access: read}]}}\nresources: {q: {type: queue}}\n" + local
 	shared := strings.Replace(plain, "uses: ", "uses: &u ", 1)
-	one, other := every(t, loaded(t, head+plain)).Diagnostics, every(t, loaded(t, head+shared)).Diagnostics
+	const refused = "target.access-level /entries/a/uses/1/access@local"
+	one, other := whatElse(t, every(t, loaded(t, head+plain)), refused).Diagnostics, whatElse(t, every(t, loaded(t, head+shared)), refused).Diagnostics
 	if len(one) != 1 || len(other) != 1 || strings.Contains(one[0].Hint, display.EditReachesFurther) || !strings.HasSuffix(other[0].Hint, "; "+display.EditReachesFurther) {
 		t.Errorf("got %s\nand %s", one.Text(), other.Text())
 	}
@@ -170,7 +171,11 @@ func TestReasonAtSharedText(t *testing.T) {
 func TestSameQueueTriggers(t *testing.T) {
 	for batch, want := range map[string]string{"1": "the two state the same: remove trigger 2", "2": "the two state different things, so decide which one stays: remove trigger 1, or remove trigger 2"} {
 		d := loaded(t, head+"entries: {a: {triggers: [{queue: {from: q}}, {queue: {from: q, batch: "+batch+"}}]}}\nresources: {q: {type: queue}}\n"+local)
-		if r := every(t, d); len(r.Diagnostics) != 1 || r.Diagnostics[0].Hint != want {
+		r := every(t, d)
+		if batch != "1" {
+			r = whatElse(t, r, "target.queue-batch /entries/a/triggers/1/queue/batch@local")
+		}
+		if len(r.Diagnostics) != 1 || r.Diagnostics[0].Hint != want {
 			t.Errorf("batch %s: %s", batch, r.Diagnostics.Text())
 		}
 	}
@@ -179,7 +184,7 @@ func TestSameQueueTriggers(t *testing.T) {
 // Two peers of one name, and a peer with the name of an engine, need no compose file to
 // be seen.
 func TestNamesWithoutAFile(t *testing.T) {
-	d := loaded(t, head+"entries: {a: {language: go}}\nresources: {q: {type: cache}}\nseams: {Redis: {}, V: {service_name: w}, W: {}, X: {}}\ntargets: {t: {runtime: docker-compose, seams: {Redis: container, V: container, W: container, X: container}}}\n")
+	d := loaded(t, head+"entries: {a: {language: rust}}\nresources: {q: {type: cache}}\nseams: {Redis: {}, V: {service_name: w}, W: {}, X: {}}\ntargets: {t: {runtime: docker-compose, seams: {Redis: container, V: container, W: container, X: container}}}\n")
 	names := []string{"name-collision /seams/Redis@t", "name-collision /seams/W@t"}
 	for name, c := range map[string]struct {
 		file  *ComposeFile
@@ -198,9 +203,9 @@ func TestNamesWithoutAFile(t *testing.T) {
 // The control writes the name itself as an alias.
 func TestEntryKeepsItsName(t *testing.T) {
 	text := func(name string) string {
-		return "caravan: \"0.1\"\nname: &k shop-api\noutput_dir: &o src\nentries: {" + name + ": {path: *o , language: go, singleton: false, uses: [zz, v, v, {resource: q, access: read}], " +
+		return "caravan: \"0.1\"\nname: &k shop-api\noutput_dir: &o src\nentries: {" + name + ": {path: *o , language: rust, singleton: false, uses: [zz, v, v, {resource: q, access: read}], " +
 			"triggers: [{http: {port: 9}}, {http: {}}, {queue: {from: v}}, {cron: {schedule: x, path: /t, timezone: Mars}}]}}\n" +
-			"resources: {q: {type: queue}, v: {type: volume, size_gib: 1}}\ntargets: {t: {runtime: docker-compose}}\n"
+			"resources: {q: {type: queue}, v: {type: cache}}\ntargets: {t: {runtime: docker-compose}}\n"
 	}
 	in := inputCase{compose: "services: {shop-api: {image: x, expose: [80, 81]}}\n", files: []string{"src/Cargo.toml"}}.inputs()
 	r := Check(loaded(t, text("shop-api")), in, EveryTarget())
@@ -224,11 +229,11 @@ func TestEntryKeepsItsName(t *testing.T) {
 // A wagon placed apart whose provider is no entry says nothing of the code its callers
 // have, and hides no other fault.
 func TestUnknownProviderOfAWagonPlacedApart(t *testing.T) {
-	text := "entries: {a: {path: a, language: go, uses: [{resource: q, access: read}]}, b: {path: b, language: go}}\nresources: {q: {type: queue}}\nseams: {W: {provider: %s, callers: [a, b]}}\n"
+	text := "entries: {a: {path: a, language: rust, uses: [{resource: q, access: read}]}, b: {path: b, language: rust}}\nresources: {q: {type: queue}}\nseams: {W: {provider: %s, callers: [a, b]}}\n"
 	const services, target = "services: {a: {image: x}, b: {image: x}, w: {image: x}}\n", ", seams: {W: container}"
-	const access = "access-not-allowed /entries/a/uses/0/access"
-	same(t, told(composeText(t, fmt.Sprintf(text, "zz"), target, services).Findings), []string{access, "unknown-reference /seams/W/provider"})
-	same(t, told(composeText(t, fmt.Sprintf(text, "a"), target, services).Findings), []string{access, "interface-required /seams/W"})
+	const access, level = "access-not-allowed /entries/a/uses/0/access", "target.access-level /entries/a/uses/0/access@t"
+	same(t, told(composeText(t, fmt.Sprintf(text, "zz"), target, services).Findings), []string{access, level, "unknown-reference /seams/W/provider"})
+	same(t, told(composeText(t, fmt.Sprintf(text, "a"), target, services).Findings), []string{access, level, "interface-required /seams/W", "target.across-code-sets /targets/t/seams/W@t"})
 }
 
 // A hint about the call says nothing of the text of the definition, whatever is shared in it.
@@ -243,8 +248,8 @@ func TestReasonNotForTheCall(t *testing.T) {
 // The edit that leaves a wagon only the callers with its provider's code is told with
 // what it costs: the callers are read on every target.
 func TestNarrowingCallersSaysItsCost(t *testing.T) {
-	r := every(t, loaded(t, head+"entries: {a: {path: a, language: go}, b: {path: b, language: go}}\nseams: {W: {provider: a, interface: w.yaml}}\n"+local))
-	const want = `list in "callers" only entries that share the provider's code, which takes the wagon from its other callers on every target; the other way, to place the wagon apart, is not supported yet for a caller with other code`
+	r := every(t, loaded(t, head+"entries: {a: {path: a, language: rust}, b: {path: b, language: rust}}\nseams: {W: {provider: a, interface: w.yaml}}\n"+local))
+	const want = `list in "callers" only entries that share the provider's code, which takes the wagon from its other callers on every target that has them; the other way, to place the wagon apart, is not supported yet for a caller with other code`
 	if len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != diag.DefinitionCallerOutsideCodeSet.String() || r.Diagnostics[0].Hint != want {
 		t.Errorf("got %s", r.Diagnostics.Text())
 	}
@@ -255,13 +260,13 @@ func TestNarrowingCallersSaysItsCost(t *testing.T) {
 func TestThirdTriggerOfAKind(t *testing.T) {
 	const decide, other = "the two state different things, so decide which one stays: remove trigger 1, or remove trigger 2",
 		"the two state different things; if the other is the one to keep, remove trigger 3"
-	for _, triggers := range []string{
-		"[{http: {port: 80}}, {http: {port: 81}}, {http: {port: 82}}]",
-		"[{queue: {from: q}}, {queue: {from: q, batch: 5}}, {queue: {from: q, batch: 7}}]",
+	for triggers, refused := range map[string][]string{
+		"[{http: {port: 80}}, {http: {port: 81}}, {http: {port: 82}}]":                     nil,
+		"[{queue: {from: q}}, {queue: {from: q, batch: 5}}, {queue: {from: q, batch: 7}}]": {"target.queue-batch /entries/a/triggers/1/queue/batch@local", "target.queue-batch /entries/a/triggers/2/queue/batch@local"},
 	} {
 		text := head + "entries: {a: {triggers: " + triggers + "}}\nresources: {q: {type: queue}}\n" + local
 		in := Inputs{Compose: &ComposeFile{Name: "compose.yaml", Data: []byte("services: {a: {image: x, expose: [80, 81, 82]}}\n")}}
-		got := Check(loaded(t, text), in, EveryTarget())
+		got := whatElse(t, Check(loaded(t, text), in, EveryTarget()), refused...)
 		if len(got.Findings) != 2 || got.Findings[0].Diagnostic.Hint != decide || got.Findings[1].Diagnostic.Hint != other {
 			t.Fatalf("%s: got %s", triggers, got.Diagnostics.Text())
 		}

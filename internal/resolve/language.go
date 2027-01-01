@@ -77,13 +77,13 @@ func sourcesOfEntries(c *check) {
 				fmt.Sprintf(`%s states no "language", and the files at its path, %s, show several: %s`,
 					c.words.the(OfEntry, id), list(e.source.Manifests, "and"), shown),
 				advice{rule: `an entry has one language, and "language" states it where files show several`,
-					fixes: setting(language, e.source.Languages)})
+					fixes: setting(language, e.source.Languages, leadsOf.LanguageShown...)})
 		case languageConflict:
 			c.raise(diag.SourceLanguageConflict, "", about, value(language),
 				fmt.Sprintf(`%s states %s, and the files at its path, %s, show %s`, c.words.the(OfEntry, id),
 					c.words.valueAs("the language", language, *c.d.Entries[id].Language, "another language"), list(e.source.Manifests, "and"), shown),
 				advice{rule: "a stated language agrees with the files at the entry's path",
-					fixes: setting(language, e.source.Languages)})
+					fixes: setting(language, e.source.Languages, leadsOf.LanguageShown...)})
 		}
 	}
 }

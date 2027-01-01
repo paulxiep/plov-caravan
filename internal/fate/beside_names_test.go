@@ -80,7 +80,7 @@ var reserved = []struct {
 		map[string]int{"entry-left-out": 1},
 		map[string]string{
 			"secret-path-environment": `the entry "api" would get one setting name from the secret "where", and ` + ofCaller + ` can give it that name` + onlyOne + oneChanges + pathIsName,
-			"entry-left-out":          `list it as "container" to keep them, which also gives it the settings of its wagons; the two access keys of its local bucket do not come back by any edit of the definition, because it also uses a managed resource; what it read as "S3_ENDPOINT_URL" then has another name, because its resource is not the only one of its type, unless "settings" of the resource state the old one; a map that is stated is now the whole list of the target's entries`,
+			"entry-left-out":          `list it as "container" to keep them, which also gives it the settings of its wagons; the two access keys of its local bucket do not come back by any edit of the definition, because it also uses a managed resource; what it read as "S3_ENDPOINT_URL" then has another name, because its resource is not the only one of its type, unless "settings" of the resource state the old one; whatever it asks for then counts on this target too, and is refused where it is not supported yet; a map that is stated is now the whole list of the target's entries`,
 		}},
 
 	{"another name beside a managed queue",

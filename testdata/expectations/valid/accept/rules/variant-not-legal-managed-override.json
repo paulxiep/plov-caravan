@@ -8,7 +8,8 @@
         {"code": "definition.variant-not-legal", "pointer": "/targets/local/composition/jobs/variant", "severity": "error", "target": "local"}
       ],
       "rules_without_source": null,
-      "refusals": "not yet judged"
+      "refusals": [],
+      "refusals_without_source": null
     }
   ]
 }

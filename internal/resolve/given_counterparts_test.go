@@ -93,11 +93,11 @@ var givenCounterparts = []struct {
 		[]givenSecret{givenPartner}, []givenSecret{givenPartnerAsPlace}},
 
 	{"credentials passed on, a managed queue and no bucket",
-		"entries: {web: {uses: [jobs, SECRET]}}\n" + givenOneQueue + "targets: {local: {runtime: docker-compose, creds_passthrough: true, region: eu-west-1}}\n",
+		"entries: {web: {uses: [jobs, SECRET]}}\n" + givenOneQueue + "targets: {local: {runtime: docker-compose, backend: {bucket: b, lock_table: l}, creds_passthrough: true, region: eu-west-1}}\n",
 		[]string{"QUEUE_URL output jobs.url | detail jobs.url", "CARAVAN_QUEUE_BACKEND literal sqs | selector queue", "AWS_REGION literal eu-west-1 | target's region"},
 		[]givenSecret{givenPartner}, []givenSecret{givenPartnerAsPlace}},
 	{"credentials passed on, and nothing but the secret",
-		"entries: {web: {uses: [SECRET]}}\n" + givenOneQueue + "targets: {local: {runtime: docker-compose, creds_passthrough: true, region: eu-west-1}}\n",
+		"entries: {web: {uses: [SECRET]}}\n" + givenOneQueue + "targets: {local: {runtime: docker-compose, backend: {bucket: b, lock_table: l}, creds_passthrough: true, region: eu-west-1}}\n",
 		[]string{"AWS_REGION literal eu-west-1 | target's region"},
 		[]givenSecret{givenPartner}, []givenSecret{givenPartnerAsPlace}},
 

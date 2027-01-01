@@ -1,0 +1,7 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {"uses": ["jobs", "mail"]}},
+  "resources": {"jobs": {"type": "queue"}, "mail": {"type": "queue", "composition": "cloud-managed"}},
+  "targets": {"local": {"runtime": "docker-compose"}}
+}

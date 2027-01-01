@@ -20,7 +20,8 @@ import (
 const passingOn = "targets: {hybrid: {runtime: docker-compose, creds_passthrough: true, region: r, default_composition: cloud-managed, backend: {bucket: b, lock_table: l}}}\n"
 
 // meetsTwice says whether the resolver refuses a file because an entry gets a name twice. It has
-// to take the file otherwise.
+// to take the file otherwise, but for the use of the secret "where", which a target of this
+// kind does not deliver yet.
 func meetsTwice(t *testing.T, text string) bool {
 	t.Helper()
 	tree := read(t, text).Tree
@@ -33,14 +34,19 @@ func meetsTwice(t *testing.T, text string) bool {
 		services[id] = map[string]any{"image": "x"}
 	}
 	in := resolve.Inputs{Compose: &resolve.ComposeFile{Name: "compose.yaml", Data: []byte(textOfTree(t, map[string]any{"services": services}))}}
-	twice := false
+	twice, refused := false, 0
 	for _, d := range resolve.Check(loaded.Definition, in, resolve.EveryTarget()).Diagnostics {
 		switch {
 		case d.Code == diag.SettingsCollision.String():
 			twice = true
+		case d.Code == diag.TargetSecretNotDelivered.String() && strings.Contains(d.Message, `"where"`):
+			refused++
 		case d.Severity == diag.SeverityError:
 			t.Fatalf("%s is refused for something else:\n%s", text, d.Text())
 		}
+	}
+	if want := strings.Count(text, "where]"); refused != want {
+		t.Errorf("%s: the secret is refused %d times, want %d", text, refused, want)
 	}
 	return twice
 }

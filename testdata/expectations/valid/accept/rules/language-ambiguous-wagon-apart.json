@@ -10,7 +10,8 @@
       "rules_without_source": [
         {"code": "definition.language-required", "pointer": "/entries/api", "severity": "error", "target": "local"}
       ],
-      "refusals": "not yet judged"
+      "refusals": [],
+      "refusals_without_source": null
     }
   ]
 }
