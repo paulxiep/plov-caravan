@@ -42,7 +42,7 @@ var parts = map[string]string{
 	"database-name-elsewhere": "{resources: {db$: {type: kv, dbname: a}}}",
 	"database-name-default":   "{resources: {db$: {type: db.sql}}}",
 	"database-name-null":      "{resources: {db$: {type: db.sql, dbname: null}}}",
-	"shared-type-name":        "{entries: {api$: {uses: [db$]}}, resources: {db$: {type: db.sql, database: a}, old$: {type: db.sql, database: b}}}",
+	"shared-type-name":        "{entries: {api$: {uses: [db$]}}, resources: {db$: {type: db.sql, database: a}, old$: {type: db.sql, database: b}}, targets: {prod$: {runtime: docker-compose}}}",
 	"shared-type-value":       "{entries: {api$: {uses: [db$]}}, resources: {db$: {type: db.sql, database: a, composition: cloud-managed}, old$: {type: db.sql, database: b, composition: cloud-managed}}, targets: {dev$: {runtime: docker-compose, creds_passthrough: true, region: r, backend: {bucket: b, lock_table: l}, aws_profile: me, entries: {api$: container}}}}",
 
 	"secret-from":             "{secrets: {key$: {from: vault}}}",
@@ -64,6 +64,9 @@ var parts = map[string]string{
 	"target-vpc":                 "{targets: {dev$: {runtime: docker-compose, vpc: {}}}}",
 	"target-cloud_map_namespace": "{targets: {dev$: {runtime: docker-compose, cloud_map_namespace: x}}}",
 	"target-ecs_cluster_name":    "{targets: {dev$: {runtime: docker-compose, ecs_cluster_name: y}}}",
+
+	"bucket-region": "{entries: {api$: {uses: [db$, jobs$]}}, resources: {db$: {type: bucket, composition: oss-local}, jobs$: {type: queue, composition: cloud-managed}}, targets: {dev$: {runtime: docker-compose, entries: {api$: container}}}}",
+	"bucket-keys":   "{entries: {api$: {uses: [db$, hits$]}}, resources: {db$: {type: bucket, composition: oss-local}, hits$: {type: cache, composition: cloud-managed}}, targets: {dev$: {runtime: docker-compose, entries: {api$: container}}}}",
 
 	"entry-lambda":            "{entries: {api$: {}}, targets: {dev$: {runtime: docker-compose, entries: {api$: lambda}}}}",
 	"entry-batch":             "{entries: {api$: {}}, targets: {dev$: {runtime: docker-compose, entries: {api$: batch}}}}",

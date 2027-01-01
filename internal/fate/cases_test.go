@@ -401,6 +401,17 @@ targets: {dev: {runtime: docker-compose, entries: {on: container}}, p: {runtime:
 	}, says: []string{`write "function"`}},
 
 	// Several resources of one type.
+	{name: "a local bucket beside a managed queue", text: "{entries: {api: {uses: [photos, jobs]}}, resources: {photos: {type: bucket}, jobs: {type: queue, composition: cloud-managed}}, targets: {dev: {runtime: docker-compose}}}", want: []string{
+		"bucket-region default-changed /targets/dev", "bucket-keys default-changed /targets/dev",
+	}, says: []string{`state "us-east-1" as the "region" of this target to keep what the entry got, since Caravan gives it no region now; a queue in another region needs that region here instead, and "region" can stay out where whoever runs the compose file supplies "AWS_REGION"`}},
+	{name: "the same with a region", text: "{entries: {api: {uses: [photos, jobs]}}, resources: {photos: {type: bucket}, jobs: {type: queue, composition: cloud-managed}}, targets: {dev: {runtime: docker-compose, region: eu-west-1}}}", want: []string{
+		"bucket-region default-changed /targets/dev", "bucket-keys default-changed /targets/dev",
+	}, says: []string{"a managed queue needs the region that it is in, so nothing has to change here where that is the one that this target states"}},
+	{name: "the same with the region of the engine", text: "{entries: {api: {uses: [photos, jobs]}}, resources: {photos: {type: bucket}, jobs: {type: queue, composition: cloud-managed}}, targets: {dev: {runtime: docker-compose, region: us-east-1}}}", want: []string{"bucket-keys default-changed /targets/dev"},
+		says: []string{"if your code connects to the local engine directly, configure that client separately; no edit of the definition restores these two settings for this entry"}},
+	{name: "the same with a backend and no region", text: "{entries: {api: {uses: [photos, jobs]}}, resources: {photos: {type: bucket}, jobs: {type: queue, composition: cloud-managed}}, targets: {dev: {runtime: docker-compose, backend: {bucket: b, lock_table: l, region: r, key: k}}}}", want: []string{
+		"backend-lacks-region changed /targets/dev", "bucket-region default-changed /targets/dev", "bucket-keys default-changed /targets/dev",
+	}, choose: map[string]any{"region": "eu-west-1"}},
 	{name: "two databases, one in use", text: "{entries: {api: {uses: [db]}}, resources: {db: {type: db.sql, database: a}, old: {type: db.sql, database: b}}}", want: []string{"shared-type-name default-changed /resources/db"},
 		says: []string{`"url" as "DATABASE_URL"`, `("api")`}},
 	{name: "two databases with the name restored", text: "{entries: {api: {uses: [db]}}, resources: {db: {type: db.sql, database: a, settings: {url: DATABASE_URL}}, old: {type: db.sql, database: b}}, targets: {dev: {runtime: docker-compose, entries: {api: container}, creds_passthrough: yes, aws_profile: x, default_composition: cloud-managed}}}", want: []string{

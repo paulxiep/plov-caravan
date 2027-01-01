@@ -26,12 +26,23 @@ var placementRows = []row{
 		pairs: &pairs{
 			target:  condition{"the target is docker-compose and states a map", func(f *file, p place) bool { return mapOf(p.value) != nil && runtimeOf(p.object()) == compose }},
 			entries: (*file).connected,
-			skips:   func(p place, entry string) bool { _, listed := mapOf(p.value)[entry]; return listed },
+			skips:   func(_ *file, p place, entry string) bool { _, there := mapOf(p.value)[entry]; return there },
 		},
 		when: condition{`the target is docker-compose, and an entry that the map leaves out uses a db.sql, queue, bucket, cache or search`, nil},
 		advise: func(f *file, h hit) advice {
 			a := do(offering(`list it as "container"`, set(h.pointer()+at(h.entry), "container")))
-			a.after = phraseOf(" to keep them, which also gives it the settings of its wagons; a map that is stated is now the whole list of the target's entries")
+			but := ""
+			if f.losesKeys(h.entry, h.names[0]) {
+				but = "; the two access keys of its local bucket do not come back by any edit of the definition, because it also uses a managed resource"
+			}
+			names := f.renamedOn(h.entry, h.names[0])
+			a.after = phraseOf(func() string {
+				other := ""
+				if len(names) > 0 {
+					other = "; what it read as " + quoted(names, "or") + ` then has another name, because its resource is not the only one of its type, unless "settings" of the resource state the old one`
+				}
+				return " to keep them, which also gives it the settings of its wagons" + but + other + "; a map that is stated is now the whole list of the target's entries"
+			})
 			return a
 		},
 	},

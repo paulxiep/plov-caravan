@@ -13,8 +13,9 @@ import (
 // decide_*.go, and how it is told in say_*.go.
 
 // source is what gives an entry a setting: a detail of a resource, a secret, or, with no
-// id, the setting that says which engine a type has. Two are one only where all of it is
-// equal, so that two details of one resource are two sources.
+// id, the setting that says which engine a type has, or the region of the target. Two are one
+// only where all of it is equal, so that two details of one resource are two sources, or where
+// both give a region: see is.
 type source struct{ section, id, detail string }
 
 // whole is the resource or the secret alone, without the detail.
@@ -22,7 +23,30 @@ func (s source) whole() source { return source{s.section, s.id, ""} }
 
 func (s source) thing() thing { return thing{s.section, s.id} }
 
+// compareSources puts sources in one order. Two that are one are equal in it.
 func compareSources(a, b source) int {
+	switch {
+	case a.isRegion() && b.isRegion():
+		return 0
+	case a.isRegion():
+		return -1
+	case b.isRegion():
+		return 1
+	}
+	return compareSpelled(a, b)
+}
+
+// compareSpelled tells the sources of one region apart as well. That of the target is the first
+// of them.
+func compareSpelled(a, b source) int {
+	switch {
+	case a == b:
+		return 0
+	case a == targetRegion:
+		return -1
+	case b == targetRegion:
+		return 1
+	}
 	return cmp.Or(compareThings(a.thing(), b.thing()), cmp.Compare(a.detail, b.detail))
 }
 
@@ -30,7 +54,7 @@ func compareSources(a, b source) int {
 // is among them once, so no more than two are looked at.
 func another(sources []source, from source) (source, bool) {
 	for _, other := range sources[:min(2, len(sources))] {
-		if other != from {
+		if !other.is(from) {
 			return other, true
 		}
 	}
@@ -63,6 +87,17 @@ type nameFacts struct {
 type holdings struct {
 	by    map[string][]source
 	twice []string // the names that more than one source gives, sorted
+	// regions has all that give a region under one name, where several do, sorted. In by the
+	// first of them stands for all.
+	regions map[string][]source
+}
+
+// suppliers returns all that give a name as one source does.
+func (h *holdings) suppliers(setting string, s source) []source {
+	if all := h.regions[setting]; s.isRegion() && all != nil {
+		return all
+	}
+	return []source{s}
 }
 
 // answers are the things that can come to an entry together or one of them, by what the
@@ -80,14 +115,29 @@ type gathering map[string][]source
 func (g gathering) add(setting string, from source) { g[setting] = append(g[setting], from) }
 
 // settle sorts the sources of each name, and leaves each once: the setting that says which
-// engine a type has comes with everything of the type.
-func (g gathering) settle() {
+// engine a type has comes with everything of the type, and a region with each bucket. It returns
+// all that give a region under one name, where several do.
+func (g gathering) settle() (regions map[string][]source) {
 	for setting, from := range g {
-		if len(from) > 1 {
-			slices.SortFunc(from, compareSources)
-			g[setting] = slices.Compact(from)
+		if len(from) < 2 {
+			continue
 		}
+		slices.SortFunc(from, func(a, b source) int { return cmp.Or(compareSources(a, b), compareSpelled(a, b)) })
+		from = slices.Compact(from)
+		n := 0 // of the regions, which are the first
+		for n < len(from) && from[n].isRegion() {
+			n++
+		}
+		if n > 1 {
+			if regions == nil {
+				regions = map[string][]source{}
+			}
+			regions[setting] = slices.Clone(from[:n])
+			from = slices.Delete(from, 1, n)
+		}
+		g[setting] = from
 	}
+	return regions
 }
 
 func (f *file) names() *nameFacts {
@@ -152,7 +202,7 @@ func severalGive(all ...[]name) bool {
 			case n.setting == "":
 			case at < 0:
 				seen = append(seen, n)
-			case seen[at].source != n.source:
+			case !seen[at].source.is(n.source):
 				return true
 			}
 		}
@@ -255,7 +305,10 @@ func (f *file) unreadThings() map[thing]unreadable {
 
 // gathered returns what gives each name of what some ids stand for. Each id is among them
 // once.
-func (f *file) gathered(ids ...[]string) *holdings {
+func (f *file) gathered(ids ...[]string) *holdings { return f.gatheredWith(nil, ids...) }
+
+// gatheredWith does the same with some names that come from nothing that has an id.
+func (f *file) gatheredWith(more []name, ids ...[]string) *holdings {
 	h := &holdings{by: map[string][]source{}}
 	for _, ids := range ids {
 		for _, id := range ids {
@@ -270,10 +323,13 @@ func (f *file) gathered(ids ...[]string) *holdings {
 			}
 		}
 	}
+	for _, n := range more {
+		gathering(h.by).add(n.setting, n.source)
+	}
 	if !f.work.take(len(h.by)) {
 		return h
 	}
-	gathering(h.by).settle()
+	h.regions = gathering(h.by).settle()
 	for setting, from := range h.by {
 		if len(from) > 1 {
 			h.twice = append(h.twice, setting)
@@ -283,24 +339,31 @@ func (f *file) gathered(ids ...[]string) *holdings {
 	return h
 }
 
-// holdings returns what gives an entry each name now, by what it uses and by the queues of
-// its triggers, whichever targets list it. A queue that it gets in both ways is one source,
-// see useFacts.
+// holdings returns what gives an entry each name now, by what it uses, by the queues of its
+// triggers and by the targets themselves, whichever targets list it. A queue that it gets in
+// both ways is one source, see useFacts.
 func (f *file) holdings(entry string) *holdings {
 	h := f.names().held[entry]
 	if h == nil {
-		h = f.gathered(f.uses().of[entry], f.uses().bound[entry])
+		var more []name
+		if f.getsRegion(entry) {
+			more = append(more, ofTarget)
+		}
+		h = f.gatheredWith(more, f.uses().of[entry], f.uses().bound[entry])
 		f.names().held[entry] = h
 	}
 	return h
 }
 
 // canGetTwice says whether an entry can have a name twice: it gets more than one thing, by
-// either way, or one that gives a name twice itself.
+// either way, or one that gives a name twice itself, or one beside the region of the target.
 func (f *file) canGetTwice(entry string) bool {
 	of, bound := f.uses().of[entry], f.uses().bound[entry]
 	if len(of)+len(bound) != 1 {
 		return len(of)+len(bound) > 1
+	}
+	if f.zones().passing.any() {
+		return true // for one thing that is no queue and bucket at once, only credentials bring it
 	}
 	return f.meetsItself(f.thingOf(slices.Concat(of, bound)[0]))
 }

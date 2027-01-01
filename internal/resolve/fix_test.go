@@ -30,6 +30,13 @@ func choices(in Inputs, f Fix, pointer string) []any {
 		return []any{"python", "kotlin"}
 	case "schedule":
 		return []any{"0 9 * * 1"}
+	case "settings", "name":
+		// A map gives a name to the detail that the words of the fix put in quotes.
+		if _, detail, ok := strings.Cut(f.Choice.What, `"`); ok {
+			detail, _, _ = strings.Cut(detail, `"`)
+			return []any{map[string]any{detail: "ANOTHER_NAME"}}
+		}
+		return []any{"ANOTHER_NAME"}
 	case "service_name":
 		if strings.Contains(f.Choice.What, "no other service") {
 			return []any{"another-name"}
@@ -38,7 +45,12 @@ func choices(in Inputs, f Fix, pointer string) []any {
 	case "path":
 		return directories(in.Source)
 	case "port":
-		return servicePort(in.Compose, unescape.Replace(tokens[1]))
+		if tokens[0] == "entries" {
+			return servicePort(in.Compose, unescape.Replace(tokens[1]))
+		}
+	}
+	if len(tokens) == 4 && tokens[2] == "settings" {
+		return []any{"ANOTHER_NAME"}
 	}
 	return nil
 }
@@ -328,8 +340,40 @@ func (c change) relates(relation LeadID, about Finding, f Fix, g Finding) bool {
 		is, _ := c.after.Wagon(wagon)
 		name, known := is.ServiceName.Get()
 		return known && name == textWritten(f) && own < wagon && serves(c.after, g.Target, own)
+	case ChangedID:
+		name, _ := strings.CutPrefix(g.Subject.Part, "setting ")
+		return !slices.Equal(deliveredTo(c.before, g, name), deliveredTo(c.after, g, name))
+	case AlikeID:
+		one, other := suffixOf, localBucket
+		if g.Subject.Kind == OfResource {
+			one = other
+		}
+		return wagon != own && one(wagon) == one(own) || slices.ContainsFunc(slices.Concat(c.after.wagonIDs, c.after.resourceIDs), func(id string) bool {
+			return id < wagon && one(id) == one(wagon) && (id == own || id == idWritten(f) || wagon == own || wagon == idWritten(f))
+		})
 	}
 	return false
+}
+
+// deliveredTo returns what the unit that a finding is about gets on its target under a
+// name.
+func deliveredTo(f *Facts, about Finding, name string) []delivered {
+	t, ok := f.Target(about.Target)
+	if !ok {
+		return nil
+	}
+	var out []delivered
+	for _, u := range planOf(t, &work{left: maxWork}).units {
+		if u.about("").Kind != about.Subject.Kind || u.about("").ID != about.Subject.ID {
+			continue
+		}
+		for _, s := range u.Settings {
+			if s.Name == name {
+				out = append(out, s.of)
+			}
+		}
+	}
+	return out
 }
 
 func aboutWagon(id string) Finding { return Finding{Subject: Subject{Kind: OfWagon, ID: id}} }
@@ -349,14 +393,14 @@ func divides(f *Facts, entry, wagon string) bool {
 	return relation == Across && (w.Provider.value == entry || slices.Contains(slices.Collect(f.OutsideCallers(wagon)), entry))
 }
 
-// serves says whether a target has a service of its own for a wagon.
+// serves says whether a target has something of its own that serves a wagon.
 func serves(f *Facts, target, wagon string) bool {
 	t, ok := f.Target(target)
 	if !ok {
 		return false
 	}
 	serving, _ := t.Serving(wagon).Get()
-	return serving.Peer
+	return serving.Side == DerivedSide
 }
 
 // sameName says whether the services of two wagons have one name.
@@ -372,13 +416,15 @@ func (l Lead) announces(about Finding, f Fix, g Finding, facts change) bool {
 	if l.Target == WrittenTarget {
 		return g.Target != "" && g.Target == idWritten(f)
 	}
-	if l.Code != g.Code || l.Kind != g.Subject.Kind {
+	if l.Code != g.Code || l.Kind != "" && l.Kind != g.Subject.Kind {
 		return false
 	}
 	part := l.Part
 	switch {
 	case part == "":
 		part = about.Subject.Part
+	case l.ID == ChangedID && strings.HasPrefix(g.Subject.Part, part):
+		part = g.Subject.Part
 	case strings.HasSuffix(part, " "):
 		part += idWritten(f)
 	}

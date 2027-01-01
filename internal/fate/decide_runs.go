@@ -1,6 +1,7 @@
 package fate
 
-// An entry can get one name from two things as the file is. A target that runs such an entry
+// An entry can get one name from two things as the file is, or from a thing and from a target,
+// which gives its region. A target that runs such an entry
 // goes on under its old runtime until the author has settled the name, so that the finding
 // of the runtime tells of it as long as it is there. That rests on the file alone: whatever
 // else is found or offered, and in whichever order it is followed, changes nothing of it.

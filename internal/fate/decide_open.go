@@ -4,8 +4,9 @@ import "slices"
 
 // Until a question is answered, what is offered for the names of the entries that can get
 // what an answer brings waits, where the two can meet. Those of any other entry have nothing
-// to do with it. The same holds beside a thing whose names cannot be read, since no one can
-// say what else has them.
+// to do with it. An answer can bring the region of a target as well, where the queue would be
+// managed beside a local bucket. The same holds beside a thing whose names cannot be read,
+// since no one can say what else has them.
 
 // scope is what the answers to a question can mean for the names of an entry.
 type scope struct {
@@ -96,6 +97,7 @@ func (w *judging) waitFor(entry string) {
 			w.await(w.placed[entry], q.question)
 		}
 	}
+	w.waitForRegion(entry, open)
 	for _, ids := range w.at(entry) {
 		for _, id := range ids {
 			t := w.f.thingOf(id)

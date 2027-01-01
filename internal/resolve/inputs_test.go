@@ -91,6 +91,7 @@ func TestCodesReached(t *testing.T) {
 		diag.DefinitionLanguageRequired, diag.DefinitionLanguageNoSDK, diag.DefinitionNameCollision,
 		diag.SourcePathMissing, diag.SourcePathUnreadable, diag.SourceLanguageConflict, diag.SourceLanguageAmbiguous,
 		diag.ComposeRequired, diag.ComposeSyntax, diag.ComposeServiceMissing, diag.ComposePort, diag.ComposeReplicas, diag.ComposeUndecided,
+		diag.SettingsCollision, diag.SettingsUnknownDetail,
 	} {
 		if !raised[code.String()] {
 			t.Errorf("no case raises %s", code)

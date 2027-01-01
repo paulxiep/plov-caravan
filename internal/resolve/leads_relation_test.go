@@ -170,7 +170,7 @@ func TestLeadOutsideARelation(t *testing.T) {
 // which are there, and with few names of services.
 func (m making) related() string {
 	entry := func() string {
-		return members("path", m.one("gone", "gone", "here", "here", "other"), "language", m.one("", "go", "go", "go", "kotlin"))
+		return members("path", m.one("gone", "gone", "here", "here", "other"), "language", m.one("", "go", "go", "go", "kotlin"), "uses", m.sometimes(20, "[k, l]"))
 	}
 	wagon := func() string {
 		return members(
@@ -191,7 +191,7 @@ func (m making) related() string {
 		}
 		targets = append(targets, target, "{"+onCompose+", entries: {}, seams: "+members(placed...)+"}")
 	}
-	return head + "entries: " + members("a", entry(), "b", entry(), "c", entry(), "d", entry()) + "\nresources: {q: {type: cache}}\nseams: " +
+	return head + "entries: " + members("a", entry(), "b", entry(), "c", entry(), "d", entry()) + "\nresources: {q: {type: cache}}\n" + twoSecrets + "seams: " +
 		members(wagons...) + "\ntargets: " + members(targets...) + "\n"
 }
 

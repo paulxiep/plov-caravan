@@ -62,6 +62,15 @@ type Result struct {
 	// Diagnostics are the findings as they are reported: sorted, and cut to at
 	// most bound.Most.
 	Diagnostics diag.Diagnostics
+
+	// built has the result of each selected target for which one could be worked out, whether
+	// or not it can be used, and lacks what is missing for the others. Only tests of this
+	// package read a result that cannot be used.
+	built map[string]*Resolved
+	lacks map[string][]lack
+	// refused are the targets that an error is about, with "" for an error of the whole
+	// definition. It is made of all that was found, whatever a caller is shown of it.
+	refused map[string]bool
 }
 
 // Check derives the facts of a definition and applies the rules to it. The
@@ -87,17 +96,56 @@ func checkWithin(d *definition.Definition, in Inputs, selected Selection, budget
 // handle: those of the definition, and the name that the caller selects by. The names of
 // the files are in no words but those of a position, and all findings share them.
 func newCheck(d *definition.Definition, in Inputs, selected Selection, budget int) *check {
+	return newCheckOf(d, in, selected, budget, largest)
+}
+
+// newCheckOf is newCheck with the most that the definition may come to. Whether it is as
+// it was loaded is asked only once it is known to be within that, and within the budget.
+// Until then nothing written in it is shown, and no position is.
+func newCheckOf(d *definition.Definition, in Inputs, selected Selection, budget int, most extent) *check {
 	if d == nil {
 		d = &definition.Definition{}
 	}
-	c := &check{d: d, in: in, work: &work{left: budget}, words: wordsFor(d)}
-	of := textsOf(d)
-	c.work.carries(max(of.longest, len(selected.name)))
-	c.work.pay(of.steps)
+	c := &check{d: d, in: in, work: &work{left: budget}, words: words{view: display.Changed()}}
+	size := sizeOf(d, most, c.work)
+	c.over = size.over
+	if !c.over && !c.work.exhausted() {
+		c.words = wordsFor(d)
+	}
+	c.work.carries(max(size.longest, len(selected.name)))
 	return c
 }
 
 func (c *check) run(selected Selection) Result {
+	switch {
+	case c.over:
+		return c.overLimit()
+	case c.work.exhausted():
+		return c.tooLarge()
+	}
+	c.built, c.lacks = map[string]*Resolved{}, map[string][]lack{}
+	targets := c.judge(selected)
+	for _, id := range targets {
+		if t, ok := c.facts.Target(id); ok {
+			c.resolve(t)
+		}
+	}
+	for _, rule := range nameRules {
+		rule(c)
+	}
+	if c.work.exhausted() {
+		return c.tooLarge()
+	}
+	found := ordered(c.findings)
+	return Result{
+		Facts: c.facts, Findings: found, Diagnostics: bound.Cut(c.words.file, public(found), c.stopped),
+		built: c.built, lacks: c.lacks, refused: refusedBy(found, c.stopped),
+	}
+}
+
+// judge derives the facts and applies the rules that need no more than those. It returns
+// the selected targets.
+func (c *check) judge(selected Selection) []string {
 	d := c.d
 	c.facts = deriveFacts(d, c.in.Source, c.work)
 	targets := c.selectTargets(selected)
@@ -123,11 +171,19 @@ func (c *check) run(selected Selection) Result {
 			}
 		}
 	}
-	if c.work.exhausted() {
-		return c.tooLarge()
+	return targets
+}
+
+// refusedBy returns the targets that errors are about, and "" where one is about the whole
+// definition. A reader that stopped has not seen what is left, which could be one.
+func refusedBy(found []Finding, stopped bool) map[string]bool {
+	out := map[string]bool{"": stopped}
+	for _, f := range found {
+		if f.Code.Severity() == diag.SeverityError {
+			out[f.Target] = true
+		}
 	}
-	found := ordered(c.findings)
-	return Result{Facts: c.facts, Findings: found, Diagnostics: bound.Cut(c.words.file, public(found), c.stopped)}
+	return out
 }
 
 // check is one call.
@@ -140,10 +196,14 @@ type check struct {
 	// stopped says that not everything was looked at. Each reader that can stop
 	// before its end adds to it.
 	stopped bool
-	work    *work
-	words   words
+	// over says that the definition is past a limit on what it comes to.
+	over  bool
+	work  *work
+	words words
 
 	findings []Finding
+	built    map[string]*Resolved
+	lacks    map[string][]lack
 	// outside has the wording of callers that several findings name, and inside the
 	// callers that several hints would leave.
 	outside map[outsideKey]string
@@ -210,6 +270,10 @@ func (c *check) selectTargets(s Selection) []string {
 	return nil
 }
 
+// digestOf writes out a whole definition, so it is asked only for one that newCheckOf has let
+// pass. A test puts one that counts in its place, and must not be a parallel one.
+var digestOf = load.Digest
+
 // wordsFor decides what the findings about a definition may show and advise.
 //
 // A definition that is still as it was loaded has positions, and the text
@@ -222,7 +286,7 @@ func wordsFor(d *definition.Definition) words {
 	if !loaded {
 		return words{view: display.Built()}
 	}
-	if digest, err := load.Digest(d); err != nil || digest != d.Positions.Digest() {
+	if digest, err := digestOf(d); err != nil || digest != d.Positions.Digest() {
 		return words{view: display.Changed()}
 	}
 	root, _ := d.Positions.At("")

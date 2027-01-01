@@ -31,4 +31,5 @@ that no format has below a secret, is left out, and the pointer ends before it.
 | `backend/` | A target's state backend |
 | `overrides/` | A resource's engine in a target's override |
 | `settings/` | Two resources of one type |
+| `beside/` | A local bucket beside something managed |
 | `kept/` | Keys that need no change |

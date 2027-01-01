@@ -1,0 +1,3 @@
+# A target with no map runs every entry.
+fate.default-changed	/targets/local
+fate.default-changed	/targets/local

@@ -45,7 +45,10 @@ type proposals struct {
 	changed   []changed
 	own, over map[string][]provision
 	defaults  map[string][]ref
-	ways      []way // see localNames
+	ways      []way              // see localNames
+	ofDefault map[defaultWay]ref // the ways that the defaults of targets are
+	stated    map[string]int     // see overridden
+	region    coming
 	// unread are the things whose names cannot be read, and corrects the offers after which
 	// those of their thing can be. In chooses the author writes a name of the thing, and in
 	// asks the queue of a trigger of the entry.
@@ -70,6 +73,7 @@ func (f *file) proposalsOf(changes []change) *proposals {
 		own: map[string][]provision{}, over: map[string][]provision{}, defaults: map[string][]ref{},
 		corrects: map[ref]bool{}, chooses: map[thing][]ref{}, asks: map[string][]ref{}, bound: map[string][]string{},
 		links: map[string]map[string][]ref{}, linked: map[string][]string{}, placed: map[string][]ref{}, moved: map[string][]ref{},
+		ofDefault: map[defaultWay]ref{}, region: newComing(),
 		questions: questions{atPath: map[string]*answering{}, askers: map[string]bool{}},
 	}
 	for i, c := range changes {
@@ -188,6 +192,7 @@ func (w *proposals) prepare() {
 	}
 	w.localNames()
 	w.oldNames()
+	w.regions()
 }
 
 // going is a name that goes, with the offers after which it does.
@@ -204,17 +209,17 @@ func (w *proposals) goesFrom(t thing, n name, by ...ref) {
 		return
 	}
 	w.f.work.take(len(by))
-	if i := slices.IndexFunc(w.goes[t], func(g going) bool { return g.name == n }); i >= 0 {
+	if i := slices.IndexFunc(w.goes[t], func(g going) bool { return g.name.is(n) }); i >= 0 {
 		w.goes[t][i].by = append(w.goes[t][i].by, by...)
 	} else {
 		w.goes[t] = append(w.goes[t], going{n, slices.Clone(by)})
 	}
 }
 
-// leavers returns the offers that take a name from a source.
+// leavers returns the offers that take a name from a source. None takes it from a target.
 func (w *proposals) leavers(from source, setting string) []ref {
 	of := w.goes[from.thing()]
-	if i := slices.IndexFunc(of, func(g going) bool { return g.name == name{setting, from} }); i >= 0 {
+	if i := slices.IndexFunc(of, func(g going) bool { return g.name.is(name{setting, from}) }); i >= 0 {
 		return of[i].by
 	}
 	return nil
@@ -378,12 +383,12 @@ func (w *proposals) offered(c changed) {
 	}
 	now := w.f.namesIn(t, after, w.f.isLocalSomewhere(t.id))
 	for _, b := range before {
-		if !slices.ContainsFunc(now, func(n name) bool { return n.setting == b.setting && n.source == b.source }) {
+		if !slices.ContainsFunc(now, b.is) {
 			w.goesFrom(t, b, c.by)
 		}
 	}
 	for _, n := range now {
-		if !writes(n.source.detail) && slices.ContainsFunc(before, func(b name) bool { return b.setting == n.setting && b.source == n.source }) {
+		if !writes(n.source.detail) && slices.ContainsFunc(before, n.is) {
 			continue
 		}
 		w.names[t] = append(w.names[t], wanted{n, []ref{c.by}})
@@ -407,18 +412,9 @@ func (w *proposals) localNames() {
 	if len(w.own)+len(w.over)+len(w.defaults) == 0 {
 		return
 	}
-	p := w.f.provided()
-	stated := map[string]int{} // on how many of these targets a resource has a composition of its own
-	for target := range w.defaults {
-		overrides := mapOf(w.f.target(target)["composition"])
-		if !w.f.work.take(1 + len(overrides)) {
-			return
-		}
-		for id := range overrides {
-			if overriding(w.f.target(target), id) != "" {
-				stated[id]++
-			}
-		}
+	p, stated := w.f.provided(), w.overridden()
+	if w.f.work.out {
+		return
 	}
 	ofType := map[string][]naming.Name{} // what only a local engine has
 	for _, id := range sortedKeys(w.f.section("resources")) {
@@ -443,7 +439,7 @@ func (w *proposals) localNames() {
 			case own.by != none && w.f.localWith(id, own.composition) || own.composition == local && p.targets > p.over[id].count:
 				needs = append(needs, []ref{own.by})
 			case own.composition == "" && free > 0:
-				needs = append(needs, []ref{own.by, w.anyOf(way{of: id, late: own.by != none})})
+				needs = append(needs, []ref{own.by, w.byDefault(id, own.by != none)})
 			}
 			var offers []oneOf
 			for _, over := range w.over[id] {
@@ -483,10 +479,44 @@ func (w *proposals) localNames() {
 	}
 }
 
-// oldNames asks for the old names of the resources that no entry uses and that a wagon brings
-// to one, also where nothing says yet to which. Their finding, which offers them back, comes
-// once an entry uses them.
+// overridden counts for each resource on how many of the targets whose default can become the
+// local one it has a composition of its own.
+func (w *proposals) overridden() map[string]int {
+	if w.stated != nil {
+		return w.stated
+	}
+	w.stated = map[string]int{}
+	for target := range w.defaults {
+		overrides := mapOf(w.f.target(target)["composition"])
+		if !w.f.work.take(1 + len(overrides)) {
+			return w.stated
+		}
+		for id := range overrides {
+			if overriding(w.f.target(target), id) != "" {
+				w.stated[id]++
+			}
+		}
+	}
+	return w.stated
+}
+
+// oldNames asks for the old names of the resources that an entry gets or can get, and that no
+// offer gives back now. Of a resource that no entry uses the finding, which offers them, comes
+// once a wagon brings it to one, also where nothing says yet to which. Of one that is used the
+// finding leaves out the names that it is not given anywhere: they stay taken, since it can be
+// given them once something else has changed.
 func (w *proposals) oldNames() {
+	for _, id := range sortedKeys(w.f.uses().users) {
+		kind := w.f.typeOf(id)
+		if !w.f.work.take(1) {
+			return
+		}
+		if deliveries[kind] == nil || w.f.names().count[kind] < 2 {
+			continue
+		}
+		lost := w.f.lostNames(id)
+		w.oldNamesOf(id, slices.DeleteFunc(w.f.oldNames(id), func(d delivery) bool { return slices.Contains(lost, d) }))
+	}
 	coming := map[string]bool{}
 	w.f.work.take(len(w.linked))
 	for id := range w.linked {
@@ -508,10 +538,7 @@ func (w *proposals) oldNames() {
 		if deliveries[kind] == nil || w.f.names().count[kind] < 2 || len(w.f.uses().users[id]) > 0 {
 			continue
 		}
-		w.oldNamesOf(id, deliveries[kind])
-		if w.f.isLocalSomewhere(id) {
-			w.oldNamesOf(id, localDeliveries[kind])
-		}
+		w.oldNamesOf(id, w.f.oldNames(id))
 	}
 }
 
@@ -535,6 +562,23 @@ type way struct {
 	of     string
 	offers []oneOf
 	late   bool
+}
+
+// defaultWay is a way of defaults, of which there is one for each resource and each case.
+type defaultWay struct {
+	of   string
+	late bool
+}
+
+// byDefault returns the one offer that stands for the defaults of the targets that state nothing
+// of a resource. What follows from them for it is asked for in several places.
+func (w *proposals) byDefault(id string, late bool) ref {
+	r, known := w.ofDefault[defaultWay{id, late}]
+	if !known {
+		r = w.anyOf(way{of: id, late: late})
+		w.ofDefault[defaultWay{id, late}] = r
+	}
+	return r
 }
 
 // oneOf is an offer that is enough, or is after another one. Of the two it is the one that

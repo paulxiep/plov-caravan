@@ -11,12 +11,13 @@ import (
 // finding may be about and on which target, relative to the finding that has the fix.
 type Lead struct {
 	Code diag.Code
-	// Kind and ID say which thing it is about.
+	// Kind and ID say which thing it is about. The kind is empty for a unit, which is an
+	// entry or a wagon.
 	Kind Kind
 	ID   LeadID
 	// Part is the part of the thing, as Subject has it. After one that ends in a space
-	// stands the id that the fix writes. An empty one is the part that the finding with
-	// the fix is about.
+	// stands the id that the fix writes, or for ChangedID the name of a setting. An empty
+	// one is the part that the finding with the fix is about.
 	Part   string
 	Target LeadTarget
 }
@@ -64,6 +65,12 @@ const (
 	// wagon in the subject, and which is later in order than that, on a target where that
 	// one has a service.
 	WrittenNameID
+	// ChangedID is a unit, an entry or what serves a wagon, that has other settings under a
+	// name on the target after the fix than before.
+	ChangedID
+	// AlikeID is a wagon or a resource whose name comes to the same, as suffixOf and
+	// localBucket have it, as that of the one in the subject or of the one the fix writes.
+	AlikeID
 )
 
 // LeadTarget says which target a lead is about.
@@ -92,6 +99,7 @@ var leadsOf = struct {
 	Variant, OverrideVariant                    []Lead
 	WagonPlacement                              []Lead
 	Port                                        []Lead
+	SettingName                                 []Lead
 	DefaultTarget                               []Lead
 	EntryRenamed, WagonRenamed, ResourceRenamed []Lead
 }{
@@ -101,16 +109,20 @@ var leadsOf = struct {
 		{diag.DefinitionAccessNotAllowed, OfEntry, SameID, "uses ", NoTarget},
 		{diag.DefinitionKeyWithoutEffect, OfEntry, SameID, "singleton", NoTarget},
 		{diag.ComposeReplicas, OfEntry, SameID, "replicas", AnyTarget},
+		settingLead(AnyTarget),
 	},
 	// Another access to the same resource, or none.
 	Access: []Lead{{diag.DefinitionDuplicateItem, OfEntry, SameID, "", NoTarget}},
 	// Another queue in a trigger.
-	Queue: []Lead{{diag.DefinitionDuplicateTrigger, OfTrigger, SameID, "queue ", NoTarget}},
+	Queue: []Lead{{diag.DefinitionDuplicateTrigger, OfTrigger, SameID, "queue ", NoTarget}, settingLead(AnyTarget)},
 	// The entry no longer says that it is no singleton.
 	NoSingleton: []Lead{{diag.ComposeReplicas, OfEntry, SameID, "replicas", AnyTarget}},
 
-	// Once the provider is known, so is how the wagon is served.
+	// Once the provider is known, so is how the wagon is served. What serves it apart has
+	// the settings of the provider.
 	Provider: slices.Concat([]Lead{
+		settingLead(AnyTarget),
+		{diag.SettingsCollision, OfWagon, AlikeID, "suffix", NoTarget},
 		{diag.DefinitionInterfaceRequired, OfWagon, SameID, "interface", NoTarget},
 		{diag.DefinitionCallerOutsideCodeSet, OfWagon, SameID, "callers", AnyTarget},
 		{diag.DefinitionLanguageNoSDK, OfEntry, WrittenID, "language", NoTarget},
@@ -119,6 +131,8 @@ var leadsOf = struct {
 	// The callers are known only when each item of the list is an entry. So the last
 	// item to be mended brings in the language of every caller in the list.
 	Caller: slices.Concat([]Lead{
+		settingLead(AnyTarget),
+		{diag.SettingsCollision, OfWagon, AlikeID, "suffix", NoTarget},
 		{diag.DefinitionDuplicateItem, OfWagon, SameID, "callers ", NoTarget},
 		{diag.DefinitionInterfaceRequired, OfWagon, SameID, "interface", NoTarget},
 		{diag.DefinitionCallerOutsideCodeSet, OfWagon, SameID, "callers", AnyTarget},
@@ -127,7 +141,7 @@ var leadsOf = struct {
 	}, peerLeads(SameID, ReachedID, AnyTarget)),
 	// A wagon placed apart that has no callers outside its provider's code any more is
 	// served by a service of its own.
-	CallersInside: peerLeads(SameID, ReachedID, AnyTarget),
+	CallersInside: append(peerLeads(SameID, ReachedID, AnyTarget), settingLead(AnyTarget)),
 
 	// A name where there was none. Another wagon can have the same one, and the finding
 	// is about the later of the two.
@@ -163,6 +177,7 @@ var leadsOf = struct {
 		{diag.ComposeServiceMissing, OfWagon, DividedProviderID, "service", AnyTarget},
 		{diag.ComposeUndecided, OfWagon, JoinedID, "service", AnyTarget},
 		{diag.ComposeUndecided, OfWagon, DividedProviderID, "service", AnyTarget},
+		settingLead(AnyTarget),
 	},
 	// A language where none was known. One with no SDK is felt by each wagon that the
 	// entry calls.
@@ -171,9 +186,9 @@ var leadsOf = struct {
 		{diag.DefinitionInterfaceRequired, OfWagon, CalledID, "interface", NoTarget},
 	},
 
-	// A known engine has a service, whose name any wagon can have.
-	Variant:         []Lead{{diag.DefinitionNameCollision, OfWagon, ReachedID, "service_name", AnyTarget}},
-	OverrideVariant: []Lead{{diag.DefinitionNameCollision, OfWagon, ReachedID, "service_name", SameTarget}},
+	// A known engine has a service, whose name any wagon can have, and gives its settings.
+	Variant:         []Lead{{diag.DefinitionNameCollision, OfWagon, ReachedID, "service_name", AnyTarget}, settingLead(AnyTarget), {diag.SettingsCollision, OfResource, AlikeID, "bucket", AnyTarget}},
+	OverrideVariant: []Lead{{diag.DefinitionNameCollision, OfWagon, ReachedID, "service_name", SameTarget}, settingLead(SameTarget), {diag.SettingsCollision, OfResource, AlikeID, "bucket", SameTarget}},
 
 	// A wagon that can be placed where it is said. Apart, it needs the language of its
 	// provider and of each caller. It is no longer a function, and perhaps nowhere.
@@ -181,6 +196,7 @@ var leadsOf = struct {
 		{diag.DefinitionCallerOutsideCodeSet, OfWagon, SameID, "callers", SameTarget},
 		{diag.DefinitionLanguageRequired, OfEntry, ReachedID, "language", SameTarget},
 		{diag.DefinitionKeyWithoutEffect, OfWagon, SameID, "function_stage", NoTarget},
+		settingLead(SameTarget),
 	}, peerLeads(SameID, ReachedID, SameTarget)),
 
 	// A port of the author's choice in a trigger, where a variable or "extends" leaves open
@@ -188,13 +204,19 @@ var leadsOf = struct {
 	// that runs the entry as a container reads the same trigger.
 	Port: []Lead{{diag.ComposeUndecided, OfTrigger, SameID, "", AnyTarget}},
 
+	// Another name for a setting. Where three went by the old one, two still do, and the
+	// finding about them can be at another of the two.
+	SettingName: []Lead{settingLead(AnyTarget)},
+
 	// The id of a target in "default_target". A call that names no target then checks that
 	// one, whose rules did not run before.
 	DefaultTarget: []Lead{{Target: WrittenTarget}},
 
 	// A key of a target that names an entry, a wagon or a resource where it named
-	// nothing. The entry is on the target from then on.
+	// nothing. The entry is on the target from then on, with its settings and its name.
 	EntryRenamed: []Lead{
+		settingLead(SameTarget),
+		{diag.DefinitionNameCollision, OfWagon, ReachedID, "service_name", SameTarget},
 		{diag.ComposeRequired, OfTarget, TargetID, "compose", SameTarget},
 		{diag.ComposeServiceMissing, OfEntry, WrittenID, "service", SameTarget},
 		{diag.ComposeUndecided, OfEntry, WrittenID, "service", SameTarget},
@@ -206,17 +228,26 @@ var leadsOf = struct {
 	// The wagon ran in its callers. Apart, it needs the language of its provider and of
 	// each caller.
 	WagonRenamed: slices.Concat([]Lead{
+		settingLead(SameTarget),
 		{diag.ComposeRequired, OfTarget, TargetID, "compose", SameTarget},
 		{diag.DefinitionPlacementNotLegal, OfWagon, WrittenID, "placement", SameTarget},
 		{diag.DefinitionLanguageRequired, OfEntry, ReachedID, "language", SameTarget},
 	}, peerLeads(WrittenID, ReachedID, SameTarget)),
-	// The resource can gain a local engine, whose name any wagon can have, or lose one.
+	// The resource can gain a local engine, whose name any wagon can have, or lose one. It
+	// then gives other settings.
 	ResourceRenamed: []Lead{
+		settingLead(SameTarget),
+		{diag.SettingsCollision, OfResource, AlikeID, "bucket", SameTarget},
 		{diag.DefinitionVariantNotLegal, OfResource, WrittenID, "variant", SameTarget},
 		{diag.DefinitionPassthroughInvalid, OfTarget, TargetID, "creds_passthrough", SameTarget},
 		{diag.DefinitionNameCollision, OfWagon, ReachedID, "service_name", SameTarget},
 		{diag.ComposeUndecided, OfWagon, ReachedID, "service_name", SameTarget},
 	},
+}
+
+// settingLead is a finding about two settings of one unit that have one name.
+func settingLead(on LeadTarget) Lead {
+	return Lead{diag.SettingsCollision, "", ChangedID, "setting ", on}
 }
 
 // peerLeads are the findings about a wagon that gets a service of its own. Of two

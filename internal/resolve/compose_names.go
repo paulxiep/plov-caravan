@@ -37,21 +37,26 @@ func (c *check) engine(t *TargetFacts, name string) (string, bool) {
 	return "", false
 }
 
-// namesOfPeers: a service that a target adds for a wagon has a name of its own.
-// Two such services, or one and an engine, are seen without the compose file.
+// namesOfPeers: what serves a wagon on a target has a name of its own, by which the rest of
+// the target reaches it. Two such names, or one and that of an entry or an engine, are seen
+// without the compose file. A wagon has one finding, whatever else has its name.
 func namesOfPeers(c *check, t *TargetFacts) {
 	if !c.work.take(1 + len(t.wagons)) {
 		return
 	}
-	taken := map[string]string{} // the wagons before, by the name of their service
-	for _, wagon := range t.peers() {
+	taken := map[string]string{} // the wagons before, by the name of what serves them
+	for _, wagon := range t.sides() {
+		serving, _ := t.Serving(wagon).Get()
 		fact := c.facts.wagons[wagon].ServiceName
 		name, ok := fact.Get()
 		if !ok {
 			continue
 		}
 		p := value(at("seams", wagon))
-		called := "the service made for it"
+		called := "what serves it"
+		if serving.Peer {
+			called = "the service made for it"
+		}
 		if from := fact.Origin(); from.Stated {
 			p = value(from.Pointer)
 		}
@@ -59,7 +64,7 @@ func namesOfPeers(c *check, t *TargetFacts) {
 			called += ", " + quote(name) + ","
 		}
 		declared, included := false, false
-		if c.compose != nil {
+		if c.compose != nil && serving.Peer {
 			_, declared = c.compose.file.Service(name)
 			included = c.compose.included
 		}
@@ -71,13 +76,24 @@ func namesOfPeers(c *check, t *TargetFacts) {
 		if declared {
 			with = "a service of the compose file"
 		} else if twice {
-			with = "the one made for " + c.words.the(OfWagon, other)
+			with = "what serves " + c.words.the(OfWagon, other)
+			if first, _ := t.Serving(other).Get(); first.Peer && serving.Peer {
+				with = "the one made for " + c.words.the(OfWagon, other)
+			}
+		} else if t.Holds(name) {
+			with = c.words.the(OfEntry, name)
+		} else if !serving.Peer {
+			// An engine is a service, and so is what an included file has.
 		} else if resource, ok := c.engine(t, name); ok {
 			with = "the local engine of " + c.words.the(OfResource, resource)
 		}
 		about := Subject{Kind: OfWagon, ID: wagon, Part: "service_name"}
-		message := fmt.Sprintf("on %s, %s is a container, and %s ", c.words.the(OfTarget, t.id), c.words.the(OfWagon, wagon), called)
-		a := advice{rule: `the service of a wagon has a name that no other service of the target has: "service_name", or else the wagon's name in lowercase, with "-" between its words`}
+		runs := "is served apart"
+		if serving.Peer {
+			runs = "is a container"
+		}
+		message := fmt.Sprintf("on %s, %s %s, and %s ", c.words.the(OfTarget, t.id), c.words.the(OfWagon, wagon), runs, called)
+		a := advice{rule: `what serves a wagon has a name that no entry and no other service of the target has: "service_name", or else the wagon's name in lowercase, with "-" between its words`}
 		switch {
 		case with != "":
 			a.fixes = reaching(c.ofWagon(wagon), choosing(at("seams", wagon, "service_name"), Choice{What: "a name that no other service has"}, leadsOf.OtherServiceName...))

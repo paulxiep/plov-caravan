@@ -67,7 +67,7 @@ var (
 	DefinitionSyntax            = entry("definition", "syntax", SeverityError, "the text is not well-formed YAML or JSON, or holds invalid UTF-8, a control character or half of a surrogate pair")
 	DefinitionEmpty             = entry("definition", "empty", SeverityError, "the text holds no definition: it is empty, has comments only, or is a null")
 	DefinitionMultipleDocuments = entry("definition", "multiple-documents", SeverityError, "the text holds more than one document, or text after its one document")
-	DefinitionTooLarge          = entry("definition", "too-large", SeverityError, "the definition is too large: its text is over 4 MiB, it holds more than 100,000 values or merge steps once its aliases are followed, its pointers come to more than 32 MiB or its JSON to more than 8 MiB, or checking it takes more work than is allowed")
+	DefinitionTooLarge          = entry("definition", "too-large", SeverityError, "the definition is too large: its text is over 4 MiB, it holds more than 100,000 values or merge steps once its aliases are followed, its pointers come to more than 32 MiB or its JSON to more than 8 MiB, 9 MiB for one built in Go, or checking it takes more work than is allowed")
 	DefinitionTooDeep           = entry("definition", "too-deep", SeverityError, "values are nested more than 64 levels deep")
 	DefinitionDuplicateKey      = entry("definition", "duplicate-key", SeverityError, "a key is written twice in one map")
 	DefinitionKeyNotString      = entry("definition", "key-not-string", SeverityError, "a key is not a string")
@@ -147,6 +147,12 @@ var (
 	ComposePort           = entry("compose", "port", SeverityError, "the http port of an entry is not a container port that its service shows")
 	ComposeReplicas       = entry("compose", "replicas", SeverityError, "the service of an entry that runs as one instance is not shown to run as one")
 	ComposeUndecided      = entry("compose", "undecided", SeverityWarning, "the compose file uses something that its bytes alone do not settle")
+)
+
+// The area "settings": the settings that a process is given.
+var (
+	SettingsCollision     = entry("settings", "collision", SeverityError, "two things that one process or one target has would go by one name, or a setting would take a name that has a meaning of its own")
+	SettingsUnknownDetail = entry("settings", "unknown-detail", SeverityError, "a resource names a setting for a detail that its type does not have")
 )
 
 // catalog lists every code, the reserved ones included. The codes of an area stand
@@ -231,6 +237,8 @@ var catalog = []Code{
 	ComposePort,
 	ComposeReplicas,
 	ComposeUndecided,
+	SettingsCollision,
+	SettingsUnknownDetail,
 }
 
 // areas lists the areas a code can belong to. An area may hold no code yet.

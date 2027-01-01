@@ -20,7 +20,8 @@ func TestNamesInFiles(t *testing.T) {
 		{"settings/two-databases-name-owned-by-cache", []string{orders}, []string{`the entry "api"`, `"hits"`, `"orders"`, "decide which"}},
 		{"settings/two-databases-cache-in-another-entry", []string{orders}, nil},
 		{"settings/two-databases-cache-on-the-same-target", []string{orders}, nil},
-		{"settings/two-databases-name-owned-on-no-target", []string{orders}, []string{`the entry "api" would get`, `"hits"`, `"orders"`, "decide which"}},
+		// No target gives the entry any setting, so it has lost no name.
+		{"settings/two-databases-name-owned-on-no-target", nil, []string{}},
 		{"settings/two-databases-three-entries", []string{orders, reports}, []string{`"worker"`, "decide which"}},
 		{"settings/two-databases-name-owned-by-a-trigger", []string{orders}, []string{`the entry "api"`, `"jobs"`, `"orders"`, "decide which"}},
 	} {

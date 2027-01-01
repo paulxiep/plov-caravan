@@ -188,31 +188,6 @@ func TestLongTextsWithoutAliases(t *testing.T) {
 	}
 }
 
-// TestWrittenLength holds the length the reader counts to what encoding/json
-// writes, for every character up to well past the last it treats in a way of its
-// own, and for that character in the middle of a text.
-func TestWrittenLength(t *testing.T) {
-	for c := rune(0); c < 0x11000; c++ {
-		if c >= 0xd800 && c < 0xe000 {
-			continue
-		}
-		for _, s := range []string{string(c), "a" + string(c) + "\u20ac" + string(c)} {
-			if got, want := writtenLength(s), jsonLength(t, s); got != want {
-				t.Fatalf("%q: %d bytes, and JSON has %d", s, got, want)
-			}
-		}
-	}
-}
-
-func jsonLength(t *testing.T, s string) int {
-	t.Helper()
-	data, err := json.Marshal(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return len(data) - 2
-}
-
 // TestCounts holds what the reader counts of a text to the size of the value it
 // returns, so that nothing a value holds goes uncounted. What it counts of the value
 // as JSON is exact, and what loses in a merge is not in it.
@@ -414,4 +389,48 @@ func yamlOf(t *testing.T, r *reading, text string) (*yamlReader, *yaml.Node) {
 		t.Fatal(err)
 	}
 	return r.newYAMLReader(document.Content[0]), document.Content[0]
+}
+
+// TestCountsOfDefinitions holds what the reader counts of a definition to what the typed
+// value comes to when it is written out. The reader never counts less, and the same where
+// the text has no merge key, but for whole numbers, which the types write in full.
+func TestCountsOfDefinitions(t *testing.T) {
+	files := fixtures(t)
+	for _, dir := range []string{"schema/accept", "valid/accept"} {
+		for name, data := range corpus(t, dir) {
+			files[name] = data
+		}
+	}
+	files["merge keys"] = []byte("caravan: \"0.1\"\nname: shop\nentries: {a: &a {path: x, uses: [q]}, b: {<<: *a, path: y}, c: {<<: [*a, {path: z}]}}\nresources: {q: {type: queue, max_message_bytes: 1e9}}\ntargets: {t: {runtime: docker-compose}}\n")
+	loaded, merging := 0, 0
+	for name, data := range files {
+		l, _ := Definition(name, data)
+		if l.Definition == nil {
+			continue
+		}
+		loaded++
+		written, err := json.Marshal(l.Definition)
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, found := Read("", written)
+		if len(found) > 0 {
+			t.Fatalf("%s: %v", name, found)
+		}
+		r := &reading{}
+		r.read(data)
+		got, want := size{r.values, r.pointers, r.written}, sizeOf(back.Tree)
+		if got.values < want.values || got.pointers < want.pointers || got.written+7*want.values < want.written {
+			t.Errorf("%s: counted %+v of a definition of %+v", name, got, want)
+		}
+		if strings.Contains(string(data), "<<:") {
+			merging++
+		} else if got.values != want.values || got.pointers != want.pointers {
+			t.Errorf("%s merges nothing: counted %+v of a definition of %+v", name, got, want)
+		}
+	}
+	t.Logf("%d definitions, %d with a merge key", loaded, merging)
+	if loaded < 100 || merging == 0 {
+		t.Error("too few")
+	}
 }

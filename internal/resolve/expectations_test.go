@@ -703,10 +703,16 @@ var codePairs = map[diag.Code]codePair{
 	diag.ComposePort:           {raises: []string{ruled + "port-not-among", ruled + "port-none-to-take", ruled + "port-several", ruled + "port-several-beside-a-variable"}, controls: []string{clean + "port-one-of-several"}},
 	diag.ComposeReplicas:       {raises: []string{ruled + "replicas-singleton-two", ruled + "replicas-singleton-variable", ruled + "replicas-singleton-global", ruled + "replicas-singleton-extended", ruled + "replicas-singleton-possibly-included"}, controls: []string{clean + "singletons-shown-to-run-once", clean + "ordinary-entries-with-unsettled-counts", clean + "singleton-provider-left-off"}},
 	diag.ComposeUndecided:      {raises: []string{warned + "undecided-port", warned + "undecided-service-possibly-included", warned + "undecided-peer-name"}, controls: []string{clean + "entry-in-a-file-with-include"}},
+
+	diag.SettingsCollision: {
+		raises:   []string{ruled + "settings-collision-secret-and-queue", ruled + "settings-collision-two-queues", ruled + "settings-collision-region", ruled + "settings-collision-reserved-name", ruled + "settings-collision-two-wagons", ruled + "settings-collision-local-buckets"},
+		controls: []string{clean + "settings-secret-beside-queue", clean + "settings-one-name-for-each-entry", clean + "settings-one-region-of-two-buckets", clean + "settings-names-near-reserved-ones", clean + "wagons-with-the-same-words-apart", clean + "buckets-alike-one-managed"},
+	},
+	diag.SettingsUnknownDetail: {raises: []string{ruled + "settings-unknown-detail"}, controls: []string{clean + "settings-detail-not-delivered", clean + "resource-settings"}},
 }
 
-// ruleCodes returns the codes that need a row: those of the areas source and
-// compose, and the rule codes of definition, which the catalog lists together.
+// ruleCodes returns the codes that need a row: those of the areas source, compose
+// and settings, and the rule codes of definition, which the catalog lists together.
 func ruleCodes(t *testing.T) []diag.Code {
 	t.Helper()
 	var codes []diag.Code
@@ -715,7 +721,7 @@ func ruleCodes(t *testing.T) []diag.Code {
 		if c == diag.DefinitionDuplicateID {
 			rules = true
 		}
-		if !c.Reserved() && (rules && c.Area() == "definition" || c.Area() == "source" || c.Area() == "compose") {
+		if !c.Reserved() && (rules && c.Area() == "definition" || c.Area() == "source" || c.Area() == "compose" || c.Area() == "settings") {
 			codes = append(codes, c)
 		}
 		if c == diag.DefinitionFindingsCut {

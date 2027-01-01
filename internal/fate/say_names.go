@@ -42,10 +42,11 @@ type group struct {
 	late []source
 }
 
-// among puts sources into sorted ones, as far as a hint lists them, and one more.
+// among puts sources into sorted ones, as far as a hint lists them, and one more. Several that
+// give one region are told apart here, since each is a thing that the author can change.
 func (t *telling) among(sorted []source, more ...source) []source {
 	for _, s := range more {
-		i, there := slices.BinarySearchFunc(sorted, s, compareSources)
+		i, there := slices.BinarySearchFunc(sorted, s, compareSpelled)
 		if !there && len(sorted) <= t.listed {
 			sorted = slices.Insert(sorted, i, s)
 		}
@@ -83,7 +84,8 @@ func (t *telling) hasName(name cell) bool {
 // that is not known.
 func (t *telling) same(a, b group) bool {
 	return slices.Equal(a.late, b.late) && a.via == (act{}) && b.via == (act{}) && max(len(a.takers), len(a.owners)) <= t.listed && slices.Equal(a.takers, b.takers) && slices.Equal(a.owners, b.owners) &&
-		!slices.ContainsFunc(b.entries, func(entry string) bool { return slices.Contains(a.entries, entry) })
+		!slices.ContainsFunc(b.entries, func(entry string) bool { return slices.Contains(a.entries, entry) }) &&
+		(!slices.Contains(slices.Concat(a.takers, a.owners), targetRegion) || t.f.whoseRegion(a.entries[0]) == t.f.whoseRegion(b.entries[0]))
 }
 
 // tellConflicts tells those of a verdict that decide. What a group takes back itself is left out,
@@ -180,7 +182,15 @@ func (f *file) tellTwice(all []overlap, l limits) *telling {
 			g := group{cells: []cell{{d.entry, setting}}, entries: []string{d.entry}}
 			for _, h := range d.from {
 				from := h.by[setting]
-				g.takers = t.among(g.takers, from[:min(len(from), l.listed+1)]...)
+				for _, s := range from[:min(len(from), l.listed+1)] {
+					of := h.suppliers(setting, s)
+					g.takers = t.among(g.takers, of[:min(len(of), l.listed+1)]...)
+				}
+			}
+			if slices.Contains(g.takers, targetRegion) {
+				// It stays whatever is done to a bucket, which then gives nothing more.
+				g.takers = append(notRegions(g.takers), targetRegion)
+				slices.SortFunc(g.takers, compareSpelled)
 			}
 			t.add(g)
 		}
@@ -188,11 +198,57 @@ func (f *file) tellTwice(all []overlap, l limits) *telling {
 	return t
 }
 
-func (s source) words(f *file) string {
+// words names a source, for an entry that gets a name from it or would.
+func (s source) words(f *file, entry string) string {
 	if s.section == "selector" {
 		return "Caravan, which says there what engine " + quote(s.detail) + " has"
 	}
+	if s == targetRegion {
+		return f.whoseRegion(entry)
+	}
 	return f.the(s.section, s.id)
+}
+
+// whoseRegion says whose region an entry gets, and on which targets where the file has several. Where it
+// gets none so far, those are named that would give it one if they listed the entry.
+func (f *file) whoseRegion(entry string) string {
+	said, known := f.regionKnown[entry]
+	if !known {
+		said = f.wordsOfRegion(entry)
+		if f.regionKnown == nil {
+			f.regionKnown = map[string]string{}
+		}
+		f.regionKnown[entry] = said
+	}
+	return said
+}
+
+func (f *file) wordsOfRegion(entry string) string {
+	const ofTarget, ofCaller = "the region of ", "the region that whoever runs the compose file supplies"
+	switch targets := f.section("targets"); len(targets) {
+	case 0:
+		return ofCaller
+	case 1:
+		if !f.zones().regional.any() {
+			return ofCaller
+		}
+		return ofTarget + "the target"
+	}
+	gives := f.ownRegion(f.mixOf(entry))
+	regional := f.zones().regional
+	own, others := f.targetsWith(entry, both(gives, regional)), f.targetsWith(entry, gives.without(regional))
+	if len(own)+len(others) == 0 {
+		own, others = f.targetsIn(both(gives, regional)), f.targetsIn(gives.without(regional))
+	}
+	switch {
+	case len(own)+len(others) == 0: // a change would bring it, on whichever target
+		return "the region of a target or of whoever runs it"
+	case len(others) == 0:
+		return ofTarget + f.theTargets(own)
+	case len(own) == 0:
+		return ofCaller + " on " + f.theTargets(others)
+	}
+	return ofTarget + f.theTargets(own) + " or the one that whoever runs the compose file supplies on " + f.theTargets(others)
 }
 
 // saidUnread asks for what keeps the names of a thing from being read, and names the place
@@ -291,7 +347,7 @@ func (f *file) sayEnd(c *chain, all string) (said, after string) {
 	entry := func() string { return f.the("entries", c.at.entry) }
 	switch c.end {
 	case endsBlocked:
-		return all + " is not enough, since " + entry() + " would then get a name from " + c.at.taker.words(f) + " that " + c.at.owner().words(f) + " keeps, so " + whoChanges, ": "
+		return all + " is not enough, since " + entry() + " would then get a name from " + c.at.taker.words(f, c.at.entry) + " that " + c.at.owner().words(f, c.at.entry) + " keeps, so " + whoChanges, ": "
 	case endsContested:
 		return all + " is not enough, since " + entry() + " would then get one name " + fromBoth(f, c.at) + ", so " + whoReadsIt, ": "
 	case endsUnknown:
@@ -309,14 +365,14 @@ func (f *file) sayBeside(c *chain) string {
 	b := c.beside
 	said := "if " + f.sayAct(b.does, b.asked, " as well") + f.the("entries", b.entry)
 	if b.standing == hasFixedOwner {
-		return said + " gets a name from " + b.taker.words(f) + " that " + b.owner().words(f) + " keeps, so " + whoChanges
+		return said + " gets a name from " + b.taker.words(f, b.entry) + " that " + b.owner().words(f, b.entry) + " keeps, so " + whoChanges
 	}
 	return said + " gets one name " + fromBoth(f, b.conflict) + ", so " + whoReadsIt
 }
 
 // sayAct says what one change does, as the condition of what follows.
 func (f *file) sayAct(a act, asked bool, also string) string {
-	said := a.source.words(f)
+	said := a.source.words(f, a.entry)
 	switch {
 	case a.brings:
 		said += ` is added to "uses" of ` + f.the("entries", a.entry)
@@ -339,11 +395,11 @@ func (f *file) sayLocal(resources []source) string {
 	if len(resources) > 1 {
 		come = " come to use "
 	}
-	return allOf(f, resources, "", "and") + come + quote(local)
+	return allOf(f, "", resources, "", "and") + come + quote(local)
 }
 
 func fromBoth(f *file, c conflict) string {
-	return allOf(f, []source{c.taker, c.owner()}, "from ", "and")
+	return allOf(f, c.entry, []source{c.taker, c.owner()}, "from ", "and")
 }
 
 // sayTwice says of what a file gives already, or will on a target, that it cannot stay.
@@ -396,17 +452,35 @@ func (t *telling) asking(what string) string {
 
 // getting says which entries would get one name, and from which sources.
 func (t *telling) getting(g group) string {
-	return t.named(g) + " would get one setting name " + allOf(t.f, t.all(g), "from ", "and")
+	return t.named(g) + " would get one setting name " + allOf(t.f, g.entries[0], t.all(g), "from ", "and")
 }
 
 func (t *telling) wanting(g group) string { return t.getting(g) + t.own(g) }
 
 func (t *telling) ofOneType(g group) string {
-	return t.named(g) + " would get settings of " + allOf(t.f, t.all(g), "", "and") + ", which are of one type"
+	return t.named(g) + " would get settings of " + allOf(t.f, g.entries[0], t.all(g), "", "and") + ", which are of one type"
 }
 
-// taking says what gives the name now. Where that is a detail of the resource that would give
-// it as well, the two are named together.
+// byDelivery parts some sources of a name into those that give it now to each entry of a group,
+// and those that can give it and do not.
+func (t *telling) byDelivery(g group, sources []source) (gives, can []source) {
+	for _, s := range sources {
+		// Of all that give one region, one that does is named.
+		of := t.f.holdings(g.cells[0].entry).suppliers(g.cells[0].setting, s)
+		i := slices.IndexFunc(of, func(s source) bool {
+			return !slices.ContainsFunc(g.cells, func(c cell) bool { return !t.f.getsFrom(c.entry, c.setting, s) })
+		})
+		if i < 0 {
+			can = append(can, s)
+		} else {
+			gives = append(gives, of[i])
+		}
+	}
+	return gives, can
+}
+
+// taking says what gives the name now, or can give it where no target delivers it so far. Where
+// that is a detail of the resource that would give it as well, the two are named together.
 func (t *telling) taking(g group) string {
 	ofTakers := func(s source) bool {
 		return slices.ContainsFunc(g.takers, func(taker source) bool { return taker.thing() == s.thing() })
@@ -415,29 +489,44 @@ func (t *telling) taking(g group) string {
 	if len(others) == 0 {
 		return t.wanting(g)
 	}
-	it := "it already gets"
+	it, them := "it already gets", "it"
 	if len(g.entries) > 1 {
-		it = "each of them already gets"
+		it, them = "each of them already gets", "each of them"
 	}
-	said := t.named(g) + " would get one setting name " + allOf(t.f, g.takers, "from ", "and") + ", and " + it + " that name from " + allOf(t.f, others, "", "or")
+	said := t.named(g) + " would get one setting name " + allOf(t.f, g.entries[0], g.takers, "from ", "and")
+	gives, can := t.byDelivery(g, others)
+	if len(gives) > 0 {
+		said += ", and " + it + " that name from " + allOf(t.f, g.entries[0], gives, "", "or")
+	}
+	if len(can) > 0 {
+		said += ", and " + allOf(t.f, g.entries[0], can, "", "or") + " can give " + them + " that name"
+	}
 	if len(others) < len(g.owners) {
 		shared := slices.DeleteFunc(t.apart(g), func(s source) bool { return !ofTakers(s) })
-		said += ", which " + allOf(t.f, shared, "", "and") + " would share"
+		said += ", which " + allOf(t.f, g.entries[0], shared, "", "and") + " would share"
 	}
 	return said + t.own(g)
 }
 
 // getsNow says what has a name now that a change would give as well.
 func (t *telling) getsNow(g group) string {
+	gives, can := t.byDelivery(g, g.owners)
+	if len(gives) == 0 {
+		return t.named(g) + " can get a name that this change would give it from " + allOf(t.f, g.entries[0], can, "", "or")
+	}
 	gets := " gets"
 	if len(g.entries) > 1 {
 		gets = " get"
 	}
-	return t.named(g) + gets + " a name that this change would give it from " + allOf(t.f, g.owners, "", "or") + " now"
+	said := t.named(g) + gets + " a name that this change would give it from " + allOf(t.f, g.entries[0], gives, "", "or") + " now"
+	if len(can) > 0 {
+		said += ", and can get it from " + allOf(t.f, g.entries[0], can, "", "or")
+	}
+	return said
 }
 
 func (t *telling) changing(g group) string {
-	return t.getsNow(g) + ", which is to get another name itself: the names of " + allOf(t.f, t.all(g), "", "and") + " have to be changed together, by hand" + t.own(g)
+	return t.getsNow(g) + ", which is to get another name itself: the names of " + allOf(t.f, g.entries[0], t.all(g), "", "and") + " have to be changed together, by hand" + t.own(g)
 }
 
 func (t *telling) all(g group) []source { return t.among(slices.Clone(g.takers), g.owners...) }
@@ -472,9 +561,9 @@ func (t *telling) named(g group) string {
 	return "some entries"
 }
 
-// allOf names some sources, each after the same words, and several details of one resource
-// as one.
-func allOf(f *file, sources []source, before, conjunction string) string {
+// allOf names some sources of a name of an entry, each after the same words, and several details of one
+// resource as one.
+func allOf(f *file, entry string, sources []source, before, conjunction string) string {
 	details := map[thing][]string{}
 	for _, s := range sources {
 		if s.section == "resources" && !slices.Contains(details[s.thing()], s.detail) {
@@ -483,7 +572,7 @@ func allOf(f *file, sources []source, before, conjunction string) string {
 	}
 	var out []string
 	for _, s := range sources {
-		words := s.words(f)
+		words := s.words(f, entry)
 		if of := details[s.thing()]; len(of) > 1 {
 			if of[0] != s.detail {
 				continue

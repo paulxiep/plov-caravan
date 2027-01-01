@@ -112,6 +112,7 @@ var levels = []level{
 	{at: "/resources", free: true},
 	{at: "/resources/*", keeps: []string{"composition", "database", "extensions", "max_message_bytes", "public_read", "retention", "settings", "size_gib", "type", "variant", "version"}},
 	{at: "/secrets/*", keeps: []string{"from", "id", "name"}},
+	{at: "/targets", free: true},
 	{at: "/targets/*", keeps: []string{"backend", "composition", "creds_passthrough", "default_composition", "entries", "region", "runtime", "seams"}},
 	{at: "/targets/*/backend", keeps: []string{"bucket", "key", "lock_table", "region"}},
 	{at: "/targets/*/entries", free: true},
@@ -122,7 +123,7 @@ var levels = []level{
 
 // table lists every row, in the order in which the format is read. The row for a key
 // that is unknown at any level is unknownKey, which runs after all of them.
-var table = concat(entryRows, triggerRows, wagonRows, resourceRows, sharedRows, secretRows, targetRows, placementRows)
+var table = concat(entryRows, triggerRows, wagonRows, resourceRows, sharedRows, secretRows, targetRows, besideRows, placementRows)
 
 func concat(parts ...[]row) []*row {
 	var out []*row

@@ -1,0 +1,13 @@
+name: shop
+entries:
+  api:
+    uses: [photos]
+  worker:
+    uses: [jobs]
+resources:
+  photos: {type: bucket}
+  jobs: {type: queue, composition: cloud-managed}
+targets:
+  local:
+    runtime: docker-compose
+    entries: {api: container, worker: container}

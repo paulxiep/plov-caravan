@@ -88,12 +88,13 @@ func originsOf(t testing.TB, tree any) map[string]map[string][]origin {
 	return out
 }
 
-// severalOf keeps the names that more than one origin gives.
+// severalOf keeps the names that more than one origin gives. A target has one region, so the
+// buckets that give it under one name are one origin there.
 func severalOf(all map[string]map[string][]origin) map[string]map[string][]origin {
 	out := map[string]map[string][]origin{}
 	for entry, names := range all {
 		for setting, from := range names {
-			if len(from) > 1 {
+			if countOf(from) > 1 {
 				if out[entry] == nil {
 					out[entry] = map[string][]origin{}
 				}
@@ -104,13 +105,26 @@ func severalOf(all map[string]map[string][]origin) map[string]map[string][]origi
 	return out
 }
 
+// countOf counts the origins of a name, with one for all that give the region.
+func countOf(from []origin) int {
+	count, region := 0, 0
+	for _, o := range from {
+		if o.section == "resources" && o.detail == "region" {
+			region = 1
+		} else {
+			count++
+		}
+	}
+	return count + region
+}
+
 // worsened says of which names an entry has more origins than before, where it has several
 // now and had not several before.
 func worsened(before, after map[string]map[string][]origin) []string {
 	var out []string
 	for entry, names := range severalOf(after) {
 		for setting, from := range names {
-			if len(before[entry][setting]) < 2 {
+			if countOf(before[entry][setting]) < 2 {
 				out = append(out, fmt.Sprintf("%s gets %s from %v", entry, setting, from))
 			}
 		}

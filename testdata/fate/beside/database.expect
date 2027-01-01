@@ -1,0 +1,2 @@
+# A managed queue alone asks for a region, and any managed resource ends the access keys.
+fate.default-changed	/targets/local

@@ -83,7 +83,7 @@ func TestNoticeStaysWithoutTheOffer(t *testing.T) {
 		offers                      int
 		says                        string
 	}{
-		{"nothing withholds it", "FREE", "", "", 1, "to keep the names"},
+		{"nothing withholds it", "FREE", "", "", 1, "to use these names"},
 		{"a secret has the old name", "REDIS_URL", "", "", 0, taken + ` the secret "key"`},
 		{"a wagon is open", "FREE", ", c: {type: cache}", "seams: {W: {impl: x, uses: [c]}}\n", 0, "depends on"},
 	} {

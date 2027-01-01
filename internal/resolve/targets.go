@@ -23,8 +23,34 @@ type TargetFacts struct {
 	wagons        map[string]definition.WagonPlacement
 	serving       map[string]Fact[Serving] // of the wagons the target places
 
+	region      Fact[string]
+	passthrough bool
+	backend     Fact[Backend]
+
 	composition definition.Composition // the default, empty when not stated
 	overrides   map[string]override
+}
+
+// Backend is where the state of what a target creates is kept, as it takes effect: what the
+// target leaves out has its default.
+type Backend struct{ Bucket, LockTable, Region, Key string }
+
+func (t *TargetFacts) backendOf(name string, stated *definition.Backend) Fact[Backend] {
+	from := Origin{at("targets", t.id, "backend"), stated != nil}
+	if stated == nil {
+		return notKnown[Backend](from)
+	}
+	b := Backend{Bucket: stated.Bucket, LockTable: stated.LockTable, Region: t.region.value, Key: name + "/" + t.id + ".tfstate"}
+	switch {
+	case stated.Region != nil:
+		b.Region = *stated.Region
+	case !t.region.known:
+		return notKnown[Backend](from) // the target owes a region, and nothing stands in for it
+	}
+	if stated.Key != nil {
+		b.Key = *stated.Key
+	}
+	return known(b, from)
 }
 
 // override is what a target states of one resource. A member it does not state is
@@ -78,6 +104,13 @@ func (f *Facts) deriveTargets(d *definition.Definition, selected []string, w *wo
 		for wagon := range facts.wagons {
 			facts.serving[wagon] = facts.servingOf(wagon)
 		}
+		region := Origin{at("targets", id, "region"), t.Region != nil}
+		facts.region = notKnown[string](region)
+		if t.Region != nil {
+			facts.region = known(*t.Region, region)
+		}
+		facts.passthrough = t.CredsPassthrough != nil && *t.CredsPassthrough
+		facts.backend = facts.backendOf(d.Name, t.Backend)
 		f.targets[id] = facts
 	}
 }
@@ -97,6 +130,16 @@ func (t *TargetFacts) ID() string { return t.id }
 
 // Runtime returns the kind of the target.
 func (t *TargetFacts) Runtime() definition.Runtime { return t.runtime }
+
+// Region returns the region of the cloud provider that the target states. It has no
+// default, so it is not known where none is stated. The fixed region of the local bucket
+// engine is not this one.
+func (t *TargetFacts) Region() Fact[string] { return t.region }
+
+// Backend returns where the state of what the target creates is kept, and false where the
+// target states nothing of it, or where neither it nor the target states a region, which
+// breaks a rule.
+func (t *TargetFacts) Backend() (Backend, bool) { return t.backend.Get() }
 
 // Entries gives the entries on the target, sorted: those its map lists, or every
 // entry when it has no map.
@@ -196,9 +239,14 @@ func (t *TargetFacts) Serving(wagon string) Fact[Serving] {
 
 // peers returns the wagons that a service of their own serves, sorted.
 func (t *TargetFacts) peers() []string {
+	return slices.DeleteFunc(t.sides(), func(wagon string) bool { return !t.serving[wagon].value.Peer })
+}
+
+// sides returns the wagons that a serving side of their own serves, sorted.
+func (t *TargetFacts) sides() []string {
 	var out []string
 	for wagon, fact := range t.serving {
-		if s, ok := fact.Get(); ok && s.Peer {
+		if s, ok := fact.Get(); ok && s.Side == DerivedSide {
 			out = append(out, wagon)
 		}
 	}

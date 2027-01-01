@@ -68,6 +68,8 @@ func (c *check) unknownKey(t *TargetFacts, kind Kind, id, pointer string, stated
 		a.fixes = renaming(pointer, ids, treeOf(stated), leads...)
 		for i, id := range ids {
 			switch kind {
+			case OfEntry:
+				a.fixes[i].Reaches = Reach{Wagons: listOf(c.wagonsNamed(id)...)}
 			case OfWagon:
 				a.fixes[i].Reaches = c.ofWagon(id)
 			case OfResource:
@@ -174,7 +176,7 @@ func callersInProcess(c *check, t *TargetFacts) {
 // passthrough: credentials are passed to local containers that use something
 // managed.
 func passthrough(c *check, t *TargetFacts) {
-	if !c.passes(t) || !c.work.take(1+len(t.overrides)) {
+	if !t.passthrough || !c.work.take(1+len(t.overrides)) {
 		return
 	}
 	pointer := at("targets", t.id, "creds_passthrough")
@@ -191,24 +193,19 @@ func passthrough(c *check, t *TargetFacts) {
 			fixes: removing(pointer)})
 }
 
-func (c *check) passes(t *TargetFacts) bool {
-	stated := c.d.Targets[t.id].CredsPassthrough
-	return stated != nil && *stated
-}
-
 // region: a target that creates something at the cloud provider states where.
 func region(c *check, t *TargetFacts) {
-	stated := c.d.Targets[t.id]
-	if !c.work.take(1) || stated.Region != nil {
+	from := t.Region().Origin()
+	if !c.work.take(1) || from.Stated {
 		return
 	}
 	var why string
 	switch {
 	case t.runtime == definition.RuntimeAWS:
 		why = `it runs at the cloud provider`
-	case c.passes(t):
+	case t.passthrough:
 		why = `it states "creds_passthrough"`
-	case stated.Backend != nil:
+	case t.backend.origin.Stated:
 		why = `it states a "backend"`
 	default:
 		return
@@ -217,7 +214,7 @@ func region(c *check, t *TargetFacts) {
 	c.raise(diag.DefinitionRegionRequired, t.id, Subject{Kind: OfTarget, ID: t.id, Part: "region"}, p,
 		fmt.Sprintf(`%s states no "region", and needs one: %s`, c.words.the(OfTarget, t.id), why),
 		advice{rule: `"region" is required on an "aws" target, and on a "docker-compose" target with "creds_passthrough" or a "backend"`,
-			fixes: choosing(p.pointer+"/region", Choice{What: "the region of the cloud provider", Examples: listOf("eu-west-1")})})
+			fixes: choosing(from.Pointer, Choice{What: "the region of the cloud provider", Examples: listOf("eu-west-1")})})
 }
 
 // unstated tells the keys that a map does not have.

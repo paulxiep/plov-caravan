@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -413,10 +414,13 @@ func everyOldFile(t testing.TB) []oldFile {
 // comesUp has the findings that following a row can bring, all of them notices: the finding
 // that was followed has told of it, or asked for the choice that it follows from.
 var comesUp = map[string][]string{
-	"aws-profile-default":      {"aws-profile"}, // that the profile of the shell counts now
-	"queue-not-used":           {"queue-from"},  // the queue that was chosen is one the entry does not use
-	"shared-type-name":         {"wagon-uses"},  // the provider uses more, and gets the names of that
-	"entry-left-out":           {"wagon-uses"},
+	"aws-profile-default": {"aws-profile"},                  // that the profile of the shell counts now
+	"queue-not-used":      {"queue-from"},                   // the queue that was chosen is one the entry does not use
+	"shared-type-name":    {"wagon-uses", "entry-left-out"}, // the provider uses more, or the entry gets something at all, and gets the names of that
+	"entry-left-out":      {"wagon-uses"},
+	// The entry is on the target now, or has a bucket beside something managed.
+	"bucket-region":            {"entry-left-out", "wagon-uses", "queue-from", "resource-by-id", "override-by-id", "override-mode-by-id", "default-by-id"},
+	"bucket-keys":              {"entry-left-out", "wagon-uses", "queue-from", "resource-by-id", "override-by-id", "override-mode-by-id", "default-by-id"},
 	"shared-type-value":        {"resource-by-id", "override-by-id", "default-by-id"}, // Caravan provides the resource now
 	"queue-repeated":           {"queue-from"},                                        // two triggers got one queue
 	"queue-repeated-otherwise": {"queue-from"},
@@ -468,7 +472,11 @@ func replayed(t testing.TB, text string, number int, spoil ...func(step)) (wrong
 	})
 	if !oneQuestion && !added {
 		for _, backwards := range []bool{false, true} {
-			if by, ends := before.oneByOne(t, number, backwards); !ends || !reflect.DeepEqual(inValue(by.tree), inValue(after.tree)) {
+			by, ends := before.oneByOne(t, number, backwards)
+			if ends && restoresLess(before.tree, by.tree, after.tree) {
+				continue
+			}
+			if !ends || !reflect.DeepEqual(inValue(by.tree), inValue(after.tree)) {
 				bad("one by one, backwards %v, differs from all at once:\n  %s\n  %s", backwards, textOfTree(t, by.tree), textOfTree(t, after.tree))
 			}
 		}
@@ -539,6 +547,96 @@ func announces(f finding, c counsel, at string) bool {
 	return at == own || strings.HasPrefix(at, own+"/") && own != "" && f.row.about != aboutHolder || strings.HasPrefix(own, at+"/") ||
 		strings.Contains(c.hint(), quote(key)) || key == "triggers" && strings.Contains(c.hint(), "trigger") ||
 		own == "" && strings.Contains(c.hint(), quote(holder[min(1, len(holder)):]))
+}
+
+// restoresLess says whether two files that came of one are alike but for names of resources that
+// only the second states, and that nobody gets there any more. An entry that is taken off a target
+// first gets nothing there, and so it has lost no name there that would be given back afterwards.
+func restoresLess(before, less, more any) bool {
+	stated := mapOf(mapOf(less)["resources"])
+	for id, r := range mapOf(mapOf(more)["resources"]) {
+		names, all := mapOf(mapOf(stated[id])["settings"]), mapOf(mapOf(r)["settings"])
+		for detail, name := range names {
+			if all[detail] != name {
+				return false
+			}
+		}
+		for detail := range all {
+			if _, there := names[detail]; !there && (!isGiven(before, id, detail) || isGiven(less, id, detail) || isGiven(more, id, detail)) {
+				return false
+			}
+		}
+	}
+	return reflect.DeepEqual(withoutNames(less), withoutNames(more))
+}
+
+// isGiven says whether some target gives a detail of a resource to an entry that is on it, and that
+// uses the resource or is triggered by it. What each target gives is written down here once more,
+// and what is not plain counts as given.
+func isGiven(tree any, id, detail string) bool {
+	root := mapOf(tree)
+	kinds := mapOf(root["resources"])
+	for _, one := range mapOf(root["targets"]) {
+		target := mapOf(one)
+		// provided is how the target provides a resource: by what it states for that, by what the
+		// resource states, and by its default, in this order.
+		provided := func(id string) string {
+			for _, c := range []any{mapOf(target["composition"])[id], mapOf(kinds[id])["composition"], target["default_composition"]} {
+				if c != nil {
+					return textOf(c)
+				}
+			}
+			return local
+		}
+		placed, states := target["entries"]
+		for entry, e := range mapOf(root["entries"]) {
+			if _, there := mapOf(placed)[entry]; states && !there {
+				continue
+			}
+			gets := map[string]bool{}
+			for _, item := range listOf(mapOf(e)["uses"]) {
+				gets[usedID(item)] = true
+			}
+			for _, item := range listOf(mapOf(e)["triggers"]) {
+				gets[textOf(mapOf(mapOf(item)["queue"])["from"])] = true
+			}
+			if !gets[id] {
+				continue
+			}
+			isCloud := target["runtime"] == "fargate" || target["runtime"] == "aws"
+			isManaged := isCloud || provided(id) == managed
+			switch detail {
+			case "endpoint", "access_key_id", "secret_access_key":
+				if isManaged {
+					continue // only Caravan's own engine has these
+				}
+			case "region":
+				if isManaged && !isCloud && target["creds_passthrough"] == nil {
+					continue // it is the bucket of whoever runs the compose file, and Caravan does not know its region
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// withoutNames is a file with no "settings" of a resource, as it is compared.
+func withoutNames(tree any) any {
+	out := maps.Clone(mapOf(tree))
+	if mapOf(out["resources"]) == nil {
+		return inValue(tree)
+	}
+	resources := map[string]any{}
+	for id, r := range mapOf(out["resources"]) {
+		if one := maps.Clone(mapOf(r)); one != nil {
+			delete(one, "settings")
+			r = one
+		}
+		resources[id] = r
+	}
+	out["resources"] = resources
+	return inValue(out)
 }
 
 // doubled returns each setting name that an entry gets from two sources, by a count that

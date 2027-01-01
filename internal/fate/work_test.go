@@ -126,6 +126,10 @@ var shapes = append([]shape{
 	{"wagons beside a stream that every entry uses", 3500, func(n int) string {
 		return repeatedly("resources: {ev: {type: stream}}\nentries:\n", "  e#: {path: p#, uses: [ev]}\n", n) + repeatedly("seams:\n", "  S#: {path: p#, uses: [c, d]}\n", n)
 	}},
+	{"targets that list nothing beside one that lists every entry", 3000, listNothing},
+	{"buckets whose entries are told of on many targets", 15_000, toldOnMany},
+	{"entries that get different names of one bucket", 8000, manyOfOne},
+	{"entries of one bucket on targets that all differ", 1500, manyThatDiffer},
 	{"buckets that no target provides yet", 4000, func(n int) string {
 		return repeatedly("resources:\n", "  r#: {type: bucket}\n", n) + repeatedly("entries:\n", "  e#: {uses: [r#]}\n", n) +
 			repeatedly("targets:\n", "  t#: {runtime: docker-compose, default_composition: by-id}\n", n)
@@ -137,11 +141,32 @@ var shapes = append([]shape{
 	{"entries that get one name from many wagons and their own", 3000, func(n int) string {
 		return repeatedly("secrets:\n", "  k#: {name: SAME}\n", n) + repeatedly("entries:\n", "  e#: {path: a, uses: [k1]}\n", n) + repeatedly("seams:\n", "  S#: {path: a, uses: [k#]}\n", n) + "targets: {t: {runtime: docker-compose}}\n"
 	}},
+	{"entries with a local bucket beside a managed queue", 4000, func(n int) string {
+		return repeatedly(bucketAndQueue+"entries:\n", "  e#: {uses: [f, q]}\n", n) + "targets: {t: {runtime: docker-compose}}\n"
+	}},
+	{"targets that have a local bucket beside a managed queue", 4000, func(n int) string {
+		return repeatedly(bucketAndQueue+"entries: {api: {uses: [f, q]}}\ntargets:\n", "  t#: {runtime: docker-compose}\n", n)
+	}},
+	{"entries with a bucket each beside one managed queue", 3000, func(n int) string {
+		return repeatedly(bucketAndQueue, "  r#: {type: bucket}\n", n) + repeatedly("entries:\n", "  e#: {uses: [r#, q]}\n", n) + "targets: {t: {runtime: docker-compose}}\n"
+	}},
+	{"targets that each list one entry and provide its bucket", 1500, func(n int) string {
+		return repeatedly(bucketAndQueue, "  r#: {type: bucket}\n", n) + repeatedly("entries:\n", "  e#: {uses: [r#, q]}\n", n) +
+			repeatedly("targets:\n", "  t#: {runtime: docker-compose, default_composition: cloud-managed, composition: {r#: oss-local}, entries: {e#: container}}\n", n)
+	}},
+	{"secrets with the name of the region beside a managed queue", 4000, func(n int) string {
+		return repeatedly(bucketAndQueue+"secrets:\n", "  k#: {path: AWS_REGION}\n", n) + "entries: {api: {uses: [f, q, " + items("k#", n)[1:] + "}}\ntargets: {t: {runtime: docker-compose}}\n"
+	}},
+	{"wagons that bring a queue beside a local bucket", 4000, func(n int) string {
+		return bucketAndQueue + "entries: {api: {path: a, uses: [f]}}\n" + repeatedly("seams:\n", "  S#: {path: a, uses: [q]}\n", n) + "targets: {t: {runtime: docker-compose}}\n"
+	}},
 	{"streams that a target passes credentials for", 5000, func(n int) string {
 		return repeatedly("resources:\n", "  r#: {type: stream}\n", n) + "entries: {api: {}}\n" +
 			"targets: {t: {runtime: docker-compose, creds_passthrough: true, default_composition: cloud-managed, aws_profile: x}}\n"
 	}},
 }, slices.Concat(alike, twiceAlike(alike))...)
+
+const bucketAndQueue = "resources:\n  f: {type: bucket}\n  q: {type: queue, composition: cloud-managed}\n"
 
 // shape is a file that grows with n.
 type shape struct {

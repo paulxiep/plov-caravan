@@ -1,0 +1,3 @@
+# With credentials the entry had the region of the target already.
+fate.default-changed	/targets/local
+fate.dropped	/targets/local/aws_profile

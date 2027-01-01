@@ -32,6 +32,14 @@ var definitionRules = []func(*check){
 	languagesWithoutSDK,
 }
 
+// nameRules are the rules about the names of settings that hold on every target. They run
+// after what each target gets was worked out.
+var nameRules = []func(*check){
+	detailsOfSettings,
+	reservedSettings,
+	suffixesOfWagons,
+}
+
 // sharedIDs: entries, resources and secrets share one set of ids. The finding is
 // at the later one, in that order.
 func sharedIDs(c *check) {

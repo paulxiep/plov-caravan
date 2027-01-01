@@ -114,7 +114,7 @@ func mixed(parts []saidGroup, all map[string]map[string][]origin) (wrong []strin
 			fits := false
 			for _, from := range all[entry] {
 				things := thingsOf(from)
-				fits = fits || p.fact && len(from) > 1 && slices.Equal(things, p.things) || !p.fact && hasOwners(things)
+				fits = fits || p.fact && countOf(from) > 1 && slices.Equal(things, p.things) || !p.fact && hasOwners(things)
 			}
 			switch {
 			case fits || !p.fact && len(p.owners) == 0:

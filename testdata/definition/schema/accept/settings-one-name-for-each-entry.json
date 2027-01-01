@@ -1,0 +1,10 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {"uses": ["orders"]}, "worker": {"uses": ["returns"]}},
+  "resources": {
+    "orders": {"type": "queue", "composition": "cloud-managed", "settings": {"url": "INBOX"}},
+    "returns": {"type": "queue", "composition": "cloud-managed", "settings": {"url": "INBOX"}}
+  },
+  "targets": {"local": {"runtime": "docker-compose", "entries": {"api": "container"}}, "cloud": {"runtime": "aws", "region": "eu-west-1"}}
+}

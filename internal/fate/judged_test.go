@@ -113,8 +113,10 @@ func judged(t testing.TB, text string, way []step) (known map[int]bool, wrong []
 	last := way[len(way)-1]
 	loaded, found := load.Definition("caravan.yaml", []byte(textOfTree(t, versioned(t, last.tree))))
 	loads = len(found) == 0
+	var result resolve.Result
 	if loads {
-		found = resolve.Check(loaded.Definition, resolve.Inputs{}, resolve.EveryTarget()).Diagnostics
+		result = resolve.Check(loaded.Definition, resolve.Inputs{}, resolve.EveryTarget())
+		found = result.Diagnostics
 	}
 	known = map[int]bool{}
 	for _, d := range found {
@@ -129,6 +131,7 @@ func judged(t testing.TB, text string, way []step) (known map[int]bool, wrong []
 		case i >= 0 && !touched(way, place, d.Code):
 			known[i] = true
 		case slices.ContainsFunc(mistakes, of) && formerPlan(text) == nil:
+		case d.Code == diag.SettingsCollision.String() && metBefore(originsOf(t, way[0].tree), result.Facts, subjectOf(result.Findings, d)):
 		case i >= 0:
 			wrong = append(wrong, what+": the advice stood or wrote there, and left "+classes[i].why)
 		default:
@@ -136,6 +139,38 @@ func judged(t testing.TB, text string, way []step) (known map[int]bool, wrong []
 		}
 	}
 	return known, wrong, loads
+}
+
+// metBefore says whether the entry that has one name twice in the end had that name twice in the
+// file as it was. The old format took such a file, and gave the entry one of the two. That the
+// advice gives no name twice which was not is for the tests of its orders, and holds here too.
+func metBefore(first map[string]map[string][]origin, facts *resolve.Facts, about resolve.Subject) bool {
+	setting, isSetting := strings.CutPrefix(about.Part, "setting ")
+	entry := about.ID
+	switch {
+	case !isSetting:
+		return false
+	case about.Kind == resolve.OfWagon && facts != nil:
+		// What serves a wagon apart runs the code of its provider, and gets what that does.
+		wagon, _ := facts.Wagon(about.ID)
+		provider, known := wagon.Provider.Get()
+		if !known {
+			return false
+		}
+		entry = provider
+	case about.Kind != resolve.OfEntry:
+		return false
+	}
+	return countOf(first[entry][setting]) > 1
+}
+
+// subjectOf returns what a diagnostic is about, and nothing where no finding of the call has it.
+func subjectOf(found []resolve.Finding, d diag.Diagnostic) resolve.Subject {
+	i := slices.IndexFunc(found, func(f resolve.Finding) bool { return reflect.DeepEqual(f.Diagnostic, d) })
+	if i < 0 {
+		return resolve.Subject{}
+	}
+	return found[i].Subject
 }
 
 // announced says whether a hint on the way told of what a rule asks for.

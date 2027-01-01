@@ -47,10 +47,34 @@ func (m making) entry() string {
 		"path", m.one("", "", "api", "./api", "jobs", "../far", "."),
 		"language", m.one("", "", "go", "go", "rust", "python", "java", "kotlin"),
 		"singleton", m.one("", "", "true", "false"),
-		"uses", m.sometimes(60, m.some(3, "queue", "cache", "disk", "secret", "nothing", "{resource: queue, access: consumer}", "{resource: queue, access: read}", "{resource: disk, access: mount}", "{resource: secret, access: read}")),
+		"uses", m.sometimes(60, m.some(3, "queue", "cache", "disk", "secret", "queue_url", "files", "nothing", "{resource: queue, access: consumer}", "{resource: queue, access: read}", "{resource: disk, access: mount}", "{resource: secret, access: read}")),
 		"triggers", m.sometimes(50, m.some(3, "{http: {}}", "{http: {port: 80}}", "{http: {port: 81}}", "{queue: {from: queue}}", "{queue: {from: queue, batch: 1}}", "{queue: {from: queue, batch: 5}}", "{queue: {from: cache}}", "{queue: {from: nothing}}",
 			"{cron: {schedule: '0 9 * * 1', path: /x, timezone: utc}}", "{cron: {schedule: '61 9 * * 1', path: /y, timezone: Mars}}")),
 	)
+}
+
+// setting is the name of a setting, of a few so that two things often have one.
+func (m making) setting() string {
+	return m.one("QUEUE_URL", "CACHE_URL", "REDIS_URL", "SECRET", "AWS_REGION", "S3_BUCKET", "PORT", "CARAVAN_QUEUE_BACKEND")
+}
+
+func (m making) settings(details ...string) string {
+	if m.IntN(100) < 70 {
+		return ""
+	}
+	var pairs []string
+	for _, detail := range details {
+		pairs = append(pairs, detail, m.sometimes(50, m.setting()))
+	}
+	return members(pairs...)
+}
+
+func (m making) secret() string {
+	from, id := m.one("", "env", "store"), m.one("", "x")
+	if from == "store" {
+		id = "x"
+	}
+	return members("from", from, "id", id, "name", m.sometimes(40, m.setting()))
 }
 
 func (m making) wagon() string {
@@ -85,12 +109,14 @@ func (m making) definition() string {
 	return head + m.sometimes(20, "default_target: "+m.one("one", "nothing")+"\n") +
 		"entries: " + members("api", m.entry(), "jobs", m.sometimes(75, m.entry()), "web", m.sometimes(50, m.entry())) + "\n" +
 		"resources: " + members(
-		"queue", members("type", "queue", "variant", m.one("", "", "rabbitmq", "minio"), "composition", m.one("", "", "cloud-managed")),
-		"cache", members("type", "cache", "composition", m.one("", "cloud-managed"), "database", m.sometimes(10, "x")),
+		"queue", members("type", "queue", "variant", m.one("", "", "rabbitmq", "minio"), "composition", m.one("", "", "cloud-managed"), "settings", m.settings("url", "host")),
+		"cache", members("type", "cache", "composition", m.one("", "cloud-managed"), "database", m.sometimes(10, "x"), "settings", m.settings("url")),
 		"disk", "{type: volume, size_gib: 1}",
-		"files", members("type", "bucket", "variant", m.one("", "minio", "redis")),
+		"files", members("type", "bucket", "variant", m.one("", "minio", "redis"), "settings", m.settings("bucket", "region", "endpoint", "colour")),
+		"fi_les", m.sometimes(20, "{type: bucket}"), "fi-les", m.sometimes(20, "{type: bucket}"),
 		m.one("store", "web", "secret"), m.sometimes(40, members("type", "db.sql", "extensions", m.sometimes(50, m.some(3, "vector", "postgis"))))) + "\n" +
-		"secrets: {secret: " + m.one("{}", "{id: x}", "{from: env, id: x}", "{from: store, id: x}") + "}\n" +
+		"secrets: " + members("secret", m.secret(),
+		"port", m.sometimes(20, "{}"), "queue_url", m.sometimes(20, "{}")) + "\n" +
 		"seams: " + members("First", m.wagon(), "Second", m.sometimes(60, m.wagon()), "Redis", m.sometimes(40, m.wagon())) + "\n" +
 		"targets: " + members("one", m.target(), "two", m.sometimes(60, m.target())) + "\n"
 }

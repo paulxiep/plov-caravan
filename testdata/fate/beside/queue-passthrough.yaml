@@ -1,0 +1,15 @@
+name: shop
+entries:
+  api:
+    uses: [photos, jobs]
+resources:
+  photos: {type: bucket}
+  jobs: {type: queue, composition: cloud-managed}
+targets:
+  local:
+    runtime: docker-compose
+    region: eu-west-1
+    creds_passthrough: true
+    aws_profile: shop
+    backend: {bucket: state, lock_table: locks}
+    entries: {api: container}

@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/paulxiep/caravan/internal/diag"
+	"github.com/paulxiep/caravan/internal/measure"
 )
 
 // yamlReader makes a value from the YAML library's tree. The tree has aliases and
@@ -148,7 +149,7 @@ func (y *yamlReader) object(n *yaml.Node, place *node, depth int) map[string]any
 		leave := y.enter(m.use)
 		y.tied, y.outside = tied || m.brought, outside || m.refused
 		if !m.refused {
-			y.write(m.at, writtenKey(m.key, !first))
+			y.write(m.at, measure.Key(m.key, !first))
 			first = false
 		}
 		v, inside, ok := y.value(m.value, m.at, depth+1)

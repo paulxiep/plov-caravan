@@ -600,7 +600,60 @@ func costShapes(t *testing.T) map[string][3]func() costCase {
 		d := loaded(t, head+"entries: {"+entries.String()+"}\n"+targets(n, ", entries: {"+unknown.String()+"}"))
 		return costCase{d: d, in: Inputs{Compose: composeFor(d)}}
 	})
+	resultShapes(add, targets)
 	return shapes
+}
+
+// resultShapes are definitions with much in what their targets get.
+func resultShapes(add func(string, [3][2]int, func(a, b int) costCase), targets func(int, string) string) {
+	// some writes n members of a map, or items of a list, each from its number.
+	some := func(n int, format string) string {
+		var b strings.Builder
+		for i := range n {
+			b.WriteString(strings.ReplaceAll(format, "#", fmt.Sprint(i)) + ", ")
+		}
+		return b.String()
+	}
+	of := func(text string) costCase {
+		d, _ := load.Definition("caravan.yaml", []byte(head+text))
+		return costCase{d: d.Definition, in: Inputs{Compose: composeFor(d.Definition)}}
+	}
+	add("units with many settings", [3][2]int{{10, 5}, {30, 20}, {60, 60}}, func(n, uses int) costCase {
+		return of("entries: {" + some(n, "e#: {uses: ["+some(uses, "q#_, d#_, b#_, s#_")+"]}") + "}\nresources: {" + some(uses, "q#_: {type: queue}, d#_: {type: db.sql}, b#_: {type: bucket}") +
+			"}\nsecrets: {" + some(uses, "s#_: {}") + "}\n" + targets(5, ""))
+	})
+	add("units whose settings have one name", [3][2]int{{10, 5}, {30, 20}, {60, 60}}, func(n, uses int) costCase {
+		return of("entries: {" + some(n, "e#: {uses: ["+some(uses, "s#_")+"]}") + "}\nsecrets: {" + some(uses, "s#_: {name: KEY}") + "}\n" + targets(5, ""))
+	})
+	for _, placed := range []string{"inproc", "external"} {
+		for _, callers := range []string{"", "callers: [e0], "} {
+			add("wagons placed "+placed+", "+callers, [3][2]int{{10, 5}, {30, 20}, {60, 60}}, func(n, wagons int) costCase {
+				return of("entries: {" + some(n, "e#: {path: p, language: go}") + "}\nseams: {" + some(wagons, "W#: {"+callers+"provider: e1}") + "}\n" + targets(5, ", seams: {"+some(wagons, "W#: "+placed)+"}"))
+			})
+		}
+	}
+	add("wagons with the same words", [3][2]int{{10, 1}, {30, 4}, {100, 10}}, func(n, letters int) costCase {
+		var wagons strings.Builder
+		for i := range 1 << letters {
+			name := "X"
+			for bit := range letters {
+				name += string([]byte{"bB"[i>>bit&1]})
+			}
+			fmt.Fprintf(&wagons, "%s: {provider: e0}, ", name)
+		}
+		return of("entries: {" + some(n, "e#: {path: p}") + "}\nseams: {" + wagons.String() + "}\n" + targets(1, ""))
+	})
+	add("local buckets with one name", [3][2]int{{1, 10}, {5, 50}, {8, 200}}, func(signs, n int) costCase {
+		var buckets strings.Builder
+		for i := range 1 << signs {
+			name := "b"
+			for bit := range signs {
+				name += string([]byte{"-_"[i>>bit&1]})
+			}
+			fmt.Fprintf(&buckets, "%s: {type: bucket}, ", name)
+		}
+		return of("entries: {e: {}}\nresources: {" + buckets.String() + "}\n" + targets(n, ""))
+	})
 }
 
 // The steps that a call counts say what it takes, whatever it is given: what it

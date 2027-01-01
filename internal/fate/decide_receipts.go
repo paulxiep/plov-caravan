@@ -119,7 +119,7 @@ func (w *judging) keep(entry string, all []taking, now *holdings, asked gatherin
 	meetings := map[string]int{}
 	for _, setting := range sortedKeys(asked) {
 		from := append(slices.Clone(asked[setting]), now.by[setting]...)
-		if w.f.work.take(len(from)); slices.ContainsFunc(from, func(s source) bool { return s != from[0] }) {
+		if w.f.work.take(len(from)); slices.ContainsFunc(from, func(s source) bool { return !s.is(from[0]) }) {
 			meetings[setting] = len(d.meetings)
 			d.meetings = append(d.meetings, meetingPoint{cell: cell{entry, setting}})
 		}
@@ -140,8 +140,10 @@ func (w *judging) keep(entry string, all []taking, now *holdings, asked gatherin
 	}
 	var here []coming
 	for _, setting := range sortedKeys(meetings) {
-		for _, s := range now.by[setting] {
-			here = append(here, coming{meetings[setting], s, s.thing(), true, nil})
+		for _, one := range now.by[setting] {
+			for _, s := range now.suppliers(setting, one) {
+				here = append(here, coming{meetings[setting], s, s.thing(), true, nil})
+			}
 		}
 	}
 	for _, t := range all {
@@ -161,18 +163,18 @@ func (w *judging) keep(entry string, all []taking, now *holdings, asked gatherin
 		if i == 0 || here[i-1].meeting != c.meeting {
 			m.from = len(d.all)
 		}
-		if i == 0 || here[i-1].meeting != c.meeting || here[i-1].source != c.source {
+		if i == 0 || here[i-1].meeting != c.meeting || !here[i-1].source.is(c.source) {
 			d.all = append(d.all, receipt{meeting: c.meeting, source: c.source, now: c.now})
 			m.to = len(d.all)
 		}
 		if one := &d.all[len(d.all)-1]; one.source.section != "selector" || !one.now {
-			w.supplied(entry, c.thing, c.needs, routes)
+			w.supplied(entry, c.source, c.thing, c.needs, routes)
 		} else if c.now {
 			one.supplies = append(one.supplies, len(d.supplies))
 			d.supplies = append(d.supplies, supply{receipt: len(d.all) - 1, thing: c.thing, route: always})
 		}
 		if c.now {
-			w.movedBy(c.meeting)
+			w.movedBy(c.source, c.meeting)
 		}
 		if w.f.work.out {
 			return
@@ -180,13 +182,13 @@ func (w *judging) keep(entry string, all []taking, now *holdings, asked gatherin
 	}
 }
 
-// supplied adds a way for the last receipt to come about.
-func (w *judging) supplied(entry string, t thing, needs []ref, routes map[thing]int) {
+// supplied adds a way for the last receipt to come about. Several can give the one region, each
+// as a source with a thing of its own.
+func (w *judging) supplied(entry string, from source, t thing, needs []ref, routes map[thing]int) {
 	d := &w.receipts
 	s := supply{receipt: len(d.all) - 1, thing: t, needs: d.numbers(needs), ends: d.numbers(w.gone[t])}
 	if len(needs) == 0 {
-		of := &d.all[s.receipt]
-		s.ends = append(s.ends, d.numbers(w.leavers(of.source, d.meetings[of.meeting].setting))...)
+		s.ends = append(s.ends, d.numbers(w.leavers(from, d.meetings[d.all[s.receipt].meeting].setting))...)
 	}
 	number := len(d.supplies)
 	i, known := routes[t]
@@ -212,7 +214,7 @@ func (w *judging) supplied(entry string, t thing, needs []ref, routes map[thing]
 func (w *judging) routeOf(u use) int {
 	d, uses := &w.receipts, w.f.uses()
 	there, canGo := d.there[u]
-	if (uses.pairs[u] || uses.boundPairs[u]) && !canGo {
+	if uses.gets(u.entry, u.id) && !canGo || u.id == "" { // what a target gives comes on no route
 		return always
 	}
 	r := route{by: append(d.numbers(w.links[u.entry][u.id]), d.numbers(w.kept[u])...)}
@@ -232,12 +234,12 @@ func (w *judging) routeOf(u use) int {
 	return len(d.routes) - 1
 }
 
-// movedBy notes who moves what has a name now, once for the last receipt.
-func (w *judging) movedBy(meeting int) {
+// movedBy notes who moves what has a name now, for the last receipt and one that gives it.
+func (w *judging) movedBy(from source, meeting int) {
 	d := &w.receipts
 	one, m := &d.all[len(d.all)-1], &d.meetings[meeting]
-	leavers := w.leavers(one.source, m.setting)
-	one.stays = len(leavers) == 0
+	leavers := w.leavers(from, m.setting)
+	one.stays = one.stays || len(leavers) == 0
 	m.movers = append(m.movers, d.numbers(leavers)...)
 	w.f.work.take(1 + len(leavers))
 }

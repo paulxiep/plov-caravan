@@ -67,6 +67,7 @@ var knownRows = map[string]bool{
 	"default-by-id": true, "override-by-id": true, "resource-by-id": true,
 	"secret-path-environment": true, "wagon-uses": true, "shared-type-name": true, // these can
 	"wagon-path": false, "wagon-impl": false, "queue-not-used": false, "shared-type-value": false,
+	"bucket-region": false, "bucket-keys": false,
 }
 
 // oldNamesByHand are the names that a resource of each type had, whatever its id.

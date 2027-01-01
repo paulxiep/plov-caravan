@@ -9,7 +9,7 @@ import (
 	"github.com/paulxiep/caravan/internal/diag"
 	"github.com/paulxiep/caravan/internal/edit"
 	"github.com/paulxiep/caravan/internal/load"
-	"github.com/paulxiep/caravan/internal/naming"
+	"github.com/paulxiep/caravan/internal/resolve"
 )
 
 // These tests ask the old compiler what a file did, and hold it to the file with the edit
@@ -28,7 +28,7 @@ func TestWhichNoticesNameAnEdit(t *testing.T) {
 			}
 		}
 	}
-	if got, want := sortedKeys(offers), []string{"database-name-default", "database-name-null", "entry-left-out", "shared-type-name"}; !slices.Equal(got, want) {
+	if got, want := sortedKeys(offers), []string{"bucket-region", "database-name-default", "database-name-null", "entry-left-out", "shared-type-name"}; !slices.Equal(got, want) {
 		t.Errorf("%q name an edit, and %q are followed", got, want)
 	}
 }
@@ -43,37 +43,38 @@ func formerSettings(t testing.TB, text, target, entry string) map[string]string 
 	return compiler.Resolve(plan, target, &compiler.Diagnostics{}).ResourceEnvVars[entry]
 }
 
-// settingsNow are the names that an entry gets on a target in this version: none where the
-// target leaves it out.
-func settingsNow(t testing.TB, tree any, target, entry string) map[string]bool {
+// settingsNow are the settings that an entry gets on a target in this version, each with where
+// it is from: none where the target leaves the entry out. The resolver is asked, with a compose
+// file that has a service for each entry, and the target has to be one that it can be used for.
+func settingsNow(t testing.TB, tree any, target, entry string) map[string]string {
 	t.Helper()
-	if found := loading(t, tree); len(found) > 0 {
-		t.Fatalf("%s does not load: %q", textOfTree(t, tree), found)
+	loaded, found := load.Definition("caravan.yaml", []byte(textOfTree(t, versioned(t, tree))))
+	if len(found) > 0 {
+		t.Fatalf("%s does not load:\n%s", textOfTree(t, tree), found.Text())
 	}
-	f := &file{tree: tree, work: unlimited()}
-	out := map[string]bool{}
-	if entries, stated := f.target(target)["entries"]; stated && mapOf(entries)[entry] == nil {
-		return out
+	services := map[string]any{}
+	for id := range mapOf(mapOf(tree)["entries"]) {
+		services[id] = map[string]any{"image": "x"}
 	}
-	count := map[string]int{}
-	for id := range f.section("resources") {
-		count[f.typeOf(id)]++
+	in := resolve.Inputs{Compose: &resolve.ComposeFile{Name: "compose.yaml", Data: []byte(textOfTree(t, map[string]any{"services": services}))}}
+	result := resolve.Check(loaded.Definition, in, resolve.EveryTarget())
+	resolved, usable := result.Resolved(target)
+	if !usable {
+		t.Fatalf("the target %s of %s cannot be used:\n%s", target, textOfTree(t, tree), result.Diagnostics.Text())
 	}
-	for _, id := range append(slices.Clone(f.uses().of[entry]), f.uses().bound[entry]...) {
-		kind, stated := f.typeOf(id), map[string]string{}
-		for detail, setting := range mapOf(f.resource(id)["settings"]) {
-			stated[detail] = textOf(setting)
+	out := map[string]string{}
+	for _, unit := range resolved.Units {
+		if unit.Kind == resolve.UnitEntry && unit.Name == entry {
+			for _, s := range unit.Settings {
+				out[s.Name] = textOfTree(t, s.From)
+			}
 		}
-		for _, n := range (naming.Resource{ID: id, Type: kind, Sole: count[kind] == 1, Stated: stated}).Names() {
-			out[n.Setting] = true
-		}
-		out[naming.Selector(kind)] = true
 	}
 	return out
 }
 
-func lacks(now map[string]bool, before map[string]string) []string {
-	return slices.DeleteFunc(sortedKeys(before), func(name string) bool { return now[name] })
+func lacks(now, before map[string]string) []string {
+	return slices.DeleteFunc(sortedKeys(before), func(name string) bool { _, there := now[name]; return there })
 }
 
 // keepsSettings follows the notice of one row, and holds what the entry gets on the

@@ -1,0 +1,3 @@
+# The access keys are told with credentials as without.
+fate.default-changed	/targets/local
+fate.dropped	/targets/local/aws_profile

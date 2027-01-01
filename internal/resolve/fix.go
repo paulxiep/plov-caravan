@@ -192,6 +192,9 @@ func (w words) phrase(about part, f Fix) phrase {
 		if here {
 			return phrase{head: "write " + what}
 		}
+		if len(tokens) == 4 && tokens[2] == "settings" {
+			return phrase{head: "add " + quote(name) + ` to "settings" with ` + what}
+		}
 		return phrase{head: "add " + quote(name) + " with " + what}
 	}
 	switch v := last.Value.(type) {
@@ -228,6 +231,9 @@ func (w words) removed(about part, pointer string, tokens []string) string {
 		if tokens[2] == "composition" && pointer != about.pointer {
 			return "what this target states of the resource"
 		}
+		return w.keyOr(pointer, "this key")
+	}
+	if len(tokens) == 4 && tokens[0] == "resources" && tokens[2] == "settings" {
 		return w.keyOr(pointer, "this key")
 	}
 	return quote(tokens[last])

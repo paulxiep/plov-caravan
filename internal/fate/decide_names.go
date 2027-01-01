@@ -12,8 +12,11 @@ import (
 // the findings ask for would give it. What has the name now stays in place for that, also
 // where another offer would take it away: no offer counts on another one.
 //
-// Each entry is judged by itself, by what it uses and by the queues of its triggers, and
-// whichever targets list it.
+// Each entry is judged by itself, by what it uses, by the queues of its triggers and by the
+// region that a target gives it, and whichever targets list it. That region is a source as any
+// other is: where some target gives it, the entry has the name now, and where the findings ask for
+// what would bring it, the entry would get it. No edit takes it away, so it is never counted on to
+// go.
 
 // judging holds the proposals of a call against the file and against each other.
 type judging struct {
@@ -170,6 +173,9 @@ func (w *judging) touched() []string {
 	for t := range w.chooses {
 		reached(t)
 	}
+	for id := range w.region.by {
+		reached(thing{"resources", id})
+	}
 	for entry := range w.links {
 		touched[entry] = true
 	}
@@ -239,13 +245,16 @@ type summary struct {
 	stays, goes []source // sorted: those that keep the name, and those that an offer takes it from
 }
 
-func (w *judging) summed(from []source, setting string) *summary {
-	s := &summary{}
+func (w *judging) summed(now *holdings, setting string) *summary {
+	s, from := &summary{}, now.by[setting]
 	if !w.f.work.take(len(from)) {
 		return s
 	}
 	for _, one := range from {
-		if len(w.leavers(one, setting)) > 0 {
+		// A region stays as long as anything gives it.
+		all := now.suppliers(setting, one)
+		w.f.work.take(len(all))
+		if !slices.ContainsFunc(all, func(of source) bool { return len(w.leavers(of, setting)) == 0 }) {
 			s.goes = append(s.goes, one)
 		} else {
 			s.stays = append(s.stays, one)
@@ -262,8 +271,9 @@ func (w *judging) meetNames(entry string) {
 	case 0:
 		return
 	case 1:
-		if alone := slices.Concat(uses.of[entry], uses.bound[entry], sortedKeys(links))[0]; !w.meetsItself(w.f.thingOf(alone)) {
-			return // it meets nothing
+		alone := slices.Concat(uses.of[entry], uses.bound[entry], sortedKeys(links))[0]
+		if !w.meetsItself(w.f.thingOf(alone)) && !w.f.zones().passing.any() {
+			return // it meets nothing: the region of a target comes to it only with credentials
 		}
 	}
 	now := w.f.holdings(entry)
@@ -274,6 +284,7 @@ func (w *judging) meetNames(entry string) {
 	would := [4]gathering{{}, {}, {}, {}} // by what brings the name
 	ofType := gathering{}
 	asked := gathering{} // by all that counts now and brings something new
+	region := w.regionComes(entry)
 	look := func(id string, links []ref) {
 		t := w.f.thingOf(id)
 		given := w.f.givenBy(t)
@@ -296,6 +307,14 @@ func (w *judging) meetNames(entry string) {
 		if links != nil {
 			for _, n := range given {
 				take(brought, n, links, nil)
+			}
+		}
+		if region {
+			if links != nil && w.bringsRegion(entry, id) {
+				take(brought, ofTarget, links, nil)
+			}
+			for _, n := range w.region.by[id] {
+				take(offeredTo, n.name, n.needs[len(n.needs)-1:], n.needs)
 			}
 		}
 		for _, n := range w.names[t] {
@@ -345,7 +364,7 @@ func (w *judging) meetNames(entry string) {
 		rivals := rivalsOf(t, would)
 		if _, taken := another(now.by[t.setting], t.source); taken {
 			if cells[t.setting] == nil {
-				cells[t.setting] = w.summed(now.by[t.setting], t.setting)
+				cells[t.setting] = w.summed(now, t.setting)
 			}
 			if _, fixed := another(cells[t.setting].stays, t.source); fixed {
 				against(hasFixedOwner, cells[t.setting].stays)
@@ -387,9 +406,9 @@ func (w *judging) via(entry string, t taking) *act {
 }
 
 // broughtAs is the source as it is brought to an entry. The setting that says which engine a
-// type has comes with a thing.
+// type has comes with a thing, and so does the region of a target.
 func broughtAs(s source, t thing) source {
-	if s.section == "selector" {
+	if s.section == "selector" || s == targetRegion {
 		return source{t.section, t.id, ""}
 	}
 	return s

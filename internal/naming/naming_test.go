@@ -3,6 +3,7 @@ package naming
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -51,6 +52,41 @@ func TestSelector(t *testing.T) {
 	}
 }
 
+// The secrecy of a detail follows from the engine, and so does the value of a selector.
+func TestWhatFollowsFromTheEngine(t *testing.T) {
+	for _, c := range []struct {
+		kind, detail, engine string
+		want                 bool
+	}{
+		{"queue", "url", "rabbitmq", true}, {"queue", "url", "redis-streams", true}, {"queue", "url", "sqs", false},
+		{"db.sql", "url", "postgres", true}, {"db.sql", "host", "postgres", false}, {"db.sql", "colour", "postgres", false},
+		{"bucket", "secret_access_key", "minio", true}, {"bucket", "access_key_id", "minio", false}, {"stream", "url", "x", false},
+	} {
+		if got := SecretDetail(c.kind, c.detail, c.engine); got != c.want {
+			t.Errorf("%s of a %s on %s is secret: %t", c.detail, c.kind, c.engine, got)
+		}
+	}
+	for _, c := range []struct{ kind, engine, want string }{
+		{"bucket", "minio", "local-fs"}, {"bucket", "s3", "s3"}, {"queue", "sqs", "sqs"}, {"queue", "minio", ""}, {"cache", "redis", ""},
+	} {
+		if got, ok := SelectorValue(c.kind, c.engine); got != c.want || ok != (c.want != "") {
+			t.Errorf("the selector of a %s on %s is %q", c.kind, c.engine, got)
+		}
+	}
+	if got := Main("db.sql") + " " + Main("bucket") + " " + Main("volume") + Main("stream"); got != "url bucket " {
+		t.Errorf("the main details are %q", got)
+	}
+}
+
+func TestReserved(t *testing.T) {
+	for name, want := range map[string]bool{"PORT": true, "CARAVAN_RPC_PEERS": true, "CARAVAN_RPC_": true,
+		"PORTS": false, "DATABASE_PORT": false, "CARAVAN_RPC": false, "CARAVAN_QUEUE_BACKEND": false, "": false} {
+		if Reserved(name) != want {
+			t.Errorf("%q is reserved: %t", name, !want)
+		}
+	}
+}
+
 func TestSecret(t *testing.T) {
 	if a, b := Secret("api-key", ""), Secret("api-key", "TOKEN"); a != "API_KEY" || b != "TOKEN" {
 		t.Errorf("%q and %q", a, b)
@@ -77,7 +113,7 @@ func TestTableIsTheWholeFile(t *testing.T) {
 		t.Fatalf("the file has %d types and the table %d", len(file.Types), len(table))
 	}
 	for name, want := range file.Types {
-		if got, ok := table[name]; !ok || len(got.Details) != len(want.Details) || got.Selector != want.Selector {
+		if got, ok := table[name]; !ok || !reflect.DeepEqual(got, want) {
 			t.Errorf("the table does not hold %q as the file states it", name)
 		}
 	}

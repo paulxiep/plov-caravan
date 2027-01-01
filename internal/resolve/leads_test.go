@@ -56,6 +56,7 @@ var leadCases = slices.Concat([]inputCase{
 	{name: "a key that takes an engine away", text: head + "entries: {c: {language: go}}\nresources: {q: {type: cache}}\nseams: {Redis: {}}\n" +
 		"targets: {t: {" + onCompose + ", composition: {no: cloud-managed}, seams: {Redis: container}}}\n", compose: including},
 },
+	settingCases,
 	from(shutting{&noting{files: fstest.MapFS{"here/x": {}, "shut/x": {}, "go/go.mod": {}, "two/go.mod": {}, "two/Cargo.toml": {}}}},
 		withAndWithout("a path of other code", "entries: {a: {path: gone}, b: {path: gone, language: go}, c: {path: here, language: go}, d: {path: gone, language: python}}\n"+
 			"seams: {V: {provider: a, callers: [c], interface: i, service_name: s}, W: {provider: a, callers: [b]}, X: {provider: c, callers: [], service_name: s}}\n"+
@@ -80,6 +81,44 @@ var leadCases = slices.Concat([]inputCase{
 	withAndWithout("a key that becomes a wagon", "entries: {a: {path: a}, c: {path: c, language: go}}\n"+
 		"seams: {W: {provider: a, callers: [], service_name: s}, X: {provider: c, callers: [], service_name: s}}\n"+apartOf("", "No: container, X: container")),
 )
+
+// twoSecrets are two secrets that are delivered under one name.
+const twoSecrets = "secrets: {k: {name: KEY}, l: {name: KEY}}\n"
+
+// settingCases are the leads to findings about the names of settings. The entry c would
+// get two settings of one name, and so would what is served with its code.
+var settingCases = []inputCase{
+	{name: "a use that brings a setting", text: head + "entries: {c: {uses: [k, no]}}\nresources: {q: {type: queue}}\nsecrets: {k: {name: QUEUE_URL}}\n" + composeOnly, compose: alone},
+	{name: "a queue that brings a setting", text: head + "entries: {c: {uses: [k], triggers: [{queue: {from: no}}]}}\nresources: {q: {type: queue}}\nsecrets: {k: {name: QUEUE_URL}}\n" + composeOnly, compose: alone},
+	{name: "a variant that brings a setting", text: head + "entries: {c: {uses: [k, q]}}\nresources: {q: {type: queue, variant: minio}}\nsecrets: {k: {name: QUEUE_URL}}\n" + composeOnly, compose: alone},
+	{name: "a variant on a target that brings a setting", text: head + "entries: {c: {uses: [k, q]}}\nresources: {q: {type: queue}}\nsecrets: {k: {name: QUEUE_URL}}\n" +
+		"targets: {t: {" + onCompose + ", composition: {q: {variant: minio}}}}\n", compose: alone},
+	{name: "a name that three settings have", text: head + "entries: {c: {uses: [k, l, m]}}\nsecrets: {k: {name: KEY}, l: {name: KEY}, m: {name: KEY}}\n" +
+		"targets: {t: {" + onCompose + "}, u: {" + onCompose + "}}\n", compose: alone},
+	{name: "a resource that brings a setting", text: head + "entries: {c: {uses: [k, b]}}\nresources: {b: {type: bucket, composition: cloud-managed}}\nsecrets: {k: {name: S3_ENDPOINT_URL}}\n" +
+		"targets: {t: {" + onCompose + ", composition: {no: oss-local}}}\n", compose: alone},
+	{name: "a resource that becomes a local bucket", text: head + "entries: {c: {}}\nresources: {b_c: {type: bucket, composition: cloud-managed}, b-c: {type: bucket}}\n" +
+		"targets: {t: {" + onCompose + ", composition: {no: oss-local}}}\n", compose: alone},
+	{name: "a variant of a bucket with the name of another", text: head + "entries: {c: {}}\nresources: {b_c: {type: bucket}, b-c: {type: bucket, variant: redis}}\n" + composeOnly, compose: alone},
+	{name: "a variant on a target of a bucket with the name of another", text: head + "entries: {c: {}}\nresources: {b_c: {type: bucket}, b-c: {type: bucket}}\n" +
+		"targets: {t: {" + onCompose + ", composition: {b-c: {variant: redis}}}}\n", compose: alone},
+	{name: "a key that becomes an entry with two settings", text: head + "entries: {c: {uses: [k, l]}}\n" + twoSecrets + apartOf("no: container", ""), compose: alone},
+	{name: "a key that becomes an entry with the name of a wagon", text: head + "entries: {a: {}, c: {path: c, language: go}}\nseams: {W: {provider: c, callers: [], service_name: a}}\n" + apartOf("no: external", "W: container"), compose: alone},
+	{name: "a key that becomes a wagon with two settings", text: head + "entries: {c: {language: go, uses: [k, l]}}\n" + twoSecrets + "seams: {W: {}}\n" + apartOf("", "No: container"), compose: alone},
+	{name: "a wagon placed with two settings", text: head + "entries: {c: {language: go, uses: [k, l]}}\n" + twoSecrets + "seams: {W: {}}\n" + apartOf("", "W: function"), compose: alone},
+
+	{name: "a provider with two settings", text: head + "entries: {a: {path: a, language: go}, c: {path: c, language: go, uses: [k, l]}}\n" + twoSecrets +
+		"seams: {W: {provider: no, callers: [c]}}\n" + apartOf("", "W: container"), compose: alone},
+	{name: "a caller of a provider with two settings", text: head + "entries: {a: {path: a, language: go}, c: {path: c, language: go, uses: [k, l]}}\n" + twoSecrets +
+		"seams: {W: {provider: c, callers: [no], interface: i}}\n" + apartOf("", "W: container"), compose: alone},
+	{name: "callers of a provider with two settings", text: head + "entries: {a: {path: a, language: go}, c: {path: c, language: go, uses: [k, l]}}\n" + twoSecrets +
+		"seams: {W: {provider: c, interface: i}}\n" + apartOf("", "W: container"), compose: alone},
+	{name: "a path of a provider with two settings", text: head + "entries: {a: {path: here, language: go}, c: {path: gone, language: go, uses: [k, l]}}\n" + twoSecrets +
+		"seams: {W: {provider: c, callers: [a], interface: i}}\n" + apartOf("", "W: container"), compose: alone, files: []string{"here/x"}},
+	{name: "a provider of two wagons alike", text: head + "entries: {c: {}}\nseams: {HTTPServer: {callers: [c]}, HttpServer: {provider: no, callers: []}}\n" + composeOnly, compose: alone},
+	{name: "a caller of two wagons alike", text: head + "entries: {c: {}}\nseams: {HTTPServer: {provider: c}, HttpServer: {provider: c, callers: [no]}}\n" + composeOnly, compose: alone},
+	{name: "a caller of two wagons alike, with another provider", text: head + "entries: {b: {}, c: {}}\nseams: {HTTPServer: {provider: c, callers: []}, HttpServer: {provider: b, callers: [no]}}\n" + composeOnly, compose: "services: {b: {image: x}, c: {image: x}}\n"},
+}
 
 // apartOf is a Compose target t with the entries and the placements of wagons given, and
 // a target p that has neither.

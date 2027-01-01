@@ -97,7 +97,7 @@ func TestOldNameOfATypeThatASecretHas(t *testing.T) {
 	}
 	ruledSo(t, "both caches and the secret", text, owned("c"), owned("d"))
 	followedSafely(t, "both caches and the secret", text)
-	ruledSo(t, "one cache each", strings.Replace(text, "[c, d, key]}}", "[c, key]}, web: {uses: [d]}}", 1),
+	ruledSo(t, "one cache each", strings.NewReplacer("[c, d, key]}}", "[c, key]}, web: {uses: [d]}}", "api: container", "api: container, web: container").Replace(text),
 		owned("c"), decision{typeNameOf("d"), 1, []string{`"url" as "REDIS_URL"`}, []string{hasAnOwner}})
 	// With the name free for that entry, the author is still told to state it.
 	for name, free := range map[string]string{

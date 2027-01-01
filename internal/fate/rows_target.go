@@ -111,9 +111,9 @@ var targetRows = []row{
 	},
 	{
 		id: "backend-lacks-region", at: "/targets/*/region", about: aboutHolder, code: diag.FateChanged,
-		when: condition{`the target is docker-compose without "creds_passthrough", has a "backend", and leaves out "region"`, func(f *file, p place) bool {
+		when: condition{`the target is docker-compose without "creds_passthrough", has a "backend", and "region" is left out or empty`, func(f *file, p place) bool {
 			backend, _ := p.sibling("backend")
-			return !p.stated && unchecked(place{in: p.in, value: backend})
+			return isEmpty(p.value) && unchecked(place{in: p.in, value: backend})
 		}},
 		message: `a target with a "backend" needs "region", which nothing checked before`,
 		rule:    `a target with a "backend" needs "region"`,

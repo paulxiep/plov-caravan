@@ -173,6 +173,53 @@ var ruleCases = []struct {
 		"entries: {a: {}}\nresources: {q: {type: queue, composition: cloud-managed}}\ntargets: {a: {runtime: aws}, b: {runtime: docker-compose, creds_passthrough: true}, c: {runtime: docker-compose, backend: {bucket: b, lock_table: l, region: r}}}\n",
 		[]string{"region-required /targets/a@a", "region-required /targets/b@b", "region-required /targets/c@c"},
 		"entries: {a: {}}\ntargets: {a: {runtime: aws, region: r}, b: {runtime: docker-compose, creds_passthrough: false}, c: {runtime: docker-compose, region: r, backend: {bucket: b, lock_table: l}}}\n"},
+
+	{"a secret with the name of a queue's setting",
+		"entries: {a: {uses: [q, s]}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: QUEUE_URL}}\n" + local, []string{"settings.collision /secrets/s/name@local"},
+		"entries: {a: {uses: [q]}, b: {uses: [s]}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: QUEUE_URL}}\n" + local},
+	{"a secret whose id makes the name of a queue's setting",
+		"entries: {a: {uses: [q, queue_url]}}\nresources: {q: {type: queue}}\nsecrets: {queue_url: {}}\n" + local, []string{"settings.collision /secrets/queue_url@local"},
+		"entries: {a: {uses: [q, queue_url]}}\nresources: {q: {type: queue, settings: {url: INBOX}}}\nsecrets: {queue_url: {}}\n" + local},
+	{"a secret with the name of what tells the engine",
+		"entries: {a: {uses: [q, s]}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: CARAVAN_QUEUE_BACKEND}}\n" + local, []string{"settings.collision /secrets/s/name@local"},
+		"entries: {a: {uses: [q, s]}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: CARAVAN_BLOB_BACKEND}}\n" + local},
+	{"two details with one name",
+		"entries: {a: {uses: [d]}}\nresources: {d: {type: db.sql, settings: {user: WHO, host: WHO}}}\n" + local, []string{"settings.collision /resources/d/settings/user@local"},
+		"entries: {a: {uses: [d]}}\nresources: {d: {type: db.sql, settings: {user: WHO, host: WHERE}}}\n" + local},
+	{"two resources whose ids make one name",
+		"entries: {a: {uses: [in-x, in_x]}}\nresources: {in-x: {type: queue}, in_x: {type: queue}}\n" + local, []string{"settings.collision /resources/in_x@local"},
+		"entries: {a: {uses: [in-x, in_y]}}\nresources: {in-x: {type: queue}, in_y: {type: queue}}\n" + local},
+	{"two resources whose ids make one name, one with a map that lacks it",
+		"entries: {a: {uses: [in-x, in_x]}}\nresources: {in-x: {type: queue}, in_x: {type: queue, settings: {}}}\n" + local, []string{"settings.collision /resources/in_x@local"},
+		"entries: {a: {uses: [in-x, in_x]}}\nresources: {in-x: {type: queue}, in_x: {type: queue, settings: {url: INBOX}}}\n" + local},
+	{"another detail with the name of the target's region",
+		"entries: {a: {uses: [q]}}\nresources: {q: {type: queue, composition: cloud-managed, settings: {url: AWS_REGION}}}\ntargets: {local: {runtime: docker-compose, region: r, creds_passthrough: true}}\n", []string{"settings.collision /resources/q/settings/url@local"},
+		"entries: {a: {uses: [q]}}\nresources: {q: {type: queue, composition: cloud-managed, settings: {url: AWS_REGION}}}\ntargets: {local: {runtime: docker-compose, region: r}}\n"},
+	{"a side that gets what its provider would",
+		"entries: {a: {uses: [q, s], language: go}, b: {}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: QUEUE_URL}}\nseams: {W: {provider: a, callers: []}}\ntargets: {local: {runtime: docker-compose, entries: {b: container}, seams: {W: container}}}\n",
+		[]string{"settings.collision /secrets/s/name@local"},
+		"entries: {a: {uses: [q, s], language: go}, b: {}}\nresources: {q: {type: queue}}\nsecrets: {s: {name: QUEUE_URL}}\nseams: {W: {provider: a, callers: []}}\ntargets: {local: {runtime: docker-compose, entries: {b: container}}}\n"},
+	{"reserved names",
+		"entries: {a: {}}\nresources: {q: {type: queue, settings: {url: PORT}}, caravan_rpc: {type: cache}, c: {type: cache}, d: {type: db.sql}, caravan-rpc: {type: db.sql}}\nsecrets: {port: {}, s: {name: CARAVAN_RPC_PEERS}}\n" + local,
+		[]string{"settings.collision /resources/q/settings/url", "settings.collision /resources/caravan_rpc", "settings.collision /resources/caravan-rpc", "settings.collision /secrets/port", "settings.collision /secrets/s/name"},
+		"entries: {a: {}}\nresources: {q: {type: queue, settings: {url: PORTS}}, caravan_rpc: {type: cache}, d: {type: db.sql, settings: {port: DATABASE_PORT}}}\nsecrets: {port: {name: HARBOR}, s: {name: CARAVAN_PEERS}}\n" + local},
+	{"details that are none",
+		"entries: {a: {}}\nresources: {q: {type: queue, settings: {host: X, url: Y}}, v: {type: volume, size_gib: 1, settings: {path: X}}}\n" + local,
+		[]string{"settings.unknown-detail !/resources/q/settings/host", "settings.unknown-detail !/resources/v/settings/path"},
+		"entries: {a: {}}\nresources: {q: {type: queue, settings: {url: Y}}, b: {type: bucket, composition: cloud-managed, settings: {endpoint: X}}}\n" + local},
+	{"two wagons with the same words",
+		"entries: {a: {path: a}, b: {path: b}}\nseams: {HTTPClient: {provider: a, callers: []}, HttpClient: {provider: a, callers: [a]}}\n" + local, []string{"settings.collision !/seams/HttpClient"},
+		"entries: {a: {path: a}, b: {path: b}}\nseams: {HTTPClient: {provider: a, callers: []}, HttpClient: {provider: b, callers: [b]}}\n" + local},
+	{"two wagons with the same words, one called by every entry",
+		"entries: {a: {path: a}, b: {path: a}}\nseams: {HTTPClient: {provider: a, callers: []}, HttpClient: {provider: b}}\n" + local, []string{"settings.collision !/seams/HttpClient"},
+		"entries: {a: {path: a}, b: {path: a}}\nseams: {HTTPClient: {provider: a, callers: []}, HttpClients: {provider: b}}\n" + local},
+	{"two local buckets with one name",
+		"entries: {a: {}}\nresources: {b-c: {type: bucket}, b_c: {type: bucket}}\n" + local, []string{"settings.collision !/resources/b_c@local"},
+		"entries: {a: {}}\nresources: {b-c: {type: bucket}, b_c: {type: bucket, composition: cloud-managed}}\n" + local},
+	{"a wagon served apart with the name of an entry",
+		"entries: {a: {language: go}, w: {}}\nseams: {W: {provider: a, callers: []}}\ntargets: {one: {runtime: docker-compose, seams: {W: external}}, two: {runtime: aws, region: r, seams: {W: container}}, three: {runtime: aws, region: r, seams: {W: function}}}\n",
+		[]string{"name-collision /seams/W@one", "name-collision /seams/W@two", "name-collision /seams/W@three"},
+		"entries: {a: {language: go}, w: {}}\nseams: {W: {provider: a, callers: [], service_name: x}}\ntargets: {one: {runtime: docker-compose, seams: {W: external}}, two: {runtime: aws, region: r, seams: {W: container}}, three: {runtime: aws, region: r, entries: {a: container}, seams: {W: function}}}\n"},
 }
 
 func TestRules(t *testing.T) {
@@ -329,19 +376,29 @@ func large(targets, entries int) *definition.Definition {
 	return d
 }
 
+// rulesAlone checks a definition up to where what its targets get would be worked out.
+func rulesAlone(d *definition.Definition, in Inputs, budget int) *check {
+	c := newCheck(d, in, EveryTarget(), budget)
+	c.judge(EveryTarget())
+	return c
+}
+
 func TestWork(t *testing.T) {
-	// Many targets that hold many entries by default are no work at all. Were each
-	// entry looked at on each target, this would take 180 million steps.
-	if r := every(t, large(20000, 9000)); len(r.Findings) > 0 || r.Facts == nil {
-		t.Fatalf("got %s", r.Diagnostics.Text())
-	}
+	// Many targets that hold many entries by default are no work at all for the rules. Were
+	// each entry looked at on each target, this would take 180 million steps.
 	const most = 1_000_000
-	if d := large(20000, 9000); checkWithin(d, Inputs{Compose: composeFor(d)}, EveryTarget(), most).Facts == nil {
-		t.Errorf("it takes more than %d steps", most)
-	}
 	d := large(20000, 9000)
-	if allocations := testing.AllocsPerRun(1, func() { Check(d, Inputs{Compose: composeFor(d)}, EveryTarget()) }); allocations > most {
-		t.Errorf("it makes %.0f allocations", allocations)
+	in := Inputs{Compose: composeFor(d)}
+	if c := rulesAlone(d, in, most); len(c.findings) > 0 || c.work.exhausted() {
+		t.Errorf("the rules find %d faults, and take more than %d steps: %t", len(c.findings), most, c.work.exhausted())
+	}
+	if allocations := testing.AllocsPerRun(1, func() { rulesAlone(d, in, most) }); allocations > most {
+		t.Errorf("they make %.0f allocations", allocations)
+	}
+	// What each target gets has each of its entries in it, and that is too much to hold.
+	tooLarge(t, every(t, d))
+	if r := every(t, large(20, 9000)); len(r.Findings) > 0 || len(r.built) != 20 {
+		t.Errorf("%d targets have a result: %s", len(r.built), r.Diagnostics.Text())
 	}
 
 	// About as many faults as a text can hold are still told.
@@ -556,10 +613,11 @@ func TestWorkFromAFile(t *testing.T) {
 	const most = 1_000_000
 	d := loaded(t, b.String())
 	in := Inputs{Compose: composeFor(d)}
-	if r := checkWithin(d, in, EveryTarget(), most); r.Facts == nil || len(r.Findings) > 0 {
-		t.Errorf("within %d steps it gives %s", most, r.Diagnostics.Text())
+	if c := rulesAlone(d, in, most); len(c.findings) > 0 || c.work.exhausted() {
+		t.Errorf("the rules find %d faults, and take more than %d steps: %t", len(c.findings), most, c.work.exhausted())
 	}
-	if allocations := testing.AllocsPerRun(1, func() { Check(d, in, EveryTarget()) }); allocations > 2*most {
+	tooLarge(t, every(t, d)) // see TestWork
+	if allocations := testing.AllocsPerRun(1, func() { rulesAlone(d, in, most) }); allocations > 2*most {
 		t.Errorf("it makes %.0f allocations", allocations)
 	}
 

@@ -62,7 +62,7 @@ func saysTwice(f *file, hint, entry string, things []source) bool {
 			if strings.Contains(part, "one setting name") && (strings.Contains(part, quote(entry)) || strings.Contains(part, " and more entries would get")) &&
 				!slices.ContainsFunc(things, func(from source) bool {
 					several := slices.ContainsFunc(things, func(other source) bool { return other != from && other.whole() == from.whole() })
-					return !strings.Contains(part, from.words(f)) || from.section == "resources" && several && !strings.Contains(part, quote(from.detail))
+					return !strings.Contains(part, from.words(f, entry)) || from.section == "resources" && several && !strings.Contains(part, quote(from.detail))
 				}) {
 				return true
 			}

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/paulxiep/caravan/definition"
+	"github.com/paulxiep/caravan/internal/naming"
 )
 
 // Origin says where a fact was decided.
@@ -106,6 +107,7 @@ type EntryFacts struct {
 
 	lacks  languageLack // why Language is not known
 	source sourceFacts
+	ties   ties
 }
 
 // withoutSDK says whether the entry is written in a language that has no SDK. Such
@@ -144,6 +146,31 @@ type ResourceFacts struct {
 
 	composition definition.Composition // empty when not stated
 	variant     definition.Variant     // empty when not stated
+	database    string                 // the name of a SQL database: the one stated, or the id
+	names       []detailName           // of its details, in the order of the table
+}
+
+// detailName is the setting name of one detail of a resource.
+type detailName struct {
+	detail, setting string
+	stated          bool
+}
+
+// name returns the setting name of a detail that the type has.
+func (r ResourceFacts) name(detail string) detailName {
+	i := slices.IndexFunc(r.names, func(n detailName) bool { return n.detail == detail })
+	if i < 0 {
+		return detailName{}
+	}
+	return r.names[i]
+}
+
+// secretFacts are the facts of a secret.
+type secretFacts struct {
+	setting string // the name that it is delivered under
+	stated  bool
+	from    definition.SecretSource
+	id      string // of the entry of a store, or empty
 }
 
 // Facts are what follows from a definition, derived once. They hold copies of
@@ -154,9 +181,18 @@ type Facts struct {
 	entries   map[string]EntryFacts
 	wagons    map[string]WagonFacts
 	resources map[string]ResourceFacts
+	secrets   map[string]secretFacts
 	targets   map[string]*TargetFacts // the selected ones
 
 	across []string // the wagons whose Relation is Across, sorted
+
+	// calls has the wagons that list an entry as a caller, by the entry, and calledByAll
+	// those that every entry calls. Both are sorted.
+	calls       map[string][]string
+	calledByAll []string
+	// alikeBuckets are the buckets whose name in the local engine is the same as that of
+	// another one, by the name. Each list is sorted.
+	alikeBuckets map[string][]string
 
 	codeSets   map[CodeSet][]string           // the entries of each, sorted
 	withoutSDK []string                       // the entries in a language with no SDK, sorted
@@ -211,7 +247,7 @@ func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys
 func deriveFacts(d *definition.Definition, source fs.FS, w *work) *Facts {
 	f := &Facts{
 		entries: map[string]EntryFacts{}, wagons: map[string]WagonFacts{}, resources: map[string]ResourceFacts{},
-		targets:  map[string]*TargetFacts{},
+		targets: map[string]*TargetFacts{}, secrets: map[string]secretFacts{}, calls: map[string][]string{},
 		codeSets: map[CodeSet][]string{}, stated: map[definition.Composition]int{},
 	}
 	if !w.take(len(d.Entries) + len(d.Seams) + len(d.Resources) + len(d.Secrets) + len(d.Targets)) {
@@ -220,9 +256,10 @@ func deriveFacts(d *definition.Definition, source fs.FS, w *work) *Facts {
 	f.entryIDs, f.wagonIDs, f.resourceIDs = sortedKeys(d.Entries), sortedKeys(d.Seams), sortedKeys(d.Resources)
 	f.secretIDs, f.targetIDs = sortedKeys(d.Secrets), sortedKeys(d.Targets)
 
+	f.nameSettings(d, w)
 	for _, id := range f.resourceIDs {
 		r := d.Resources[id]
-		facts := ResourceFacts{Type: r.Type}
+		facts := f.resources[id]
 		if r.Composition != nil {
 			facts.composition = *r.Composition
 		}
@@ -236,7 +273,7 @@ func deriveFacts(d *definition.Definition, source fs.FS, w *work) *Facts {
 	files := listingsOf(source, w)
 	for _, id := range f.entryIDs {
 		e := d.Entries[id]
-		if !w.take(1 + len(e.Uses)) {
+		if !w.take(1 + len(e.Uses) + len(e.Triggers)) {
 			return f
 		}
 		code := codeSetOf(id, e)
@@ -250,6 +287,7 @@ func deriveFacts(d *definition.Definition, source fs.FS, w *work) *Facts {
 			Code:      known(code, Origin{at("entries", id, "path"), e.Path != nil}),
 			Singleton: singletonOf(d, id),
 			source:    found,
+			ties:      tiesOf(d, e),
 		}
 		facts.Language, facts.lacks = languageOf(id, e, found)
 		if facts.withoutSDK() {
@@ -268,8 +306,70 @@ func deriveFacts(d *definition.Definition, source fs.FS, w *work) *Facts {
 		if relation, _ := f.wagons[id].Relation.Get(); relation == Across {
 			f.across = append(f.across, id)
 		}
+		if callers, _ := f.wagons[id].Callers.Get(); callers.every {
+			f.calledByAll = append(f.calledByAll, id)
+		} else {
+			for _, caller := range callers.ids {
+				f.calls[caller] = append(f.calls[caller], id)
+			}
+		}
 	}
 	return f
+}
+
+// workOfNames is how many looks the names of a resource count for: its type has a few
+// details, and each gets a name of its own.
+const workOfNames = 8
+
+// nameSettings gives each detail of a resource, and each secret, the setting name it is
+// delivered under, and finds the buckets that one local engine could not tell apart.
+func (f *Facts) nameSettings(d *definition.Definition, w *work) {
+	if !w.take(workOfNames*len(f.resourceIDs) + len(f.secretIDs)) {
+		return
+	}
+	alike := map[definition.ResourceType]int{}
+	for _, r := range d.Resources {
+		alike[r.Type]++
+	}
+	buckets := map[string][]string{}
+	for _, id := range f.resourceIDs {
+		r := d.Resources[id]
+		facts := ResourceFacts{Type: r.Type}
+		if r.Type == definition.ResourceSQL {
+			facts.database = id
+			if r.Database != nil {
+				facts.database = *r.Database
+			}
+		}
+		if r.Type == definition.ResourceBucket {
+			name := localBucket(id)
+			buckets[name] = append(buckets[name], id)
+		}
+		named := naming.Resource{ID: id, Type: string(r.Type), Sole: alike[r.Type] == 1, Stated: r.Settings}
+		for _, n := range named.Names() {
+			_, stated := r.Settings[n.Detail]
+			facts.names = append(facts.names, detailName{n.Detail, n.Setting, stated})
+		}
+		f.resources[id] = facts
+	}
+	maps.DeleteFunc(buckets, func(_ string, ids []string) bool { return len(ids) < 2 })
+	f.alikeBuckets = buckets
+	for _, id := range f.secretIDs {
+		s := d.Secrets[id]
+		facts := secretFacts{from: definition.SecretFromEnv, stated: s.Name != nil}
+		stated := ""
+		if s.Name != nil {
+			stated = *s.Name
+		}
+		facts.setting = naming.Secret(id, stated)
+		if s.From != nil {
+			facts.from = *s.From
+		}
+		if s.ID != nil {
+			facts.id = *s.ID
+		}
+		f.secrets[id] = facts
+	}
 }
 
 // singletonOf says whether an entry is a singleton: it says so, or it uses a

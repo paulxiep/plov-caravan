@@ -149,7 +149,7 @@ func TestOwnerOfAName(t *testing.T) {
 		{"a cache owns the name", "{entries: {api: {uses: [orders, hits]}}, resources: {" + databases + ", " + cache + "}}", orders, 0, clash, never},
 		{"the cache is used by another entry", "{entries: {api: {uses: [orders]}, web: {uses: [hits]}}, resources: {" + databases + ", " + cache + "}}", orders, 1, []string{`"url" as "DATABASE_URL"`}, nil},
 		{"both entries are on one target", "{entries: {api: {uses: [orders]}, web: {uses: [hits]}}, resources: {" + databases + ", " + cache + "}, targets: {dev: {runtime: docker-compose, entries: {api: container, web: container}}}}", orders, 1, []string{`"url" as "DATABASE_URL"`}, nil},
-		{"every target leaves the entry out", "{entries: {api: {uses: [orders, hits]}, web: {}}, resources: {" + databases + ", " + cache + "}, targets: {p: {runtime: aws, entries: {web: container}}}}", orders, 0, clash, never},
+		{"one target leaves the entry out", "{entries: {api: {uses: [orders, hits]}, web: {}}, resources: {" + databases + ", " + cache + "}, targets: {p: {runtime: aws, entries: {web: container}}, q: {runtime: aws, entries: {api: container}}}}", orders, 0, clash, never},
 		{"one entry on both databases", "{entries: {a: {uses: [orders]}, b: {uses: [orders, old]}, c: {uses: [old]}}, resources: {" + databases + "}}", orders, 0, []string{`"b"`, "decide"}, nil},
 		{"one entry on both, for the other database", "{entries: {a: {uses: [orders]}, b: {uses: [orders, old]}, c: {uses: [old]}}, resources: {" + databases + "}}", "shared-type-name default-changed /resources/old", 0, []string{`"b"`, "decide"}, nil},
 		{"the queue of a trigger owns the name", "{entries: {api: {uses: [orders], triggers: [{queue: {from: jobs}}]}}, resources: {" + databases + ", jobs: {type: queue, settings: {url: DATABASE_URL}}}}", orders, 0, []string{`from the resource "jobs"`, "decide"}, never},
@@ -186,6 +186,10 @@ func TestOwnerOfAName(t *testing.T) {
 		{"a name that the author chooses", "{secrets: {key: {path: prod/key}}}", "secret-path-environment renamed /secrets/key/path", 1, []string{"nothing else gives"}, nil},
 	} {
 		wants(t, told(t, checked(t, c.text), c.finding), c.name, c.offers, c.says, c.never)
+	}
+	// What every target leaves out gets no setting, and so has lost no name.
+	if s := checked(t, "{entries: {api: {uses: [orders, hits]}, web: {}}, resources: {"+databases+", "+cache+"}, targets: {p: {runtime: aws, entries: {web: container}}}}"); len(s.found) > 0 {
+		t.Errorf("every target leaves the entry out: %q", labels(s.found))
 	}
 }
 

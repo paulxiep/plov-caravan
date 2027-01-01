@@ -3,6 +3,8 @@ package fate
 import (
 	"path"
 	"slices"
+
+	"github.com/paulxiep/caravan/internal/naming"
 )
 
 // Where a finding asks which queue a trigger is for, or which entry implements a wagon, the
@@ -13,6 +15,8 @@ import (
 type answering struct {
 	question question
 	brings   *answers
+	// mix is how the targets can provide those, for the region that they can bring.
+	mix *mix
 	// single says that an answer brings one of them to an entry, and not all.
 	single bool
 	// all has the names that those have or are asked to get. there has the names of what the
@@ -116,13 +120,18 @@ func (w *proposals) prepareOpen() {
 	for _, q := range w.inTurn() {
 		w.f.settled(q.brings)
 		q.all, q.there = byName{}, byName{}
+		q.mix = w.f.mixing(w.mostOf, q.brings.ids)
 		for _, id := range q.brings.ids {
 			w.sort(q.all, id)
 			w.firstUnread(&q.unread, id)
 		}
 	}
 	met := func(q *answering, entries []string) {
+		wants := w.wantRegion(q.brings.ids)
 		for _, entry := range entries {
+			if wants && (w.f.holdings(entry).hasTargetRegion() || w.regionComes(entry, w.openTo(entry)...)) {
+				q.there.add("name "+naming.RegionSetting, targetRegion)
+			}
 			for _, ids := range w.at(entry) {
 				for _, id := range ids {
 					w.sort(q.there, id)
@@ -180,16 +189,17 @@ func (w *proposals) firstUnread(cause *unreadCause, id string) {
 // of them is another one than any that is asked about.
 type byName map[string][]source
 
+func (by byName) add(key string, from source) {
+	if len(by[key]) < 2 && !slices.ContainsFunc(by[key], from.is) {
+		by[key] = append(by[key], from)
+	}
+}
+
 // sort puts the names of a thing in, those that it has and those that it would get.
 func (w *proposals) sort(by byName, id string) {
 	t := w.f.thingOf(id)
-	add := func(key string, from source) {
-		if len(by[key]) < 2 && !slices.Contains(by[key], from) {
-			by[key] = append(by[key], from)
-		}
-	}
 	if kind := w.f.typeOf(id); deliveries[kind] != nil {
-		add("type "+kind, source{t.section, t.id, ""})
+		by.add("type "+kind, source{t.section, t.id, ""})
 	}
 	given := w.f.givenBy(t)
 	if !w.f.work.take(1 + len(given) + len(w.names[t]) + len(w.worded[t])) {
@@ -197,13 +207,13 @@ func (w *proposals) sort(by byName, id string) {
 	}
 	for _, n := range given {
 		if n.setting != "" {
-			add("name "+n.setting, n.source)
+			by.add("name "+n.setting, n.source)
 		}
 	}
 	for _, names := range [][]wanted{w.names[t], w.worded[t]} {
 		for _, n := range names {
 			if n.setting != "" {
-				add("name "+n.setting, n.source)
+				by.add("name "+n.setting, n.source)
 			}
 		}
 	}

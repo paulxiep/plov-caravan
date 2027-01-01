@@ -299,7 +299,9 @@ func (o *outcome) beside(taker, other int, how does, a *addition) *beside {
 		first := slices.IndexFunc(a.parts, func(p part) bool { return p.receipt == taker && p.does == bringsIt })
 		b.does.source = broughtAs(from.source, o.d.supplies[o.site.rows[a.parts[first].row]].thing)
 	} else {
-		b.does.composes = slices.ContainsFunc(a.parts, func(p part) bool { return p.receipt == taker && p.does == gives && o.composes(p.by, from.source.id) })
+		b.does.composes = slices.ContainsFunc(a.parts, func(p part) bool {
+			return p.receipt == taker && p.does == gives && o.composes(p.by, broughtAs(from.source, o.d.supplies[o.site.rows[p.row]].thing).id)
+		})
 	}
 	return b
 }

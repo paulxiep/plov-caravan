@@ -1,0 +1,5 @@
+# The same in every step.
+services:
+  web:
+    build: {context: ., dockerfile: app/Dockerfile}
+    expose: [8080]

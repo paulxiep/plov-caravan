@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/paulxiep/caravan/internal/diag"
+	"github.com/paulxiep/caravan/internal/measure"
 )
 
 // jsonReader reads a text known to be valid JSON.
@@ -107,7 +108,7 @@ func (j jsonReader) object(n *node, depth int) map[string]any {
 			first[key] = at
 		}
 		j.push(key)
-		j.write(at, writtenKey(key, len(first) > 1))
+		j.write(at, measure.Key(key, len(first) > 1))
 		v, member, ok := j.value(at, depth+1)
 		j.pop()
 		if ok && !repeated {

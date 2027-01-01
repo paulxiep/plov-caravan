@@ -27,9 +27,9 @@ import "slices"
 //   - no two come to something else in another order (meet_turns.go);
 //   - none names what another one takes away (meet_places.go);
 //   - each place takes what is written there (meet_places.go);
-//   - no entry gets one setting name from two sources (decide_names.go), or could by what an
-//     answer brings (decide_open.go), and a target that runs one which does already stays as
-//     it is until that is settled (decide_runs.go).
+//   - no entry gets one setting name from two sources, of which the region of a target is one
+//     (decide_names.go), or could by what an answer brings (decide_open.go), and a target that
+//     runs one which does already stays as it is until that is settled (decide_runs.go).
 
 // ref is one offer of one finding, both by their numbers. An offer keeps the number that it
 // had at the beginning.

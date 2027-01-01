@@ -1,0 +1,8 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {}},
+  "resources": {"orders": {"type": "queue", "settings": {"url": "CARAVAN_RPC"}}},
+  "secrets": {"ports": {}, "port": {"name": "HTTP_PORT"}},
+  "targets": {"local": {"runtime": "docker-compose"}}
+}

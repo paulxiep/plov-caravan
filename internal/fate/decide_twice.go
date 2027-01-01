@@ -1,6 +1,10 @@
 package fate
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/paulxiep/caravan/internal/naming"
+)
 
 // What a file gives twice already is found here, apart from what its findings offer. It is
 // whole, and shares what is known of the entries.
@@ -74,6 +78,9 @@ func (f *file) twiceWithCargo(entry string) []overlap {
 					both = append(both, n.setting)
 				}
 			}
+		}
+		if _, there := another(cargo.by[naming.RegionSetting], targetRegion); there && mine.hasTargetRegion() {
+			both = append(both, naming.RegionSetting)
 		}
 		slices.Sort(both)
 		all = overlap{entry, [][]string{mine.twice, cargo.twice, slices.Compact(both)}, []*holdings{mine, cargo.holdings}}

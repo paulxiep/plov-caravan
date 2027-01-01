@@ -40,6 +40,12 @@ type file struct {
 	probes        map[string]*probe
 	namesKnown    *nameFacts
 	openKnown     map[string]scope
+	zonesKnown    *zones
+	besideKnown   *besideRowFacts
+	lostKnown     map[string]*lostFacts
+	movedKnown    map[string][]delivery
+	renamedKnown  map[string][]oldName // by entry
+	regionKnown   map[string]string    // by entry, the words for the region that it gets
 }
 
 var (

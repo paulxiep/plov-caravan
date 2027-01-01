@@ -102,27 +102,16 @@ import (
 	"github.com/paulxiep/caravan/internal/bound"
 	"github.com/paulxiep/caravan/internal/diag"
 	"github.com/paulxiep/caravan/internal/display"
+	"github.com/paulxiep/caravan/internal/measure"
 )
 
 const (
-	maxBytes  = 4 << 20 // the size of a text
-	maxValues = 100_000 // values in a text, each use of an alias counted anew
-	maxDepth  = 64      // lists and maps inside one another
-	// maxPointers is what the JSON Pointers of all values may come to, in bytes.
-	// Everything made from a tree writes such pointers out, for the positions of a
-	// definition and for what the schema refuses, so a long key above many values
-	// would take far more memory than the text. At the largest number of values
-	// this leaves 335 bytes for each, and a pointer of ordinary names has some tens.
-	maxPointers = 32 << 20
-	// maxWritten is what the value may come to in bytes, written out as encoding/json
-	// writes it, without spaces. In the tree the uses of an alias share one text, but
-	// the typed definition and its digest are made by writing it out for each, so a
-	// long string or key used many times would come to far more than the text. A text of
-	// maxBytes that uses nothing twice is ordinarily below this. An escape such as
-	// \u003c for < takes six bytes, so one of 1.4 MB that is made of little else can
-	// come to more.
-	maxWritten  = 8 << 20
-	maxFindings = bound.Most // findings, of which reading stops at the next one
+	maxBytes    = 4 << 20             // the size of a text
+	maxValues   = measure.MaxValues   // values in a text, each use of an alias counted anew
+	maxDepth    = 64                  // lists and maps inside one another
+	maxPointers = measure.MaxPointers // what the JSON Pointers of all values may come to, in bytes
+	maxWritten  = measure.MaxWritten  // what the value may come to in bytes, written out as JSON
+	maxFindings = bound.Most          // findings, of which reading stops at the next one
 )
 
 // Result is what a text holds.
@@ -293,22 +282,12 @@ func (r *reading) write(at Position, bytes int) bool {
 	return !r.stopped
 }
 
-// writtenKey returns how many bytes JSON has for a key and the colon after it, and
-// for the comma before it when there is one.
-func writtenKey(key string, comma bool) int {
-	n := len(`"":`) + writtenLength(key)
-	if comma {
-		n++
-	}
-	return n
-}
-
 // writtenScalar returns how many bytes JSON has for a scalar, and for a list or a
 // map those of its two brackets.
 func writtenScalar(v any) int {
 	switch v := v.(type) {
 	case string:
-		return len(`""`) + writtenLength(v)
+		return len(`""`) + measure.Text(v)
 	case json.Number:
 		return len(v)
 	case bool:
@@ -336,23 +315,6 @@ func told(tied bool, edit, rule string) string {
 		return edit
 	}
 	return rule + "; " + display.EditReachesFurther
-}
-
-// writtenLength returns how many bytes encoding/json writes between the quotes of
-// a string. It writes some characters as escapes, those of HTML among them.
-func writtenLength(s string) int {
-	n := len(s)
-	for i := range len(s) {
-		switch c := s[i]; {
-		case c == '"' || c == '\\' || c >= '\b' && c <= '\r' && c != '\v':
-			n++
-		case c < 0x20 || c == '<' || c == '>' || c == '&':
-			n += len(`\u003c`) - 1
-		case c == 0xe2 && (strings.HasPrefix(s[i:], "\u2028") || strings.HasPrefix(s[i:], "\u2029")):
-			n += len(`\u2028`) - 3
-		}
-	}
-	return n
 }
 
 func (r *reading) tooLong(at Position) {
@@ -416,7 +378,7 @@ func (r *reading) push(token string) { r.pushKey(token, true) }
 func (r *reading) pushKey(token string, own bool) {
 	r.path = append(r.path, token)
 	r.own = append(r.own, own)
-	r.length += tokenLength(token)
+	r.length += measure.Token(token)
 }
 
 // view decides what a finding at the part being read may show. The reader refuses a
@@ -439,15 +401,10 @@ func theKey(key display.Text, spelled func(string) string) string {
 	return "the key " + spelled(key.String())
 }
 
-// tokenLength returns how many bytes a token adds to a pointer.
-func tokenLength(token string) int {
-	return 1 + len(token) + strings.Count(token, "~") + strings.Count(token, "/")
-}
-
 // pop undoes a push. The path is empty once a fault of the text stopped reading.
 func (r *reading) pop() {
 	if last := len(r.path) - 1; last >= 0 {
-		r.length -= tokenLength(r.path[last])
+		r.length -= measure.Token(r.path[last])
 		r.path = r.path[:last]
 		r.own = r.own[:last]
 	}

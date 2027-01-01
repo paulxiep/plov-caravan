@@ -429,6 +429,20 @@
     "valid/accept/rules/compose-syntax-two-counts.json": {"shows": "a compose service whose scale and deploy.replicas differ", "sha256": "cd8e4b13933f5820cc6f8b8844648a4b91cfdeee8fd41939ce303956df2f03b3"},
     "valid/accept/rules/service-missing-include-empty.json": {"shows": "no service for an entry, in a file whose include is empty", "sha256": "f088466d6fe2356be2f7d5c4a480fe7c695c480289f180ea56ede88a2d751f75"},
     "valid/accept/rules/port-several-beside-a-variable.json": {"shows": "no http port stated for a service that shows two ports and one that holds a variable", "sha256": "8a3f24e08e1d9f6f8d83a6c2002a049c3995a753eaca25ac4020f189e494714b"},
-    "schema/accept/singleton-provider-left-off.json": {"shows": "a singleton that a target leaves off while a wagon it provides runs as a service there", "sha256": "b83c336022856cce8eb14d7d3eaff33265edc450672a820417b37e30c80951bf"}
+    "schema/accept/singleton-provider-left-off.json": {"shows": "a singleton that a target leaves off while a wagon it provides runs as a service there", "sha256": "b83c336022856cce8eb14d7d3eaff33265edc450672a820417b37e30c80951bf"},
+    "valid/accept/rules/settings-collision-secret-and-queue.json": {"shows": "a secret that states the name of the address of a queue, both used by one entry", "sha256": "0b5cee1c277db0f5abcee7ba920c10f7726c0782a8557031c4ae4ecacec84e38"},
+    "schema/accept/settings-secret-beside-queue.json": {"shows": "a secret that states a name of its own beside a queue", "sha256": "172d032718d1448bb58baa3c04fa53d8ec32d072d9bda90dbe0b69eda973f580"},
+    "valid/accept/rules/settings-collision-two-queues.json": {"shows": "two queues whose addresses have one name, both used by one entry", "sha256": "6725fb2dc544aa6c1cb14a76284365730f8c33a3e0b7fc806460cd6770018368"},
+    "schema/accept/settings-one-name-for-each-entry.json": {"shows": "two queues whose addresses have one name, each used by another entry", "sha256": "e967bdae4cea24d5d8924a5437f013f3a69c4f5e5b297aece0fd0766fe30e10c"},
+    "valid/accept/rules/settings-collision-region.json": {"shows": "an address with the name of the region that the target gives", "sha256": "2241ea4d0bb2bd1d2e3ca66965547d3a0373b073d79457d93a3301453602de2c"},
+    "schema/accept/settings-one-region-of-two-buckets.json": {"shows": "two buckets whose regions have one name, which is one setting", "sha256": "f449b62c9ed5e977a275c246edcffbad4fbcb7ad68dbffe19ec69f976599b986"},
+    "valid/accept/rules/settings-collision-reserved-name.json": {"shows": "names that every process has a use of its own for, stated and made from an id", "sha256": "a99b644a0352df19697e54072c4571f8ce74043451f21cdfe7a89164b77b1ac3"},
+    "schema/accept/settings-names-near-reserved-ones.json": {"shows": "names that are nearly those that every process has a use of its own for", "sha256": "33d4dd66849ed4aa6773fd018a12861f6f049ea14761ea5f57606fa059c37c34"},
+    "valid/accept/rules/settings-collision-two-wagons.json": {"shows": "two wagons with the same words in their names, both provided by one entry", "sha256": "d14aff81569cd5184ddd4cab27e98c48ddd9f503c1f1328bffe0b915d8f9044d"},
+    "schema/accept/wagons-with-the-same-words-apart.json": {"shows": "two wagons with the same words in their names, which no entry knows both of", "sha256": "d4ba5522882503a02aed5b46adfb2fb9e3cd53ba7d3e37882771aff04861fe53"},
+    "valid/accept/rules/settings-collision-local-buckets.json": {"shows": "two buckets that the local engine would have under one name", "sha256": "f726562d350a68abc5db564e8cc4d005726ba426d3fa9b1a0afcf4661fa0c0ab"},
+    "schema/accept/buckets-alike-one-managed.json": {"shows": "two buckets whose ids differ in one sign, of which the local engine has one", "sha256": "28356ef4209f7b3baaf27af54fb2b4d1de461367d617c937faa2977094f3e997"},
+    "valid/accept/rules/settings-unknown-detail.json": {"shows": "a name for a detail that a queue does not have", "sha256": "f91de4ac1642860a546db76f937cbac05203a83f0e1df76883d555b839a4782b"},
+    "schema/accept/settings-detail-not-delivered.json": {"shows": "a name for a detail that a managed bucket has no value for", "sha256": "4721b5e3eaf8978b141a88c9aa13f4f521044c8d14e80f3fa59ffaafeb7ce28c"}
   }
 }

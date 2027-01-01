@@ -1,11 +1,5 @@
 package resolve
 
-import (
-	"reflect"
-
-	"github.com/paulxiep/caravan/definition"
-)
-
 // The work of a call is counted in steps against a budget. A step is one look at one
 // thing whose texts are no longer than an id may be: an item of a list, a member of a
 // map, a wagon on a target. A look handles a bounded number of texts, each a bounded
@@ -15,7 +9,7 @@ import (
 //
 // What a call asks of the outside is paid by what comes back, see listings.
 //
-// The definition itself is paid for once by its size, before a rule looks at it. The
+// The definition itself is paid for once by its size, before a rule looks at it, see sizeOf. The
 // compose file is read once, by a reader that has limits of its own.
 
 // maxWork is how many steps one call may take. A text that can be read holds at most
@@ -87,50 +81,3 @@ func (w *work) pay(steps int) bool {
 }
 
 func (w *work) exhausted() bool { return w.out }
-
-// texts is what a walk of a value finds of its texts.
-type texts struct {
-	longest int // of a text, in bytes
-	steps   int // for a look at each item, and at each text by its own length
-}
-
-// textsOf looks at every key and every text of a definition. It goes by the types, so
-// a member that is added to them is seen without a change here. The positions are no
-// part of what a definition says.
-func textsOf(d *definition.Definition) texts {
-	var t texts
-	t.walk(reflect.ValueOf(d))
-	return t
-}
-
-var typeOfPositions = reflect.TypeFor[definition.Positions]()
-
-func (t *texts) walk(v reflect.Value) {
-	switch v.Kind() {
-	case reflect.String:
-		t.longest = max(t.longest, v.Len())
-		t.steps += stepsOf(v.Len())
-	case reflect.Pointer, reflect.Interface:
-		if !v.IsNil() {
-			t.walk(v.Elem())
-		}
-	case reflect.Struct:
-		if v.Type() == typeOfPositions {
-			return
-		}
-		for i := range v.NumField() {
-			t.walk(v.Field(i))
-		}
-	case reflect.Slice, reflect.Array:
-		t.steps += v.Len()
-		for i := range v.Len() {
-			t.walk(v.Index(i))
-		}
-	case reflect.Map:
-		t.steps += v.Len()
-		for m := v.MapRange(); m.Next(); {
-			t.walk(m.Key())
-			t.walk(m.Value())
-		}
-	}
-}

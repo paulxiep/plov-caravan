@@ -1,0 +1,10 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {"uses": ["invoices", "receipts"]}},
+  "resources": {
+    "invoices": {"type": "bucket", "settings": {"region": "BUCKET_REGION"}},
+    "receipts": {"type": "bucket", "settings": {"region": "BUCKET_REGION"}}
+  },
+  "targets": {"local": {"runtime": "docker-compose"}}
+}
