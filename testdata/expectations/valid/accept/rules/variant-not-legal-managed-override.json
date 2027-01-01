@@ -1,0 +1,15 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-api-only.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "definition.variant-not-legal", "pointer": "/targets/local/composition/jobs/variant", "severity": "error", "target": "local"}
+      ],
+      "rules_without_source": null,
+      "refusals": [],
+      "refusals_without_source": null
+    }
+  ]
+}

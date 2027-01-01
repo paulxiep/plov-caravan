@@ -1,0 +1,19 @@
+services:
+  api:
+    image: !reset shop
+    build: { context: !override ., dockerfile: !reset Dockerfile, args: { A: !reset "", B: !other "" } }
+    ports:
+      - !reset "1:1"
+      - !override "8080:80"
+    environment:
+      GONE: !reset x
+      KEPT: !override 0x1F
+      KEPT_BARE: !override
+    env_file: [!reset a.env, b.env]
+    scale: !override 1
+    expose: !override [81]
+    healthcheck: !reset {}
+    extends: !reset { service: base }
+  gone: !reset
+    image: shop
+include: !reset [other.yaml]

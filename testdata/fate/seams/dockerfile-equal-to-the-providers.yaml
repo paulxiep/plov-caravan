@@ -1,0 +1,6 @@
+name: shop
+entries:
+  api: {dockerfile: services/api/Dockerfile}
+seams:
+  Search:
+    dockerfile: services/api/Dockerfile

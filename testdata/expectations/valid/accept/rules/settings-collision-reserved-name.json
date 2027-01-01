@@ -1,0 +1,17 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-api-only.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "settings.collision", "pointer": "/resources/orders/settings/url", "severity": "error", "target": null},
+        {"code": "settings.collision", "pointer": "/secrets/port", "severity": "error", "target": null},
+        {"code": "settings.collision", "pointer": "/secrets/token/name", "severity": "error", "target": null}
+      ],
+      "rules_without_source": null,
+      "refusals": [],
+      "refusals_without_source": null
+    }
+  ]
+}

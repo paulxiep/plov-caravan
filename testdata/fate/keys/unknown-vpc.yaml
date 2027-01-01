@@ -1,0 +1,5 @@
+name: shop
+targets:
+  local:
+    runtime: docker-compose
+    vpc: {cidr: 10.0.0.0/16}

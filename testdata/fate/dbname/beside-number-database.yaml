@@ -1,0 +1,6 @@
+name: shop
+resources:
+  db:
+    type: db.sql
+    dbname: 42
+    database: 42

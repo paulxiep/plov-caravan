@@ -1,0 +1,16 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "definition.access-not-allowed", "pointer": "/entries/worker/uses/0/access", "severity": "error", "target": null},
+        {"code": "definition.unknown-reference", "pointer": "/seams/Billing/provider", "severity": "error", "target": null}
+      ],
+      "rules_without_source": null,
+      "refusals": [],
+      "refusals_without_source": null
+    }
+  ]
+}

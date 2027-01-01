@@ -1,0 +1,10 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": [],
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}

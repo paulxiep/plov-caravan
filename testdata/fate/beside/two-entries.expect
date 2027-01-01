@@ -1,0 +1,5 @@
+# Each entry has its own two, and one edit of the target is enough.
+fate.default-changed	/targets/local
+fate.default-changed	/targets/local
+fate.default-changed	/targets/local
+fate.default-changed	/targets/local

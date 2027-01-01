@@ -1,0 +1,20 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {}
+  },
+  "resources": {
+    "db": {
+      "type": "db.sql",
+      "settings": {
+        "url": 1
+      }
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+name: shop
+targets:
+  local:
+    runtime: docker-compose
+    region: us-east-1
+    backend: {bucket: state, region: us-east-1, key: shop.tfstate}

@@ -1,0 +1,20 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {
+      "triggers": [
+        {
+          "http": {
+            "port": 8080
+          }
+        }
+      ]
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}

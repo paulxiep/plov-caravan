@@ -1,0 +1,32 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {},
+    "worker": {
+      "uses": [
+        "db",
+        {
+          "resource": "jobs",
+          "access": "producer"
+        }
+      ]
+    }
+  },
+  "resources": {
+    "db": {
+      "type": "db.sql"
+    },
+    "jobs": {
+      "type": "queue"
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose",
+      "entries": {
+        "api": "container"
+      }
+    }
+  }
+}

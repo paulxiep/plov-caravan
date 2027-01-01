@@ -1,0 +1,11 @@
+caravan: "0.1"
+name: shop
+entries:
+  api:
+    triggers:
+      - queue: &mail { batch: 5 }
+  worker:
+    triggers:
+      - queue: *mail
+targets:
+  local: { runtime: docker-compose }

@@ -1,0 +1,6 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {"path": "notes.txt"}},
+  "targets": {"local": {"runtime": "docker-compose"}}
+}

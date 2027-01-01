@@ -9,6 +9,7 @@ volumes:
   jvm_candidate:
   jvm_drivers:
   jvm_application:
+  root_module_prepared:
 
 services:
   verify-go-sdk-offline:
@@ -282,6 +283,88 @@ services:
     volumes:
       - jvm_drivers:/jvm-drivers:ro
 
+  # What the offline service beside it needs, fetched once with the network on (the only service of this pair that has
+  # it) into the root_module_prepared volume: the root module's Go dependencies, and the packages of the validator in
+  # tools/schema-check. It builds, tests and judges nothing.
+  prepare-root-module:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    volumes:
+      - .:/src:ro
+      - root_module_prepared:/prepared
+    command:
+      - sh
+      - -eu
+      - -c
+      - |
+        rm -rf /workspace && mkdir -p /workspace
+        if [ -d /src/.git ] || [ -f /src/.git ]; then
+          git -c safe.directory=/src -C /src ls-files -z --cached --others --exclude-standard \
+            | tar -C /src --null -T - -cf - \
+            | tar -C /workspace -xf -
+        else
+          cp -a /src/. /workspace/
+        fi
+        cd /workspace
+        sh tools/verify/root-module-prepare.sh /workspace /prepared
+        sh tools/verify/definition-agreement-prepare.sh /workspace /prepared
+
+  # The checks of the root module and of the definition, run with the network off against what was prepared (read
+  # only). The Go packages of the root module are vetted and tested by the same script `verify` runs as its step 9,
+  # then its controls, twelve checks: an assertion turned round, a new package with a failing test,
+  # calls to panic the check must and must not report, a forbidden dependency, and a package other than the command
+  # that reaches the earlier compiler, and four on how the resolver tests are divided among runs. The earlier
+  # compiler is compared with the commit it is kept at, in Git and on disk, by the script `verify` runs before its
+  # step 9, with its nine
+  # controls. The definition's reader is given made-up texts by the script `verify` runs after its step 9, with its three
+  # controls, and the compose file's reader by the same script. The list of time zone names is compared with what the
+  # Go toolchain carries, with its four controls. The independent validator and the built command then judge the
+  # definition's fixtures by the same script `verify` runs in its step 2d, with its twelve controls. Both build the
+  # command with the module file the root module's script wrote.
+  verify-root-module-offline:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    network_mode: "none"
+    depends_on:
+      prepare-root-module:
+        condition: service_completed_successfully
+    volumes:
+      - .:/src:ro
+      - root_module_prepared:/prepared:ro
+    environment:
+      GOMODCACHE: /prepared/gomod
+      GOPROXY: "off"
+      GOSUMDB: "off"
+      GOTOOLCHAIN: local
+    command:
+      - sh
+      - -eu
+      - -c
+      - |
+        rm -rf /workspace && mkdir -p /workspace
+        if [ -d /src/.git ] || [ -f /src/.git ]; then
+          git -c safe.directory=/src -C /src ls-files -z --cached --others --exclude-standard \
+            | tar -C /src --null -T - -cf - \
+            | tar -C /workspace -xf -
+        else
+          cp -a /src/. /workspace/
+        fi
+        cd /workspace
+        sh tools/verify/frozen-guard.sh /src /workspace
+        sh tools/verify/frozen-guard-controls.sh /src /workspace
+        sh tools/verify/root-module.sh /workspace
+        sh tools/verify/root-module-controls.sh /workspace
+        sh tools/verify/reader-fuzz.sh /workspace /tmp/root-local.mod
+        sh tools/verify/reader-fuzz.sh /workspace /tmp/root-local.mod ./internal/composefile FuzzCompose
+        sh tools/verify/reader-fuzz-controls.sh /workspace /tmp/root-local.mod
+        sh tools/verify/zone-list.sh /workspace /tmp/root-local.mod
+        sh tools/verify/zone-list-controls.sh /workspace /tmp/root-local.mod
+        cp -a /prepared/schema-check/node_modules tools/schema-check/node_modules
+        sh tools/verify/definition-agreement.sh /workspace /tmp/root-local.mod
+        sh tools/verify/definition-agreement-controls.sh /workspace /tmp/root-local.mod
+
   verify:
     build:
       context: .
@@ -300,6 +383,8 @@ services:
       verify-jvm-application-offline:
         condition: service_completed_successfully
       verify-jvm-async-offline:
+        condition: service_completed_successfully
+      verify-root-module-offline:
         condition: service_completed_successfully
     volumes:
       - .:/src:ro
@@ -407,7 +492,7 @@ services:
         test "pnpm@$$(pnpm --version)" = "$$(sed -n 's/.*"packageManager": *"\([^"]*\)".*/\1/p' tools/schema-check/package.json)"
         pnpm -C tools/schema-check install --frozen-lockfile --ignore-scripts
         pnpm -C tools/schema-check exec tsc --noEmit -p tsconfig.json
-        (cd tools/schema-check && node --test check.test.ts)
+        (cd tools/schema-check && node --test check.test.ts listed.test.ts command.test.ts)
         if grep -Eq '"(dependencies|optionalDependencies|peerDependencies)"' tools/schema-check/package.json; then
           echo "FAIL: schema-check declares a runtime dependency" >&2; exit 1
         fi
@@ -432,6 +517,13 @@ services:
         node tools/schema-check/check.ts schema/wagons.json /tmp/wagons-records
         (cd tools/schema-check && node --test wagons-bytes.test.ts)
         node tools/schema-check/wagons-bytes.ts testdata/wagons/cases testdata/wagons/README.md
+
+        #     The definition: schema/definition.json against every fixture testdata/definition/coverage.json lists, with
+        #     the number the validator judged compared with the number listed. Then the command, built here, against the
+        #     same fixtures and what testdata/expectations says of each. This is the first step that builds the root
+        #     module, so it fetches the module's dependencies. The script says how; the Go tests judge the same files in
+        #     step 9, and `verify-root-module-offline` runs the same script with the network off.
+        sh tools/verify/definition-agreement.sh /workspace
 
         # 2e. The TypeScript package: the pnpm its manifest names, frozen install, scripts off, no runtime dependency; strict
         #     types, then the code that runs anywhere again with no Node types; its tests, which build it and run every
@@ -764,19 +856,26 @@ services:
         cat /tmp/export-build.log
         grep -q '^test result: ok\. 8 passed; 0 failed;' /tmp/export-build.log || { echo "FAIL: expected 8 passed; 0 failed" >&2; exit 1; }
 
-        # 9. The compiler's packages, the wagon list and its scan, the root package and the command: vet,
-        #    tests with the race detector, and no panic( in the non-test Go files of internal/diag, the wagon list, its
-        #    scan and recognizers, and the root package. The root module requires the description reader at a pinned
-        #    revision; these packages are built against this working copy's conformance/wire instead, through an
-        #    alternate module file written here and never committed, with no workspace file.
-        cp go.mod /tmp/root-local.mod && cp go.sum /tmp/root-local.sum
-        go mod edit -replace github.com/paulxiep/caravan/conformance/wire=./conformance/wire /tmp/root-local.mod
-        GOWORK=off go vet -modfile=/tmp/root-local.mod ./wagons/... ./internal/... ./cmd/... .
-        GOWORK=off go test -race -modfile=/tmp/root-local.mod ./wagons/... ./internal/... ./cmd/... .
-        test -d internal/diag && test -d internal/wagons && test -d wagons
-        if grep -nE 'panic[[:space:]]*\(' /dev/null $$(find internal/diag internal/wagons wagons -name '*.go' ! -name '*_test.go') $$(find . -maxdepth 1 -name '*.go' ! -name '*_test.go'); then
-          echo "FAIL: panic( in a non-test Go file of internal/diag, internal/wagons, wagons or the root package" >&2; exit 1
-        fi
+        #    The earlier compiler, kept as it was while its replacement is built beside it: every path, mode and content
+        #    of internal/compiler and of cmd/caravan/up.go equals the commit the script names, in the index of the
+        #    checkout and in this copy. The script says how; `verify-root-module-offline` runs it too, with its controls.
+        sh tools/verify/frozen-guard.sh /src /workspace
+
+        # 9. The Go packages of the root module, every one of them, whatever its depth: vet, tests with the race
+        #    detector, and no call to panic in their hand-written non-test Go files outside the earlier compiler. The script
+        #    says how; `verify-root-module-offline` runs the same script with the network off, and its controls. The
+        #    alternate module file it writes builds against this working copy's conformance/wire, and step 9a uses it.
+        sh tools/verify/root-module.sh /workspace /tmp/root-local.mod
+
+        #    The definition's reader, given a counted number of texts that Go's fuzzing engine makes from its fixtures:
+        #    none makes it fail. The script says how; `verify-root-module-offline` runs it too, with its controls.
+        #    The reader of a compose file is given its own made-up texts by the same script.
+        sh tools/verify/reader-fuzz.sh /workspace /tmp/root-local.mod
+        sh tools/verify/reader-fuzz.sh /workspace /tmp/root-local.mod ./internal/composefile FuzzCompose
+
+        #    The time zones a definition may name are those the pinned Go toolchain carries, byte for byte. The script
+        #    says how; `verify-root-module-offline` runs it too, with its controls.
+        sh tools/verify/zone-list.sh /workspace /tmp/root-local.mod
 
         # 9a. The TypeScript package as a user gets it: packed, then installed offline from its tarball into new directories,
         #     one for each output form: TypeScript, JavaScript in an ES module package and in a CommonJS one. Its command

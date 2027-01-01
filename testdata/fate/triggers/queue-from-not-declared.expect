@@ -1,0 +1,2 @@
+# The name of nothing names no queue. The old format refused it as well.
+fate.changed	/entries/worker/triggers/0/queue/from

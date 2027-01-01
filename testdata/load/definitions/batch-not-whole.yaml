@@ -1,0 +1,10 @@
+caravan: "0.1"
+name: shop
+entries:
+  worker:
+    triggers:
+      - queue: { from: jobs, batch: 1.000000000000000001 }
+resources:
+  jobs: { type: queue }
+targets:
+  local: { runtime: docker-compose }

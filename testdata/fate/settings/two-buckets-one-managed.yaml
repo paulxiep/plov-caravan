@@ -1,0 +1,13 @@
+name: shop
+entries:
+  api:
+    uses: [exports]
+  web:
+    uses: [uploads]
+resources:
+  exports: {type: bucket, composition: cloud-managed}
+  uploads: {type: bucket}
+targets:
+  dev:
+    runtime: docker-compose
+    entries: {api: container, web: container}

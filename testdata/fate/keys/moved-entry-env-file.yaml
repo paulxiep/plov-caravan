@@ -1,0 +1,4 @@
+name: shop
+entries:
+  api:
+    env_file: ../.env

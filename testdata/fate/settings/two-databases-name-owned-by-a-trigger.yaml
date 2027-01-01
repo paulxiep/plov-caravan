@@ -1,0 +1,10 @@
+name: shop
+entries:
+  api:
+    uses: [orders]
+    triggers:
+      - queue: {from: jobs}
+resources:
+  orders: {type: db.sql, database: orders}
+  reports: {type: db.sql, database: reports}
+  jobs: {type: queue, settings: {url: DATABASE_URL}}

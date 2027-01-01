@@ -1,0 +1,27 @@
+2:18 compose.syntax "/services/two_numbers/scale"
+  scale and deploy.replicas state two different numbers
+  hint: keep one of the two, or state the same number in both
+3:19 compose.syntax "/services/leading_zero/scale"
+  what stands here is not a number of replicas
+  hint: a number of replicas is 0 or more, in decimal digits with no zero before them
+4:25 compose.syntax "/services/negative/deploy/replicas"
+  what stands here is not a number of replicas
+  hint: a number of replicas is 0 or more, in decimal digits with no zero before them
+5:25 compose.syntax "/services/fraction/deploy/replicas"
+  what stands here is not a number of replicas
+  hint: a number of replicas is 0 or more, in decimal digits with no zero before them
+6:11 compose.syntax "/services/word/scale"
+  what stands here is not a number of replicas
+  hint: a number of replicas is 0 or more, in decimal digits with no zero before them
+7:15 compose.syntax "/services/too_many/scale"
+  what stands here is not a number of replicas
+  hint: a number of replicas is 0 or more, in decimal digits with no zero before them
+8:21 compose.syntax "/services/mode/deploy/mode"
+  what stands here is not a text
+  hint: this place takes a text, and one that looks like a number, a date, true or false is in quotes
+9:27 compose.syntax "/services/mode_empty/deploy/mode"
+  what stands here is not a deploy mode
+  hint: a deploy mode is a word such as replicated or global
+10:13 compose.syntax "/services/deploy/deploy"
+  what stands here is not a map
+  hint: this place takes a map

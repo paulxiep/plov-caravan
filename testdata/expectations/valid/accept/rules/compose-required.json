@@ -1,0 +1,15 @@
+{
+  "contexts": [
+    {
+      "compose": null,
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "compose.required", "pointer": "/targets/local", "severity": "error", "target": "local"}
+      ],
+      "rules_without_source": null,
+      "refusals": [],
+      "refusals_without_source": null
+    }
+  ]
+}

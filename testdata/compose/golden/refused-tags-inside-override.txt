@@ -1,0 +1,30 @@
+1:17 compose.syntax "/services/merged/deploy/replicas"
+  a value here has a YAML tag, and is inside a part with the tag !override
+  hint: Docker Compose applies no tag inside a part tagged !override, and reads what is written there: remove the tag here, or take the !override off
+2:8 compose.syntax "/services/alias/deploy/replicas"
+  a value here has a YAML tag, and is inside a part with the tag !override
+  hint: Docker Compose applies no tag inside a part tagged !override, and reads what is written there: remove the tag here, or take the !override off
+3:29 compose.syntax "/services/whole/image"
+  a value here has a YAML tag, and is inside a part with the tag !override
+  hint: Docker Compose applies no tag inside a part tagged !override, and reads what is written there: remove the tag here, or take the !override off
+5:30 compose.syntax "/services/one/deploy/replicas"
+  a value here has a YAML tag, and is inside a part with the tag !override
+  hint: Docker Compose applies no tag inside a part tagged !override, and reads what is written there: remove the tag here, or take the !override off
+6:30 compose.syntax "/services/item/expose/0"
+  a value here has a YAML tag, and is inside a part with the tag !override
+  hint: Docker Compose applies no tag inside a part tagged !override, and reads what is written there: remove the tag here, or take the !override off
+6:66 compose.syntax "/services/item/ports/0/target"
+  a value here has a YAML tag, and is inside a part with the tag !override
+  hint: Docker Compose applies no tag inside a part tagged !override, and reads what is written there: remove the tag here, or take the !override off
+9:24 compose.syntax "/services/service/image"
+  a value here has a YAML tag, and is inside a part with the tag !override
+  hint: Docker Compose applies no tag inside a part tagged !override, and reads what is written there: remove the tag here, or take the !override off
+9:44 compose.syntax "/services/service"
+  a value here has a YAML tag, and is inside a part with the tag !override
+  hint: Docker Compose applies no tag inside a part tagged !override, and reads what is written there: remove the tag here, or take the !override off
+9:83 compose.syntax "/services/service/environment"
+  a value here has a YAML tag, and is inside a part with the tag !override
+  hint: Docker Compose applies no tag inside a part tagged !override, and reads what is written there: remove the tag here, or take the !override off
+9:114 compose.syntax "/services/service/build/args"
+  a value here has a YAML tag, and is inside a part with the tag !override
+  hint: Docker Compose applies no tag inside a part tagged !override, and reads what is written there: remove the tag here, or take the !override off

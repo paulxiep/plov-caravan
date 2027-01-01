@@ -1,0 +1,4 @@
+resources: &all
+  orders: 1
+  more: [*all]
+again: *all

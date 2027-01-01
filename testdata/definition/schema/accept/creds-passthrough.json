@@ -1,0 +1,30 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {
+      "uses": [
+        "jobs"
+      ]
+    }
+  },
+  "resources": {
+    "jobs": {
+      "type": "queue"
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose",
+      "region": "eu-west-1",
+      "creds_passthrough": true,
+      "composition": {
+        "jobs": "cloud-managed"
+      },
+      "backend": {
+        "bucket": "shop-state",
+        "lock_table": "shop-locks"
+      }
+    }
+  }
+}

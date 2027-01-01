@@ -1,0 +1,7 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {}, "web": {}},
+  "seams": {"HTTPClient": {"provider": "api", "callers": []}, "HttpClient": {"provider": "api", "callers": ["api"]}},
+  "targets": {"local": {"runtime": "docker-compose", "entries": {"api": "container"}}}
+}

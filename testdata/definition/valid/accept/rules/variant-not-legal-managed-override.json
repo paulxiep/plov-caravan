@@ -1,0 +1,7 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {}},
+  "resources": {"jobs": {"type": "queue"}},
+  "targets": {"local": {"runtime": "docker-compose", "composition": {"jobs": {"mode": "cloud-managed", "variant": "rabbitmq"}}}}
+}

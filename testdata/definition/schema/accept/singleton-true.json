@@ -1,0 +1,14 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "worker": {
+      "singleton": true
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}

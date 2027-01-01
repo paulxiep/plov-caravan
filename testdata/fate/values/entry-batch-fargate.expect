@@ -1,0 +1,3 @@
+fate.default-changed	/targets/prod
+fate.not-carried	/targets/prod/entries/worker
+fate.value-renamed	/targets/prod/runtime

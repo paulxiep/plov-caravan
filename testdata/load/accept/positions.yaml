@@ -1,0 +1,24 @@
+# The first content stands on line 4, and some columns below follow
+# characters of more than one byte.
+
+caravan: "0.1"
+name: &name shop
+entries:
+  "ключ": { path: "ü", "😀": 1, last: true }
+  web:
+    path: ./web
+    uses:
+      - orders
+      - resource: orders
+        access: read
+resources:
+  orders: &orders
+    type: queue
+    batch: 1.0
+  copy: *orders
+  merged:
+    <<: *orders
+    label: *name
+  "a/b~c":
+  empty: {}
+  none: []

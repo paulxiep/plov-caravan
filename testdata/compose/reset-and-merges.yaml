@@ -1,0 +1,13 @@
+x-three: &three { scale: 3, expose: [83] }
+x-gone: &gone { scale: !reset 3, expose: !reset [83], image: gone }
+x-two: &two { scale: 2, image: two }
+services:
+  reset_first: { scale: !reset 1, expose: !reset [81], <<: *three }
+  reset_last: { <<: *three, scale: !reset 1, expose: [81, !reset 82] }
+  merged_reset: { <<: *gone }
+  merged_reset_under_own: { <<: *gone, scale: 1 }
+  list: { <<: [*gone, *two] }
+  deploy_inside: { deploy: { <<: { replicas: 3, mode: replicated }, replicas: !reset 1 } }
+  environment: { environment: { <<: { A: merged, B: merged }, A: !reset own } }
+  <<: { web: { image: merged } }
+  web: !reset { image: own }

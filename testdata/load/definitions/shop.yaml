@@ -1,0 +1,29 @@
+caravan: "0.1"
+name: shop
+entries:
+  api:
+    path: ./api
+    uses: &uses
+      - db
+      - { resource: files, access: read }
+    triggers:
+      - http: { port: 8080 }
+  worker:
+    singleton: true
+    uses: *uses
+    triggers:
+      - queue: { from: jobs, batch: 1.0 }
+seams:
+  Billing: { provider: api, callers: [worker] }
+resources:
+  db: { type: db.sql, version: "16" }
+  jobs: &queue
+    type: queue
+    retention: 4d
+    max_message_bytes: 2.56e5
+  later:
+    <<: *queue
+    retention: 7d
+  files: { type: bucket, public_read: false }
+targets:
+  local: { runtime: docker-compose }

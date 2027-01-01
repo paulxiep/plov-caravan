@@ -1,0 +1,3 @@
+name: shop
+targets:
+  local: {runtime: docker-compose, aws_profile: ""}

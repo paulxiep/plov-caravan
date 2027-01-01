@@ -1,0 +1,11 @@
+name: shop
+entries:
+  api:
+    uses: [orders]
+  worker:
+    uses: [orders, reports]
+  cron:
+    uses: [reports]
+resources:
+  orders: {type: db.sql, database: orders}
+  reports: {type: db.sql, database: reports}

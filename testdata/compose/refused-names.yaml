@@ -1,0 +1,6 @@
+x-name: &one first
+services:
+  *one : { ports: [0] }
+  &two second: { ports: [0] }
+  "with/slash~": { ports: [0] }
+  third: [a]

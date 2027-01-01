@@ -1,0 +1,7 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {"uses": ["db"]}},
+  "resources": {"db": {"type": "db.sql", "composition": "oss-local"}},
+  "targets": {"local": {"runtime": "docker-compose"}, "cloud": {"runtime": "aws", "region": "eu-west-1", "backend": {"bucket": "shop-state", "lock_table": "shop-locks"}}}
+}

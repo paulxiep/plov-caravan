@@ -1,0 +1,4 @@
+# A trigger gives the entry its queue as uses does.
+fate.default-changed	/entries/api/triggers/0/queue
+fate.default-changed	/targets/local
+fate.default-changed	/targets/local

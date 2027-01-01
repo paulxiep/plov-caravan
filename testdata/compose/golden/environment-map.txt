@@ -1,0 +1,39 @@
+service "api" 3:3
+  key environment 4:5
+  environment "PORT" literal  integer 5:7
+  environment "PORT_TEXT" literal  text 6:7
+  environment "PORT_BRACED" placeholder ${N} text 7:7
+  environment "PORT_UNBRACED" placeholder $N text 8:7
+  environment "PORT_BARE" bare  null 9:7
+  environment "PORT_NULL" bare  null 10:7
+  environment "PORT_TILDE" bare  null 11:7
+  environment "PORT_MIXED" mixed  text 12:7
+  environment "DEFAULT_IF_EMPTY" placeholder ${N:-x} text 13:7
+  environment "DEFAULT_IF_UNSET" placeholder ${N-x} text 14:7
+  environment "REQUIRED_NOT_EMPTY" placeholder ${N:?x} text 15:7
+  environment "REQUIRED_SET" placeholder ${N?x} text 16:7
+  environment "ALTERNATIVE_FILLED" placeholder ${N:+x} text 17:7
+  environment "ALTERNATIVE_SET" placeholder ${N+x} text 18:7
+  environment "DEFAULT_WITH_NOTHING" placeholder ${N:-x} text 19:7
+  environment "NESTED" mixed  text 20:7
+  environment "NESTED_UNBRACED" mixed  text 21:7
+  environment "BRACES_INSIDE" mixed  text 22:7
+  environment "TWO" mixed  text 23:7
+  environment "ESCAPED" mixed  text 24:7
+  environment "ESCAPED_INSIDE" mixed  text 25:7
+  environment "LONE_DOLLAR" mixed  text 26:7
+  environment "NO_END" mixed  text 27:7
+  environment "NO_NAME" mixed  text 28:7
+  environment "UNKNOWN_OPERATOR" mixed  text 29:7
+  environment "HEXADECIMAL" literal  integer 30:7
+  environment "LEADING_ZERO" literal  integer 31:7
+  environment "TRUE_WORD" literal  bool 32:7
+  environment "TRUE_TEXT" literal  text 33:7
+  environment "YES_WORD" literal  text 34:7
+  environment "DATE" literal  date 35:7
+  environment "DATE_TEXT" literal  text 36:7
+  environment "FLOAT" literal  float 37:7
+  environment "NOT_FINITE" literal  float 38:7
+  environment "EMPTY" literal  text 39:7
+  environment "BLOCK" literal  text 40:7
+  replicas not stated 0 - 3:3

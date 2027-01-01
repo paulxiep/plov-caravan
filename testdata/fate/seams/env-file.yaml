@@ -1,0 +1,6 @@
+name: shop
+entries:
+  api: {}
+seams:
+  Search:
+    env_file: ../.env

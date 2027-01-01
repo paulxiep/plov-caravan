@@ -1,0 +1,4 @@
+# The region is missing from the target, and the rest from the backend.
+fate.changed	/targets/local
+fate.changed	/targets/local/backend
+fate.default-changed	/targets/local/backend

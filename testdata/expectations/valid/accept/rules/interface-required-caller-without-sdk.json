@@ -1,0 +1,16 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "definition.language-no-sdk", "pointer": "/entries/worker/language", "severity": "warning", "target": null},
+        {"code": "definition.interface-required", "pointer": "/seams/Billing", "severity": "error", "target": null}
+      ],
+      "rules_without_source": null,
+      "refusals": [],
+      "refusals_without_source": null
+    }
+  ]
+}

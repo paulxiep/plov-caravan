@@ -1,0 +1,10 @@
+# One service for each entry of caravan.yaml, under the entry's id. The images are public
+# stand-ins for your own code. The database and the queue are not listed: caravan.yaml
+# declares them.
+services:
+  api:
+    image: traefik/whoami:v1.10.4
+    expose: ["80"]
+  worker:
+    image: busybox:1.37
+    command: ["sleep", "86400"]

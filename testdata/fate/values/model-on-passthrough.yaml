@@ -1,0 +1,13 @@
+name: shop
+entries:
+  api: {}
+resources:
+  model: {type: llm, composition: cloud-managed}
+targets:
+  local:
+    runtime: docker-compose
+    region: eu-west-1
+    aws_profile: shop
+    creds_passthrough: true
+    backend: {bucket: state, lock_table: locks}
+    entries: {api: container}

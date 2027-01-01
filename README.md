@@ -17,7 +17,7 @@ An application is a graph of components connected through the `caravan-rpc` SDK 
 - **Placement:** Where each deployable unit runs—local Docker Compose, cloud long-running containers, or cloud serverless functions.
 - **Composition:** What each resource seam binds to—local OSS engines (Postgres, Redis, MinIO, RabbitMQ, OpenSearch) or cloud-managed services (RDS, ElastiCache, S3, SQS, OpenSearch). Local services and cloud resources can mix in the same target.
 
-`caravan compile --target=<name>` emits auditable `docker-compose.override.generated.yaml` (local) or Terraform/OpenTofu HCL (cloud) into `<output_dir>/<target>/generated/` (default `caravan-out/`), and `caravan up --target=<name>` applies it.
+`caravan validate` checks a `caravan.yaml`, its compose file and its source tree, and `caravan spec --target=<name>` prints what one target gets. `compile`, `up` and `down`, which turn a target into Docker Compose overrides or Terraform/OpenTofu HCL and apply it, are not available in this build.
 
 ## Table of Contents
 
@@ -36,7 +36,7 @@ An application is a graph of components connected through the `caravan-rpc` SDK 
 
 - **Debug in one process, deploy as many.** Collapse remote seams back into `inproc` for local development—set breakpoints end-to-end, step across boundaries, and run fast unit tests without mocks or multi-service log juggling. Flip one YAML line per target to redeploy the same code as separate services.
 - **Reversible service boundaries.** Start as a single process, split a hot seam the day it earns independent scaling or isolation, and recombine if your assumptions change—without rewriting call sites or transport plumbing.
-- **Auditable emit/apply split.** `caravan compile` writes plain Docker Compose overrides or HCL files (`main.tf`, `iam.tf`, `versions.tf`, `backend.tf`, plus `caravan.tfwiring.json`) to disk so you can diff and review infrastructure before `caravan up` applies it.
+- **Check before you deploy.** `caravan validate` reads the definition, the compose file and the source tree and reports what is wrong with its file, line and column, including what Caravan does not support on a target. It only reads: nothing is built, written or started.
 - **Orthogonal resource backends.** Built-in resource seams (`BlobStore`, `MessageQueue`) decouple application code from infrastructure choices—for example, flipping between Redis Streams and RabbitMQ locally or S3/SQS in AWS via YAML alone.
 
 ## Quickstart
@@ -198,50 +198,79 @@ For Rust containers reusing the same binary image, wrap your entrypoint in `cara
 
 In Python, `run(main)` does what `CARAVAN_RPC_ROLE` says: unset runs `main` in process, `serve:<Interface>` serves it, and `main+serve:<Interface>` serves it beside `main`; `peer-<Interface>` is kept as an alias of `serve:<Interface>`. `serve(...)` serves in code, `caravan_rpc.asgi.mount(app, ...)` adds the wire routes to an ASGI application, and `python -m caravan_rpc.serve` is a thin adapter over the same serving path. Serving is fail-closed: a process without a token for each served interface prints one `caravan-rpc: refused: ...` line and exits `2` before opening a socket. In Rust the same operations are `caravan_rpc::run(main)`, `Serve`, `mount::Mount` (explicit routes for a host axum router) and `function::FunctionAdapter`. In TypeScript and JavaScript they are `run(main)`, `serve([Billing])` and `mount([Billing])`; in Go they are `caravanrpc.Run(main)`, `caravanrpc.Serve(...)` and `caravanrpc.Mount(...)` (wrapping a `net/http` handler); on the JVM they are `rpc.run(main)`, `rpc.serve(...)` and `rpc.mount(Billing.WAGON)` (a handler for the JDK's `HttpServer`). See [`rpc/typescript/README.md`](rpc/typescript/README.md), [`rpc/go/README.md`](rpc/go/README.md) and [`rpc/jvm/README.md`](rpc/jvm/README.md). The settings, roles, binding, authentication and refusals are specified in the [start-up contract](wire/startup-v2.md).
 
-### 3. Declare targets in `caravan.yaml` and run
+### 3. Declare targets in `caravan.yaml` and check them
 
 ```yaml
+caravan: "0.1"
 name: my-app
 default_target: dev-monolith
 
 entries:
   processing:
+    language: rust
     path: services/processing
-    dockerfile: services/processing/Dockerfile
 
 seams:
-  LLMExtraction:
-    path: services/processing
-    dockerfile: services/processing/Dockerfile
-    impl: my_app.extraction:GeminiExtractor
+  Embedder:
+    provider: processing
 
 targets:
   dev-monolith:
     runtime: docker-compose
-    entries: { processing: container }
-    # seams omitted -> LLMExtraction stays inproc
+    # a wagon that is not listed stays inproc
 
   dev-split:
     runtime: docker-compose
-    entries: { processing: container }
-    seams: { LLMExtraction: container }
+    seams: { Embedder: container }
 ```
+
+The two targets differ in where the wagon runs, not in the application code. Each entry that runs as a container needs a service of the same name in the project's compose file:
+
+```yaml
+services:
+  processing:
+    build: { context: ., dockerfile: services/processing/Dockerfile }
+```
+
+The compose file is the one that the key `compose` of the definition names. Without that key it is looked for beside the definition, as `infra/docker-compose.yaml`, `docker-compose.yaml` or `compose.yaml`, each also with `.yml`.
 
 ```bash
-caravan check                           # Lex + parse + schema validation
-caravan wagons --exclude .venv .        # List the wagons your Go, Java, Python, Rust, TypeScript and JavaScript source declares
-caravan spec --target=dev-split         # Inspect resolved per-target plan as JSON
-caravan compile --target=dev-split      # Emit compose override or HCL to caravan-out/
-caravan up --target=dev-split           # Build, emit if needed, and apply
-caravan down --target=dev-split         # Tear down target resources
+caravan validate                        # Check every target, with the compose file and the source tree (also: caravan check)
+caravan validate --target=dev-split     # Check one target
+caravan spec --target=dev-split         # Print what the target gets, as JSON
+caravan wagons --exclude target .       # List the wagons your Go, Java, Python, Rust, TypeScript and JavaScript source declares
 ```
 
-Switch topology without touching application code:
+`compile`, `up` and `down` are not available in this build. The keys that `spec` printed in earlier releases are gone, and its output may change until the next version.
 
-```bash
-caravan down --target=dev-split
-caravan up --target=dev-monolith
+A Go program runs the same check with `caravan.LoadDefinition` and `caravan.Validate`. The caller reads the files, and one call checks one target:
+
+```go
+text, err := os.ReadFile("caravan.yaml")
+if err != nil {
+	log.Fatal(err)
+}
+def, found := caravan.LoadDefinition(caravan.Document{Name: "caravan.yaml", Bytes: text})
+if def == nil {
+	log.Fatal(found.Text())
+}
+compose, err := os.ReadFile("compose.yaml")
+if err != nil {
+	log.Fatal(err)
+}
+found, err = caravan.Validate(context.Background(), caravan.Inputs{
+	Definition: def,
+	Target:     "dev-split",
+	Compose:    &caravan.Document{Name: "compose.yaml", Bytes: compose},
+	Source:     os.DirFS("."),
+})
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Print(found.Text())
 ```
+
+Two complete projects to copy are in [`examples/`](examples): [`smallest`](examples/smallest/caravan.yaml), with one process, and [`db-and-queue`](examples/db-and-queue/caravan.yaml), with two processes, a Postgres database and a queue. Every key is in the [definition reference](docs/definition-reference.md).
 
 ## RPC Wire 2 & Conformance Kit
 
@@ -267,8 +296,10 @@ The [`conformance/`](conformance/) kit validates every SDK and external implemen
 
 | Path | Purpose |
 |---|---|
-| [`cmd/caravan`](cmd/caravan) | Go CLI (`check`, `spec`, `compile`, `up`, `down`) |
-| [`internal/compiler`](internal/compiler) | YAML lex, parse, normalize, and per-target resolution pipeline |
+| [`cmd/caravan`](cmd/caravan) | Go CLI (`validate` or `check`, `spec`, `wagons`) |
+| [`definition`](definition), [`schema`](schema) | The definition format: its Go types, its JSON Schema and the table of setting names |
+| [`internal/resolve`](internal/resolve) | The rules of a definition, and what each target gets |
+| [`internal/compiler`](internal/compiler) | The earlier compiler: YAML lex, parse, normalize, and per-target resolution pipeline |
 | [`internal/compiler/emit`](internal/compiler/emit) | Docker Compose override, Terraform/OpenTofu HCL, IAM, and manifest-patch emitters |
 | [`wire/wire-v2.md`](wire/wire-v2.md) | Authoritative Caravan RPC Wire 2 specification and driver protocol |
 | [`wire/startup-v2.md`](wire/startup-v2.md) | Start-up contract: settings, roles, binding, authentication modes, lifecycle and refusal codes |
@@ -356,9 +387,12 @@ Caravan's seam contract and multi-target emit/apply pipeline have been validated
   - [TypeScript SDK Guide](rpc/typescript/README.md)
   - [Go SDK Guide](rpc/go/README.md)
   - [JVM SDK Guide (Java and Scala)](rpc/jvm/README.md)
+- **The definition format:**
+  - [Definition reference](docs/definition-reference.md): every key of `caravan.yaml`, what each target supports, the settings a process receives, every diagnostic, and what became of the keys of the earlier format
+  - [JSON Schema](schema/definition.json), which an editor can check a file with
 - **Design & Scoping References:**
   - [Thesis](docs/thesis.md) · [Development Plan](docs/development_plan.md) · [IR Data Model](docs/ir.md)
-  - [HCL Walkthrough](docs/hcl_walkthrough.md) · [YAML Spec (PoC)](docs/poc_yaml_spec.md) · [Resource Groups Mapping](docs/poc_groups_to_code.md) · [Historical PoC RPC Spec (Wire 1)](docs/poc_rpc_sdk.md)
+  - [HCL Walkthrough](docs/hcl_walkthrough.md) · [Earlier YAML design (PoC)](docs/poc_yaml_spec.md) · [Resource Groups Mapping](docs/poc_groups_to_code.md) · [Historical PoC RPC Spec (Wire 1)](docs/poc_rpc_sdk.md)
   - Cloud catalogues: [AWS](docs/aws_service_groups.md) · [GCP](docs/gcp_service_groups.md) · [Azure](docs/azure_service_groups.md) · [Cross-Provider Mapping](docs/cloud_providers.md)
   - Language ecosystem mappings: [Python](docs/mapping_aws_to_python.md) · [Rust](docs/mapping_aws_to_rust.md) · [TypeScript](docs/mapping_aws_to_typescript.md) · [Go](docs/mapping_aws_to_go.md)
 

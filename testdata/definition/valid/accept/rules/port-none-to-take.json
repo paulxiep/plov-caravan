@@ -1,0 +1,6 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"silent": {"triggers": [{"http": {}}]}},
+  "targets": {"local": {"runtime": "docker-compose"}}
+}

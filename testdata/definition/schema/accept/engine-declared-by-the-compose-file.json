@@ -1,0 +1,7 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {"uses": ["sessions"]}},
+  "resources": {"sessions": {"type": "cache"}},
+  "targets": {"local": {"runtime": "docker-compose"}}
+}

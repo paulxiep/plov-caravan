@@ -1,0 +1,6 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {}},
+  "targets": {"local": {"runtime": "docker-compose", "region": "eu-west-1", "creds_passthrough": true, "backend": {"bucket": "shop-state", "lock_table": "shop-locks"}}}
+}

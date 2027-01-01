@@ -1,0 +1,6 @@
+base: &base { a: 1 }
+web:
+  <<: { a: 010, b: 2 }
+  a: 1
+worker:
+  <<: [*base, { a: 011 }]

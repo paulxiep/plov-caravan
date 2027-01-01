@@ -1,0 +1,15 @@
+{
+  "contexts": [
+    {
+      "compose": "rules-ports.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "compose.port", "pointer": "/entries/several/triggers/0/http", "severity": "error", "target": "local"}
+      ],
+      "rules_without_source": null,
+      "refusals": [],
+      "refusals_without_source": null
+    }
+  ]
+}

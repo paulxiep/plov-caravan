@@ -1,0 +1,3 @@
+# One text that two resources read: a finding for each.
+fate.renamed	/resources/first/kind
+fate.renamed	/resources/second/kind

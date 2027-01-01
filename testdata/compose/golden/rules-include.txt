@@ -1,0 +1,8 @@
+include 1:1
+service "api" 4:3
+  key image 5:5
+  key expose 6:5
+  image "example/api:1" literal true 5:5
+  port 8080-8080/tcp from expose 6:14
+    only 8080 true, open true include
+  replicas unsettled 0 include 1:1

@@ -1,0 +1,3 @@
+# On a fargate target one of the two profile rows always fires beside the value.
+fate.dropped	/targets/prod/aws_profile
+fate.value-renamed	/targets/prod/runtime

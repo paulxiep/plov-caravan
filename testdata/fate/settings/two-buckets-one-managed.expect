@@ -1,0 +1,3 @@
+# A managed bucket had no access key, so the two findings name different settings.
+fate.default-changed	/resources/exports
+fate.default-changed	/resources/uploads

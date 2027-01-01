@@ -1,0 +1,3 @@
+# The notice is at the resource, which does not state its settings.
+fate.default-changed	/resources/orders
+fate.default-changed	/resources/reports

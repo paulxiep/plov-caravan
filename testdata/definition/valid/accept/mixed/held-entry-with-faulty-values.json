@@ -1,0 +1,7 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {}, "worker": {"uses": [{"resource": "db", "access": "read"}], "triggers": [{"cron": {"schedule": "0 9 30 2 *", "path": "/tick"}}, {"cron": {"schedule": "0 6 * * *", "timezone": "europe/paris", "path": "/tock"}}]}},
+  "resources": {"db": {"type": "db.sql"}},
+  "targets": {"local": {"runtime": "docker-compose", "entries": {"api": "container", "worker": "container"}}}
+}

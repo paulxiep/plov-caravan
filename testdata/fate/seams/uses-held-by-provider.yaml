@@ -1,0 +1,9 @@
+name: shop
+entries:
+  api:
+    uses: [hits]
+resources:
+  hits: {type: cache}
+seams:
+  Search:
+    uses: [hits]

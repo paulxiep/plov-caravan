@@ -1,0 +1,9 @@
+name: shop
+entries:
+  api:
+    triggers:
+      - http: {port: 8.0e1}
+      - http: {port: 80}
+targets:
+  local:
+    runtime: docker-compose

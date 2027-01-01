@@ -1,0 +1,6 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {"triggers": [{"queue": {"from": "ghost"}}]}},
+  "targets": {"local": {"runtime": "docker-compose"}}
+}

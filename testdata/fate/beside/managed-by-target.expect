@@ -1,0 +1,3 @@
+# How a resource is provided is asked of each target.
+fate.default-changed	/targets/local
+fate.default-changed	/targets/local

@@ -1,0 +1,16 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [],
+      "rules_without_source": null,
+      "refusals": [
+        {"code": "target.access-level", "pointer": "/entries/api/uses/0/access", "severity": "error", "target": "local"},
+        {"code": "target.volume", "pointer": "/resources/disk/type", "severity": "error", "target": "local"}
+      ],
+      "refusals_without_source": null
+    }
+  ]
+}

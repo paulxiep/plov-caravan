@@ -1,0 +1,5 @@
+services:
+  short: { ports: [0, 65536, -80, 010, 80.5, true, null, "", "8080:", "80/http", "81-80", "a", "$$80", "8080:${PORT", [80]] }
+  long: { ports: [{ published: 80 }, { target: 80-81 }, { target: 0 }, { target: 80, protocol: http }, { target: 80, protocol: 6 }] }
+  expose: { expose: ["8080:80", { target: 80 }] }
+  not_a_list: { ports: 80, expose: { a: b } }

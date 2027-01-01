@@ -1,0 +1,4 @@
+{
+  "base": {"type": "queue", "retention": "4d"},
+  "orders": {"type": "queue", "retention": "7d"}
+}

@@ -1,0 +1,24 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {
+      "uses": [
+        {
+          "resource": "files",
+          "access": "write"
+        }
+      ]
+    }
+  },
+  "resources": {
+    "files": {
+      "type": "bucket"
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}

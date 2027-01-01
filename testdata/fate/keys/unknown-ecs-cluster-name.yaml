@@ -1,0 +1,5 @@
+name: shop
+targets:
+  local:
+    runtime: docker-compose
+    ecs_cluster_name: shop

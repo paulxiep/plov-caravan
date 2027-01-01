@@ -1,0 +1,10 @@
+services:
+  two_numbers: { scale: 2, deploy: { replicas: 1 } }
+  leading_zero: { scale: 01 }
+  negative: { deploy: { replicas: -1 } }
+  fraction: { deploy: { replicas: 1.0 } }
+  word: { scale: one }
+  too_many: { scale: 99999999999 }
+  mode: { deploy: { mode: 1 } }
+  mode_empty: { deploy: { mode: "" } }
+  deploy: { deploy: [] }

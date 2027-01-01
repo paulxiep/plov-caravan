@@ -1,0 +1,4 @@
+name: shop
+resources:
+  db:
+    type: db.sql

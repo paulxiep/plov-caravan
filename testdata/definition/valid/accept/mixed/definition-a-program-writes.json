@@ -1,0 +1,8 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"web": {"path": ".", "language": "typescript", "uses": ["db"]}, "billing": {"path": "services/billing", "language": "python", "uses": ["db"]}, "task_delivery": {"uses": [{"resource": "orders", "access": "producer"}, {"resource": "orders", "access": "consumer"}]}},
+  "seams": {"Ledger": {"provider": "billing", "callers": ["billing"]}},
+  "resources": {"db": {"type": "db.sql", "variant": "postgres", "version": "16"}, "orders": {"type": "queue"}},
+  "targets": {"cloud": {"runtime": "aws", "default_composition": "cloud-managed", "entries": {"web": "external", "billing": "external", "task_delivery": "external"}, "seams": {"Ledger": "inproc"}}}
+}

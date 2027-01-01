@@ -1,0 +1,8 @@
+name: shop
+resources:
+  r: {type: db.sql, database: shop}
+targets:
+  local:
+    runtime: docker-compose
+    composition:
+      r: {mode: cloud-managed, kind: postgres}

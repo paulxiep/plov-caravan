@@ -1,0 +1,8 @@
+first: &first { a: 1, b: 1 }
+second: &second
+  <<: { c: 2, d: 2 }
+  b: 2
+  c: 3
+both:
+  d: 4
+  <<: [*first, *second]

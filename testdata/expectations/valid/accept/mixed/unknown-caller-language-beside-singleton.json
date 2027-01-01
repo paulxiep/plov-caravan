@@ -1,0 +1,17 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "definition.language-required", "pointer": "/entries/api", "severity": "error", "target": "cloud"}
+      ],
+      "rules_without_source": null,
+      "refusals": [
+        {"code": "target.singleton", "pointer": "/entries/api/singleton", "severity": "error", "target": "cloud"}
+      ],
+      "refusals_without_source": null
+    }
+  ]
+}

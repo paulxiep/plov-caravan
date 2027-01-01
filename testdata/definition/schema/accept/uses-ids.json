@@ -1,0 +1,37 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {
+      "uses": [
+        "db",
+        "jobs",
+        "files",
+        "sessions",
+        "index"
+      ]
+    }
+  },
+  "resources": {
+    "db": {
+      "type": "db.sql"
+    },
+    "jobs": {
+      "type": "queue"
+    },
+    "files": {
+      "type": "bucket"
+    },
+    "sessions": {
+      "type": "cache"
+    },
+    "index": {
+      "type": "search"
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose"
+    }
+  }
+}

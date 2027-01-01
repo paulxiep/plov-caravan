@@ -1,0 +1,24 @@
+services:
+  one:
+    image: example/one:1
+    deploy: { replicas: 1 }
+  two:
+    image: example/two:1
+    deploy: { replicas: 2 }
+  variable:
+    image: example/variable:1
+    deploy: { replicas: "${REPLICAS}" }
+  global:
+    image: example/global:1
+    deploy: { mode: global }
+  extended:
+    image: example/extended:1
+    extends: one
+    deploy: { replicas: 1 }
+  settled:
+    image: example/settled:1
+    extends: one
+    scale: 1
+    deploy: { mode: replicated, replicas: 1 }
+  unstated:
+    image: example/unstated:1

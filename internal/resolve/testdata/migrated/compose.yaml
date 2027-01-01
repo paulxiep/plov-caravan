@@ -1,0 +1,8 @@
+# The service of the entry in the two definitions beside this file. It holds what they
+# stated about the image and the environment file before the format had a version.
+services:
+  processing:
+    build:
+      context: .
+      dockerfile: services/processing/Dockerfile
+    env_file: .env

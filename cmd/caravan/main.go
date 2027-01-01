@@ -1,24 +1,11 @@
-// Package main is the caravan CLI entry point.
+// Package main is the caravan command.
 //
-// caravan is an application-definition compiler that emits Terraform/HCL
-// (cloud targets) or docker-compose (local targets) from a single
-// caravan.yaml. See docs/poc_yaml_spec.md for the yaml shape and
-// docs/development_plan.md for milestone scope.
-//
-// Subcommands at M0:
-//
-//	caravan check    [--config=path]                 phases 1–2; exit 1 on schema errors
-//	caravan spec     [--config=path] [--target=name] phases 1–3 (or 1–4 with --target); JSON to stdout
-//	caravan compile  --target=name [--config=path]   phases 1–4 + placeholder files in <output_dir>/<target>/generated/ (yaml `output_dir:`, default `caravan-out/`)
-//	caravan wagons   [--json] [--exclude dir]... [dir...] the wagons the source declares; the format is wire/wagons.md
-//	caravan --version | -v                           print version
-//
-// M1 fills the Emit phase for the docker-compose override target.
+// Its commands that look at a definition go through examine, in project.go. "caravan compile",
+// "up" and "down" are not available in this build: main answers for them before a file is
+// opened. What they did is kept here and in up.go, where only tests reach it.
 package main
 
 import (
-	"encoding/json"
-	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,24 +18,39 @@ import (
 
 const version = "0.0.0-pre-scoping"
 
+const mainUsage = `caravan checks the definition of a backend and shows what each target gets
+
+Usage: caravan <command> [options]
+
+Commands:
+  validate   check a definition, its compose file and its source tree
+  check      the same as validate
+  spec       print what one target gets, as JSON
+  wagons     list the wagons that the source declares
+  version    print the version
+  help       this help
+
+"caravan <command> --help" says more about validate, spec and wagons.
+
+Not available in this build: compile, up and down.
+
+Exit status: 0 on success, 1 when something is wrong, 2 when the command line is invalid.
+`
+
 func main() {
 	if len(os.Args) < 2 {
 		usage(os.Stderr)
 		os.Exit(2)
 	}
 	switch os.Args[1] {
-	case "check":
-		os.Exit(runCheck(os.Args[2:]))
+	case "validate", "check":
+		os.Exit(runValidate(os.Args[2:], os.Stdout, os.Stderr))
 	case "spec":
-		os.Exit(runSpec(os.Args[2:]))
-	case "compile":
-		os.Exit(runCompile(os.Args[2:]))
-	case "up":
-		os.Exit(runUp(os.Args[2:]))
+		os.Exit(runSpec(os.Args[2:], os.Stdout, os.Stderr))
 	case "wagons":
 		os.Exit(runWagons(os.Args[2:], os.Stdout, os.Stderr))
-	case "down":
-		os.Exit(runDown(os.Args[2:]))
+	case "compile", "up", "down":
+		os.Exit(runUnavailable(os.Args[1], os.Stderr))
 	case "--version", "-v", "version":
 		fmt.Println("caravan", version)
 	case "--help", "-h", "help":
@@ -61,100 +63,7 @@ func main() {
 }
 
 func usage(w *os.File) {
-	fmt.Fprintln(w, `caravan — application-definition compiler
-
-Subcommands:
-  check    [--config=path]                 phases 1–2 (lex + parse); exit 1 on schema errors
-  spec     [--config=path] [--target=name] phases 1–3 (or 1–4 with --target); JSON Plan/ResolvedPlan to stdout
-  compile  [--target=name] [--config=path] phases 1–4 + write artifacts to <output_dir>/<target>/generated/ (default target from caravan.yaml's default_target)
-  up       [--target=name] [--config=path] ECR build/push + tofu init+apply on the on-disk HCL (Fargate targets only)
-  down     [--target=name] [--config=path] tofu destroy on the on-disk HCL (Fargate targets only)
-  wagons   [--json] [--exclude dir]... [dir...] list the wagons the source declares (see `+"`caravan wagons --help`"+`)
-
-Flags:
-  --config=PATH    path to caravan.yaml (default: ./caravan.yaml)
-  --target=NAME    target name from caravan.yaml
-  --json           emit JSON (default for `+"`spec`"+`)
-  -v, --version    print version
-  -h, --help       this help`)
-}
-
-// runCheck implements `caravan check`.
-func runCheck(args []string) int {
-	fs := flag.NewFlagSet("check", flag.ContinueOnError)
-	config := fs.String("config", "caravan.yaml", "path to caravan.yaml")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	plan, diag, err := compiler.CompileFile(*config)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	_, _ = diag.WriteTo(os.Stderr)
-	if diag.HasErrors() {
-		return 1
-	}
-	if plan == nil {
-		// Shouldn't happen if HasErrors is false, but defensive.
-		return 1
-	}
-	return 0
-}
-
-// runSpec implements `caravan spec`.
-func runSpec(args []string) int {
-	fs := flag.NewFlagSet("spec", flag.ContinueOnError)
-	config := fs.String("config", "caravan.yaml", "path to caravan.yaml")
-	target := fs.String("target", "", "target name (for phase 4 / peer-table resolution)")
-	asJSON := fs.Bool("json", true, "emit JSON")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if *target != "" {
-		rp, diag, err := compiler.CompileFileForTarget(*config, *target)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
-		_, _ = diag.WriteTo(os.Stderr)
-		if diag.HasErrors() {
-			return 1
-		}
-		return emitJSON(*asJSON, rp)
-	}
-	plan, diag, err := compiler.CompileFile(*config)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	_, _ = diag.WriteTo(os.Stderr)
-	if diag.HasErrors() {
-		return 1
-	}
-	return emitJSON(*asJSON, plan)
-}
-
-// runCompile implements `caravan compile [--target=NAME]`. When --target
-// is omitted, falls back to `default_target` from caravan.yaml (same
-// behavior as `docker compose` reading service from compose.yaml).
-func runCompile(args []string) int {
-	fs := flag.NewFlagSet("compile", flag.ContinueOnError)
-	config := fs.String("config", "caravan.yaml", "path to caravan.yaml")
-	target := fs.String("target", "", "target name (default: caravan.yaml's default_target)")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	resolved, err := resolveTargetName(*config, *target)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "caravan compile:", err)
-		return 2
-	}
-	_, _, wrote, code := compileAndEmit(*config, resolved)
-	for _, p := range wrote {
-		fmt.Fprintln(os.Stderr, "caravan compile: wrote", p)
-	}
-	return code
+	fmt.Fprint(w, mainUsage)
 }
 
 // resolveTargetName picks the target to operate on. Precedence:
@@ -367,20 +276,6 @@ func compileAndEmit(config, target string) (*compiler.ResolvedPlan, string, []st
 	}
 
 	return rp, outDir, wrote, 0
-}
-
-func emitJSON(asJSON bool, v any) int {
-	if !asJSON {
-		fmt.Fprintln(os.Stderr, "caravan: non-JSON output not implemented at M0; use --json")
-		return 2
-	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(v); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	return 0
 }
 
 // writeRustPeerCrates was the M2-original entry point that emitted a

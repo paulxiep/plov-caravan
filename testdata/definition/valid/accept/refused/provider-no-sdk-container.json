@@ -1,0 +1,7 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {"language": "kotlin"}},
+  "seams": {"Billing": {"callers": []}},
+  "targets": {"local": {"runtime": "docker-compose", "seams": {"Billing": "container"}}}
+}

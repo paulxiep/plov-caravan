@@ -1,8 +1,12 @@
 package diag
 
 import (
+	"encoding/json"
 	"errors"
-	"regexp"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -24,6 +28,31 @@ func TestSeverityString(t *testing.T) {
 	}
 	if SeverityError != 1 || SeverityWarning != 2 {
 		t.Errorf("severity values changed: %d, %d", SeverityError, SeverityWarning)
+	}
+}
+
+// TestSeverityFormats checks the exact text, since package fmt turns a panic in
+// String into text of its own.
+func TestSeverityFormats(t *testing.T) {
+	for _, tc := range []struct {
+		s             Severity
+		text, decimal string
+	}{
+		{SeverityWarning, "warning", "2"},
+		{0, "Severity(0)", "0"},
+		{7, "Severity(7)", "7"},
+		{-1, "Severity(-1)", "-1"},
+		{math.MaxInt, fmt.Sprintf("Severity(%d)", math.MaxInt), strconv.Itoa(math.MaxInt)},
+		{math.MinInt, fmt.Sprintf("Severity(%d)", math.MinInt), strconv.Itoa(math.MinInt)},
+	} {
+		got := []string{tc.s.String(), fmt.Sprintf("%v", tc.s), fmt.Sprintf("%s", tc.s), fmt.Sprintf("%q", tc.s), fmt.Sprintf("%d", tc.s)}
+		want := []string{tc.text, tc.text, tc.text, strconv.Quote(tc.text), tc.decimal}
+		if !slices.Equal(got, want) {
+			t.Errorf("Severity(%s): String, %%v, %%s, %%q, %%d = %q, want %q", tc.decimal, got, want)
+		}
+		if got, err := json.Marshal(tc.s); err != nil || string(got) != tc.decimal {
+			t.Errorf("Severity(%s): json.Marshal = %s, %v; want the number", tc.decimal, got, err)
+		}
 	}
 }
 
@@ -90,75 +119,6 @@ func appendInt(b []byte, n int) []byte {
 	return append(b, byte('0'+n%10))
 }
 
-func TestCatalog(t *testing.T) {
-	codes := Codes()
-	if len(codes) != 16 {
-		t.Fatalf("catalog has %d codes, want 16", len(codes))
-	}
-	shape := regexp.MustCompile(`^([a-z]+)\.[a-z]+(-[a-z]+)*$`)
-	areas := map[string]bool{}
-	for _, a := range Areas() {
-		areas[a] = true
-	}
-	seen := map[string]bool{}
-	for _, c := range codes {
-		name := c.String()
-		m := shape.FindStringSubmatch(name)
-		if m == nil {
-			t.Errorf("code %q is not <area>.<name>", name)
-			continue
-		}
-		if seen[name] {
-			t.Errorf("code %q is listed twice", name)
-		}
-		seen[name] = true
-		if !areas[m[1]] || c.Area() != m[1] {
-			t.Errorf("code %q: area %q (declared %q) is not in Areas()", name, m[1], c.Area())
-		}
-		if c.Severity() != SeverityError && c.Severity() != SeverityWarning {
-			t.Errorf("code %q has no severity", name)
-		}
-		if c.Meaning() == "" {
-			t.Errorf("code %q has no meaning", name)
-		}
-		if got, ok := Lookup(name); !ok || got != c {
-			t.Errorf("Lookup(%q) = %v, %v", name, got, ok)
-		}
-	}
-	if _, ok := Lookup("wagons.nope"); ok {
-		t.Error("Lookup of a code outside the catalog succeeded")
-	}
-	if _, ok := Lookup(""); ok {
-		t.Error("Lookup of the empty string succeeded")
-	}
-}
-
-func TestWagonsSeverities(t *testing.T) {
-	// Only wagons.marker-not-listed is a warning (contract table).
-	for _, c := range Codes() {
-		want := SeverityError
-		if c.String() == "wagons.marker-not-listed" {
-			want = SeverityWarning
-		}
-		if c.Severity() != want {
-			t.Errorf("%s: severity %v, want %v", c, c.Severity(), want)
-		}
-	}
-	wantOrder := []string{
-		"wagons.options-invalid", "wagons.root-unreadable", "wagons.path-unreadable",
-		"wagons.source-malformed", "wagons.marker-malformed", "wagons.marker-not-literal",
-		"wagons.marker-conflict", "wagons.name-invalid", "wagons.description-name",
-		"wagons.description-outside-scan", "wagons.description-missing",
-		"wagons.description-unreadable", "wagons.description-invalid",
-		"wagons.name-mismatch", "wagons.generated-stale", "wagons.marker-not-listed",
-	}
-	for i, c := range Codes() {
-		if c.String() != wantOrder[i] {
-			t.Errorf("catalog[%d] = %s, want %s", i, c, wantOrder[i])
-		}
-	}
-}
-
 func TestNew(t *testing.T) {
 	d := New(WagonsMarkerNotListed, "m")
 	if d != (Diagnostic{Severity: SeverityWarning, Code: "wagons.marker-not-listed", Message: "m"}) {
@@ -167,6 +127,22 @@ func TestNew(t *testing.T) {
 	z := New(Code{}, "m")
 	if z.Code != "" || z.Severity != SeverityError {
 		t.Errorf("New(zero) = %+v", z)
+	}
+}
+
+// TestNewReserved takes a retired code from the catalog by a name the source checks
+// cannot see.
+func TestNewReserved(t *testing.T) {
+	old := catalog
+	t.Cleanup(func() { catalog = old })
+	catalog = append(slices.Clone(old), reserved(entry("definition", "retired", SeverityWarning, "m")))
+	name := strings.Join([]string{"definition", "retired"}, ".")
+	c, ok := Lookup(name)
+	if !ok || !c.Reserved() || c.String() != name || !slices.Contains(Codes(), c) {
+		t.Fatalf("Lookup(%q) = %v, %v; want the reserved entry, which Codes lists too", name, c, ok)
+	}
+	if d, want := New(c, "text"), New(Code{}, "text"); d != want || d != (Diagnostic{Severity: SeverityError, Message: "text"}) {
+		t.Errorf("New(reserved) = %+v, want what the zero Code gives, %+v", d, want)
 	}
 }
 

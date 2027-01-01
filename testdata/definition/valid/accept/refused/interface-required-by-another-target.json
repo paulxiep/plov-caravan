@@ -1,0 +1,7 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {"path": "../app", "language": "rust"}, "worker": {"path": "../app", "language": "rust"}, "processing": {"path": "../app", "language": "kotlin"}},
+  "seams": {"Billing": {"provider": "worker", "callers": ["api", "processing"], "interface": "billing.interface.json"}},
+  "targets": {"local": {"runtime": "docker-compose", "entries": {"api": "container", "worker": "container"}, "seams": {"Billing": "container"}}, "staging": {"runtime": "docker-compose", "seams": {"Billing": "container"}}}
+}

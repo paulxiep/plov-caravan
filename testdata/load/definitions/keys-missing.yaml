@@ -1,0 +1,9 @@
+# The root lacks a key, and so does a resource.
+
+caravan: "0.1"
+name: shop
+entries:
+  api: {}
+resources:
+  files:
+    public_read: true

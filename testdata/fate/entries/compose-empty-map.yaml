@@ -1,0 +1,12 @@
+name: shop
+entries:
+  api:
+    uses: [hits]
+  worker:
+    uses: [hits]
+resources:
+  hits: {type: cache}
+targets:
+  local:
+    runtime: docker-compose
+    entries: {}

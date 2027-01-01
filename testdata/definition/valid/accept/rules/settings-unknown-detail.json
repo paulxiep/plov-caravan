@@ -1,0 +1,7 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {}},
+  "resources": {"orders": {"type": "queue", "settings": {"host": "ORDERS_HOST"}}},
+  "targets": {"local": {"runtime": "docker-compose"}}
+}

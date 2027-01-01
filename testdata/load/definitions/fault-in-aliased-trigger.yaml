@@ -1,0 +1,10 @@
+caravan: "0.1"
+name: shop
+entries:
+  api:
+    triggers: &triggers
+      - http: { port: 0 }
+  worker:
+    triggers: *triggers
+targets:
+  local: { runtime: docker-compose }

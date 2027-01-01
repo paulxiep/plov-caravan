@@ -1,0 +1,9 @@
+services:
+  image: { image: 7 }
+  build: { build: [a] }
+  build_parts: { build: { context: [a], dockerfile: true, target: 2001-01-01, args: 7, additional_contexts: [shared, =a, { a: b }] } }
+  environment: { environment: { A: [b], "": c, 1: d } }
+  environment_list: { environment: [A: b, =c, "", 7] }
+  environment_text: { environment: A=b }
+  env_file: { env_file: 7 }
+  env_files: { env_file: [7, { required: true }, { path: a.env, required: 1 }] }

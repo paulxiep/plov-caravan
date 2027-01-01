@@ -1,0 +1,9 @@
+service "api" 2:3
+  key ports 3:5
+  port 80-80/tcp from ports 4:9
+  port 81-81/udp from ports 5:11
+  port not settled from ports 6:11
+  port not settled from ports 7:11
+  port 84-84/tcp from ports 8:9
+    only 0 false, open true variable
+  replicas not stated 0 - 2:3

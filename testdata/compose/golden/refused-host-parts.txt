@@ -1,0 +1,15 @@
+3:18 compose.syntax "/services/api/ports/0"
+  what stands before the container port is not an address and a port of the host
+  hint: the short form is [ADDRESS:][PORT]:CONTAINER, where the address is an IP address, in brackets or not, and the port a number or a range
+3:28 compose.syntax "/services/api/ports/1"
+  what stands before the container port is not an address and a port of the host
+  hint: the short form is [ADDRESS:][PORT]:CONTAINER, where the address is an IP address, in brackets or not, and the port a number or a range
+3:47 compose.syntax "/services/api/ports/2"
+  what stands before the container port is not an address and a port of the host
+  hint: the short form is [ADDRESS:][PORT]:CONTAINER, where the address is an IP address, in brackets or not, and the port a number or a range
+3:66 compose.syntax "/services/api/ports/3"
+  what stands before the container port is not an address and a port of the host
+  hint: the short form is [ADDRESS:][PORT]:CONTAINER, where the address is an IP address, in brackets or not, and the port a number or a range
+3:79 compose.syntax "/services/api/ports/4"
+  what stands before the container port is not an address and a port of the host
+  hint: the short form is [ADDRESS:][PORT]:CONTAINER, where the address is an IP address, in brackets or not, and the port a number or a range

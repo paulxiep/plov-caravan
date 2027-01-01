@@ -1,0 +1,4 @@
+# One finding for the missing map.
+fate.default-changed	/targets/prod
+fate.dropped	/targets/prod/aws_profile
+fate.value-renamed	/targets/prod/runtime

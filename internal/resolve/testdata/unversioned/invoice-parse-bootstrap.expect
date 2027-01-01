@@ -1,0 +1,10 @@
+# What the rows find in the file of this name, in LF and in CRLF.
+fate.moved	/entries/processing/dockerfile
+fate.default-changed	/resources/invoice_db
+fate.dropped	/seams/LLMExtraction/dockerfile
+fate.dropped	/seams/LLMExtraction/env_file
+fate.dropped	/seams/LLMExtraction/impl
+fate.dropped	/seams/LLMExtraction/path
+fate.dropped	/seams/LLMExtraction/uses
+fate.renamed	/secrets/gemini_key/path
+fate.renamed	/targets/dev-rabbitmq-flip/composition/invoice_queue/kind

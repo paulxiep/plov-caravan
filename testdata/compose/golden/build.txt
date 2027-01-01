@@ -1,0 +1,36 @@
+service "short" 2:3
+  key build 2:12
+  build context 2:12
+    context "./app" literal true 2:12
+  replicas not stated 0 - 2:3
+service "long" 3:3
+  key build 4:5
+  build map 4:5
+    context "${ROOT:-.}" literal false 5:7
+    dockerfile "docker/Dockerfile" literal true 6:7
+    target "run$$time" literal false 7:7
+    additional context "shared" "../shared" literal true 8:30
+    additional context "base" "docker-image://alpine" literal true 8:49
+    arg "VERSION" 10:9
+    arg "TOKEN" 11:9
+    arg "BARE" 12:9
+    arg "ANYTHING" 13:9
+  replicas not stated 0 - 3:3
+service "lists" 15:3
+  key build 16:5
+  build map 16:5
+    additional context "shared" "../shared" literal true 17:29
+    additional context "query" "a=b" literal true 17:47
+    additional context "" "${NAME}=x" literal false 17:60
+    arg "VERSION" 18:14
+    arg "BARE" 18:25
+    arg "" 18:31
+    arg "NESTED" 18:44
+  replicas not stated 0 - 15:3
+service "image" 19:3
+  key image 19:12
+  image "registry.example:5000/shop:${TAG:-latest}" literal false 19:12
+  replicas not stated 0 - 19:3
+service "empty" 20:3
+  key build 20:12
+  replicas not stated 0 - 20:3

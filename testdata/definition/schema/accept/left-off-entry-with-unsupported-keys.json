@@ -1,0 +1,7 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {}, "worker": {"uses": [{"resource": "jobs", "access": "producer"}], "triggers": [{"cron": {"schedule": "0 3 * * *", "path": "/tick"}}, {"queue": {"from": "jobs", "batch": 100}}]}},
+  "resources": {"jobs": {"type": "queue"}},
+  "targets": {"local": {"runtime": "docker-compose", "entries": {"api": "container"}}}
+}

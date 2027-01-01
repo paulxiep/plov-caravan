@@ -1,0 +1,7 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {}, "worker": {"language": "rust", "singleton": true, "triggers": [{"http": {}}, {"cron": {"schedule": "0 3 * * *", "path": "/tick"}}]}},
+  "seams": {"Billing": {"provider": "worker", "callers": []}},
+  "targets": {"cloud": {"runtime": "aws", "region": "eu-west-1", "backend": {"bucket": "shop-state", "lock_table": "shop-locks"}, "entries": {"api": "container"}, "seams": {"Billing": "container"}}}
+}

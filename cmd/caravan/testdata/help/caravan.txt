@@ -1,0 +1,17 @@
+caravan checks the definition of a backend and shows what each target gets
+
+Usage: caravan <command> [options]
+
+Commands:
+  validate   check a definition, its compose file and its source tree
+  check      the same as validate
+  spec       print what one target gets, as JSON
+  wagons     list the wagons that the source declares
+  version    print the version
+  help       this help
+
+"caravan <command> --help" says more about validate, spec and wagons.
+
+Not available in this build: compile, up and down.
+
+Exit status: 0 on success, 1 when something is wrong, 2 when the command line is invalid.

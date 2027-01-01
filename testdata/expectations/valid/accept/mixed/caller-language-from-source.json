@@ -1,0 +1,20 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "go",
+      "reads": ["."],
+      "rules": [],
+      "rules_without_source": [
+        {"code": "definition.language-required", "pointer": "/entries/api", "severity": "error", "target": "cloud"}
+      ],
+      "refusals": [
+        {"code": "target.across-code-sets", "pointer": "/targets/cloud/seams/Billing", "severity": "error", "target": "cloud"},
+        {"code": "target.function-caller", "pointer": "/targets/cloud/seams/Billing", "severity": "error", "target": "cloud"}
+      ],
+      "refusals_without_source": [
+        {"code": "target.across-code-sets", "pointer": "/targets/cloud/seams/Billing", "severity": "error", "target": "cloud"}
+      ]
+    }
+  ]
+}

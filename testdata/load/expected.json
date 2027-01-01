@@ -1,0 +1,598 @@
+{
+  "accept/alias-used-twice.json": {"version": "absent", "findings": []},
+  "accept/alias-used-twice.yaml": {"version": "absent", "findings": []},
+  "accept/batch-with-point.json": {"version": "absent", "findings": []},
+  "accept/batch-with-point.yaml": {"version": "absent", "findings": []},
+  "accept/block-text.json": {"version": "absent", "findings": []},
+  "accept/block-text.yaml": {"version": "absent", "findings": []},
+  "accept/escaped-slash.json": {"version": "absent", "findings": []},
+  "accept/escaped-slash.yaml": {"version": "absent", "findings": []},
+  "accept/merge-key-in-quotes.json": {"version": "absent", "findings": []},
+  "accept/merge-key-in-quotes.yaml": {"version": "absent", "findings": []},
+  "accept/merge-key.json": {"version": "absent", "findings": []},
+  "accept/merge-key.yaml": {"version": "absent", "findings": []},
+  "accept/merge-list.json": {"version": "absent", "findings": []},
+  "accept/merge-list.yaml": {"version": "absent", "findings": []},
+  "accept/number-digits-kept.json": {"version": "absent", "findings": []},
+  "accept/number-digits-kept.yaml": {"version": "absent", "findings": []},
+  "accept/number-forms.json": {"version": "absent", "findings": []},
+  "accept/number-forms.yaml": {"version": "absent", "findings": []},
+  "accept/one-document-with-markers.json": {"version": "absent", "findings": []},
+  "accept/one-document-with-markers.yaml": {"version": "absent", "findings": []},
+  "accept/plain-words.json": {"version": "absent", "findings": []},
+  "accept/plain-words.yaml": {"version": "absent", "findings": []},
+  "accept/positions.json": {"version": "current", "findings": []},
+  "accept/positions.yaml": {"version": "current", "findings": []},
+  "accept/surrogate-pair.json": {"version": "absent", "findings": []},
+  "accept/surrogate-pair.yaml": {"version": "absent", "findings": []},
+  "bytes/byte-order-mark-inside.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 2, "column": 1,
+     "message": "a byte-order mark stands here, which most editors do not show",
+     "hint": "remove it, or write it as an escape in double quotes: \"\\ufeff\""}
+  ]},
+  "bytes/byte-order-mark.json": {"version": "absent", "findings": []},
+  "bytes/byte-order-mark.yaml": {"version": "absent", "findings": []},
+  "bytes/carriage-return.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 1, "column": 11,
+     "message": "a carriage return stands here with no line feed after it",
+     "hint": "end the line with a line feed, or write the character as \\r in double quotes"}
+  ]},
+  "bytes/delete.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 1, "column": 8,
+     "message": "the control character U+007F stands here",
+     "hint": "remove it, or write it as an escape in double quotes: \"\\u007f\""}
+  ]},
+  "bytes/invalid-utf-8.json": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 1, "column": 12,
+     "message": "the file is not UTF-8 text here",
+     "hint": "save the file as UTF-8"}
+  ]},
+  "bytes/invalid-utf-8.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 2, "column": 13,
+     "message": "the file is not UTF-8 text here",
+     "hint": "save the file as UTF-8"}
+  ]},
+  "bytes/line-ends-of-windows.yaml": {"version": "absent", "findings": []},
+  "bytes/line-separator.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 1, "column": 9,
+     "message": "the line separator U+2028 stands here",
+     "hint": "remove it, or write it as an escape in double quotes: \"\\u2028\""}
+  ]},
+  "bytes/line-separators.json": {"version": "absent", "findings": []},
+  "bytes/next-line.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 1, "column": 9,
+     "message": "the line separator U+0085 stands here",
+     "hint": "remove it, or write it as an escape in double quotes: \"\\u0085\""}
+  ]},
+  "bytes/nul-byte.json": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 1, "column": 12,
+     "message": "the control character U+0000 stands here",
+     "hint": "remove it, or write it as an escape in double quotes: \"\\u0000\""}
+  ]},
+  "bytes/nul-byte.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 2, "column": 13,
+     "message": "the control character U+0000 stands here",
+     "hint": "remove it, or write it as an escape in double quotes: \"\\u0000\""}
+  ]},
+  "bytes/paragraph-separator.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 1, "column": 9,
+     "message": "the line separator U+2029 stands here",
+     "hint": "remove it, or write it as an escape in double quotes: \"\\u2029\""}
+  ]},
+  "bytes/second-byte-order-mark.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 1, "column": 1,
+     "message": "a byte-order mark stands here, which most editors do not show",
+     "hint": "remove it, or write it as an escape in double quotes: \"\\ufeff\""}
+  ]},
+  "definitions/batch-not-whole.json": {"version": "current", "findings": [
+    {"code": "definition.wrong-type", "pointer": "/entries/worker/triggers/0/queue/batch", "line": 5, "column": 56,
+     "message": "\"queue.batch\" of trigger 1 of the entry \"worker\" must be a whole number from 1 to 100, not the number 1.000000000000000001",
+     "hint": "write a whole number from 1 to 100"}
+  ]},
+  "definitions/batch-not-whole.yaml": {"version": "current", "findings": [
+    {"code": "definition.wrong-type", "pointer": "/entries/worker/triggers/0/queue/batch", "line": 6, "column": 30,
+     "message": "\"queue.batch\" of trigger 1 of the entry \"worker\" must be a whole number from 1 to 100, not the number 1.000000000000000001",
+     "hint": "write a whole number from 1 to 100"}
+  ]},
+  "definitions/declined-value.yaml": {"version": "current", "findings": [
+    {"code": "definition.declined", "pointer": "/resources/model/type", "line": 6, "column": 12,
+     "message": "the resource type \"llm\" is not supported by Caravan",
+     "hint": "a model is not a resource: an entry calls it from its own code"}
+  ]},
+  "definitions/fault-in-aliased-scalar.yaml": {"version": "current", "findings": [
+    {"code": "definition.invalid-value", "pointer": "/resources/jobs/retention", "line": 6, "column": 24,
+     "message": "\"retention\" of the resource \"jobs\" does not take the value it has: a duration is a whole number above 0 and one of the units s, m, h and d",
+     "hint": "a duration is a whole number above 0 and one of the units s, m, h and d; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
+    {"code": "definition.invalid-value", "pointer": "/resources/mail/retention", "line": 6, "column": 35,
+     "message": "\"retention\" of the resource \"mail\" does not take the value it has: a duration is a whole number above 0 and one of the units s, m, h and d",
+     "hint": "a duration is a whole number above 0 and one of the units s, m, h and d; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "definitions/fault-in-aliased-trigger.yaml": {"version": "current", "findings": [
+    {"code": "definition.invalid-value", "pointer": "/entries/api/triggers/0/http/port", "line": 6, "column": 17,
+     "message": "\"http.port\" of trigger 1 of the entry \"api\" does not take the value it has: it must be a whole number from 1 to 65535",
+     "hint": "this place takes a whole number from 1 to 65535; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
+    {"code": "definition.invalid-value", "pointer": "/entries/worker/triggers/0/http/port", "line": 6, "column": 17,
+     "message": "\"http.port\" of trigger 1 of the entry \"worker\" does not take the value it has: it must be a whole number from 1 to 65535",
+     "hint": "this place takes a whole number from 1 to 65535; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "definitions/fault-in-the-text.yaml": {"version": "current", "findings": [
+    {"code": "definition.duplicate-key", "pointer": "/name", "line": 3, "column": 1,
+     "message": "the key \"name\" is already written on line 2",
+     "hint": "remove one of the two"}
+  ]},
+  "definitions/key-missing-from-aliased-map.yaml": {"version": "current", "findings": [
+    {"code": "definition.missing-key", "pointer": "/entries/api/triggers/0/queue", "line": 6, "column": 9,
+     "message": "the key \"from\" is missing from \"queue\" of trigger 1 of the entry \"api\"",
+     "hint": "the key \"from\" is required here: the id of the queue; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
+    {"code": "definition.missing-key", "pointer": "/entries/worker/triggers/0/queue", "line": 6, "column": 16,
+     "message": "the key \"from\" is missing from \"queue\" of trigger 1 of the entry \"worker\"",
+     "hint": "the key \"from\" is required here: the id of the queue; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "definitions/keys-missing.yaml": {"version": "current", "findings": [
+    {"code": "definition.missing-key", "pointer": "", "line": 3, "column": 1,
+     "message": "the key \"targets\" is missing from the definition",
+     "hint": "add \"targets\": the places the backend runs in, by id"},
+    {"code": "definition.missing-key", "pointer": "/resources/files", "line": 8, "column": 3,
+     "message": "the key \"type\" is missing from the resource \"files\"",
+     "hint": "add \"type\": \"db.sql\", \"queue\", \"bucket\", \"cache\", \"kv\" or \"search\": \"volume\" needs another change with it"}
+  ]},
+  "definitions/keys-of-a-later-version.yaml": {"version": "current", "findings": [
+    {"code": "definition.later-version", "pointer": "/entries/api/triggers/0/http/public", "line": 7, "column": 11,
+     "message": "the key \"public\" of an http trigger belongs to a later version of the format",
+     "hint": "remove it: this version of the format does not have it"},
+    {"code": "definition.later-version", "pointer": "/entries/api/triggers/0/http/domain", "line": 8, "column": 11,
+     "message": "the key \"domain\" of an http trigger belongs to a later version of the format",
+     "hint": "remove it: this version of the format does not have it"},
+    {"code": "definition.later-version", "pointer": "/entries/api/triggers/0/http/health", "line": 9, "column": 11,
+     "message": "the key \"health\" of an http trigger belongs to a later version of the format",
+     "hint": "remove it: this version of the format does not have it"},
+    {"code": "definition.later-version", "pointer": "/entries/api/triggers/0/http/websockets", "line": 10, "column": 11,
+     "message": "the key \"websockets\" of an http trigger belongs to a later version of the format",
+     "hint": "remove it: this version of the format does not have it"},
+    {"code": "definition.later-version", "pointer": "/targets/local/dns_zone", "line": 14, "column": 5,
+     "message": "the key \"dns_zone\" of a target belongs to a later version of the format",
+     "hint": "remove it: this version of the format does not have it"}
+  ]},
+  "definitions/misspelled-key.yaml": {"version": "current", "findings": [
+    {"code": "definition.unknown-key", "pointer": "/resources/jobs/retension", "line": 8, "column": 5,
+     "message": "unknown key \"retension\" in the resource \"jobs\"",
+     "hint": "did you mean \"retention\"?"}
+  ]},
+  "definitions/names-of-another-place.yaml": {"version": "current", "findings": [
+    {"code": "definition.invalid-value", "pointer": "/targets/cloud/runtime", "line": 9, "column": 5,
+     "message": "\"runtime\" of the target \"cloud\" cannot be \"fargate\": it takes \"docker-compose\" or \"aws\"",
+     "hint": "write \"aws\""},
+    {"code": "definition.invalid-value", "pointer": "/targets/cloud/seams/Billing", "line": 10, "column": 14,
+     "message": "the placement of the wagon \"Billing\" on the target \"cloud\" cannot be \"lambda\": it takes \"inproc\", \"container\", \"function\" or \"external\"",
+     "hint": "write \"function\""}
+  ]},
+  "definitions/reserved-values.yaml": {"version": "current", "findings": [
+    {"code": "definition.reserved", "pointer": "/entries/worker/triggers/0/stream", "line": 8, "column": 9,
+     "message": "the trigger \"stream\" is reserved: no version of the format reads it yet",
+     "hint": "the keys here are \"cron\", \"http\" and \"queue\""},
+    {"code": "definition.reserved", "pointer": "/resources/events/type", "line": 10, "column": 13,
+     "message": "the resource type \"stream\" is reserved: no version of the format reads it yet",
+     "hint": "write \"db.sql\", \"queue\", \"bucket\", \"cache\", \"kv\" or \"search\": \"volume\" needs another change with it"},
+    {"code": "definition.reserved", "pointer": "/resources/db/composition", "line": 11, "column": 23,
+     "message": "the composition \"by-id\" is reserved: no version of the format reads it yet",
+     "hint": "write \"oss-local\" or \"cloud-managed\""},
+    {"code": "definition.reserved", "pointer": "/targets/local/default_composition", "line": 16, "column": 5,
+     "message": "the composition \"by-id\" is reserved: no version of the format reads it yet",
+     "hint": "write \"oss-local\" or \"cloud-managed\""},
+    {"code": "definition.reserved", "pointer": "/targets/local/composition/db", "line": 18, "column": 7,
+     "message": "the composition \"by-id\" is reserved: no version of the format reads it yet",
+     "hint": "write \"oss-local\" or \"cloud-managed\""},
+    {"code": "definition.reserved", "pointer": "/targets/local/composition/files/mode", "line": 19, "column": 16,
+     "message": "the composition \"by-id\" is reserved: no version of the format reads it yet",
+     "hint": "write \"oss-local\" or \"cloud-managed\""},
+    {"code": "definition.reserved", "pointer": "/targets/local/entries/api", "line": 21, "column": 7,
+     "message": "the placement \"lambda\" for an entry is reserved: no version of the format reads it yet",
+     "hint": "write \"container\" or \"external\""},
+    {"code": "definition.reserved", "pointer": "/targets/local/entries/resize", "line": 22, "column": 7,
+     "message": "the placement \"function\" for an entry is reserved: no version of the format reads it yet",
+     "hint": "write \"container\" or \"external\""},
+    {"code": "definition.reserved", "pointer": "/targets/local/entries/worker", "line": 23, "column": 7,
+     "message": "the placement \"batch\" for an entry is reserved: no version of the format reads it yet",
+     "hint": "write \"container\" or \"external\""}
+  ]},
+  "definitions/shop.json": {"version": "current", "findings": []},
+  "definitions/shop.yaml": {"version": "current", "findings": []},
+  "definitions/singleton-in-two-cases.json": {"version": "current", "findings": [
+    {"code": "definition.unknown-key", "pointer": "/entries/api/Singleton", "line": 5, "column": 32,
+     "message": "unknown key \"Singleton\" in the entry \"api\"",
+     "hint": "remove it: \"singleton\" is there as well"}
+  ]},
+  "definitions/singleton-in-two-cases.yaml": {"version": "current", "findings": [
+    {"code": "definition.unknown-key", "pointer": "/entries/api/Singleton", "line": 4, "column": 27,
+     "message": "unknown key \"Singleton\" in the entry \"api\"",
+     "hint": "remove it: \"singleton\" is there as well"}
+  ]},
+  "definitions/two-faults-in-one-map.yaml": {"version": "current", "findings": [
+    {"code": "definition.invalid-value", "pointer": "/entries/api/path", "line": 4, "column": 10,
+     "message": "\"path\" of the entry \"api\" cannot be \"/srv/api\": a path is relative to the definition's directory and has \"/\" between its parts",
+     "hint": "write a path from the definition's directory, which is \".\""},
+    {"code": "definition.wrong-type", "pointer": "/entries/api/singleton", "line": 4, "column": 26,
+     "message": "\"singleton\" of the entry \"api\" must be true or false, not the text \"maybe\"",
+     "hint": "write true or false"}
+  ]},
+  "definitions/unknown-key-with-an-alias.yaml": {"version": "current", "findings": [
+    {"code": "definition.unknown-key", "pointer": "/resources/mail/retension", "line": 9, "column": 5,
+     "message": "unknown key \"retension\" in the resource \"mail\"",
+     "hint": "the keys here are \"composition\", \"database\", \"extensions\", \"max_message_bytes\", \"public_read\", \"retention\", \"settings\", \"size_gib\", \"type\", \"variant\" and \"version\"; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "definitions/value-missing.yaml": {"version": "current", "findings": [
+    {"code": "definition.wrong-type", "pointer": "/entries/api", "line": 4, "column": 3,
+     "message": "the entry \"api\" has no value: it must be a map",
+     "hint": "write {} to leave it empty"}
+  ]},
+  "definitions/version-absent.yaml": {"version": "absent", "findings": []},
+  "definitions/version-not-a-string.yaml": {"version": "not a string", "findings": [
+    {"code": "definition.version-not-string", "pointer": "/caravan", "line": 1, "column": 1,
+     "message": "the version is not a string",
+     "hint": "put it in quotes: \"0.1\""}
+  ]},
+  "definitions/version-other.yaml": {"version": "other", "findings": [
+    {"code": "definition.unsupported-version", "pointer": "/caravan", "line": 1, "column": 1,
+     "message": "this Caravan does not read version \"1.0\" of the definition",
+     "hint": "the version it reads is \"0.1\""}
+  ]},
+  "reject/comments-only.yaml": {"findings": [
+    {"code": "definition.empty", "pointer": "", "line": 0, "column": 0,
+     "message": "the file holds no definition",
+     "hint": "a definition is a map that states its version under the key \"caravan\", and the one this Caravan reads is \"0.1\""}
+  ]},
+  "reject/cyclic-alias.yaml": {"findings": [
+    {"code": "definition.alias-cycle", "pointer": "/resources", "line": 3, "column": 10,
+     "message": "the alias here stands inside the value it refers to",
+     "hint": "an alias stands for a value that is complete without it; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "reject/cyclic-merge.yaml": {"findings": [
+    {"code": "definition.alias-cycle", "pointer": "/orders/<<", "line": 2, "column": 3,
+     "message": "the alias here stands inside the value it refers to",
+     "hint": "an alias stands for a value that is complete without it; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "reject/date.yaml": {"findings": [
+    {"code": "definition.unsupported-value", "pointer": "/settings/SINCE", "line": 2, "column": 3,
+     "message": "a date stands here without quotes",
+     "hint": "put it in quotes"}
+  ]},
+  "reject/document-after-document-end.yaml": {"findings": [
+    {"code": "definition.multiple-documents", "pointer": "", "line": 4, "column": 1,
+     "message": "the file goes on after the end of its one document",
+     "hint": "keep the definition you want to use in this file as a single document"}
+  ]},
+  "reject/document-marker-at-the-end.yaml": {"findings": [
+    {"code": "definition.multiple-documents", "pointer": "", "line": 2, "column": 1,
+     "message": "the file goes on after the end of its one document",
+     "hint": "keep the definition you want to use in this file as a single document"}
+  ]},
+  "reject/duplicate-key-escaped.json": {"findings": [
+    {"code": "definition.duplicate-key", "pointer": "/resources/orders", "line": 2, "column": 30,
+     "message": "the key \"orders\" is already written on line 2",
+     "hint": "remove one of the two"}
+  ]},
+  "reject/duplicate-key-escaped.yaml": {"findings": [
+    {"code": "definition.duplicate-key", "pointer": "/resources/orders", "line": 3, "column": 3,
+     "message": "the key \"orders\" is already written on line 2",
+     "hint": "remove one of the two"}
+  ]},
+  "reject/duplicate-key-in-quotes.yaml": {"findings": [
+    {"code": "definition.duplicate-key", "pointer": "/resources/orders", "line": 3, "column": 3,
+     "message": "the key \"orders\" is already written on line 2",
+     "hint": "remove one of the two"}
+  ]},
+  "reject/duplicate-key.yaml": {"findings": [
+    {"code": "definition.duplicate-key", "pointer": "/resources/orders", "line": 3, "column": 3,
+     "message": "the key \"orders\" is already written on line 2",
+     "hint": "remove one of the two"}
+  ]},
+  "reject/empty-document-first.yaml": {"findings": [
+    {"code": "definition.multiple-documents", "pointer": "", "line": 3, "column": 1,
+     "message": "this \"---\" ends a document that holds nothing, and the file goes on after it",
+     "hint": "keep the definition you want to use in this file as a single document"}
+  ]},
+  "reject/empty.yaml": {"findings": [
+    {"code": "definition.empty", "pointer": "", "line": 0, "column": 0,
+     "message": "the file holds no definition",
+     "hint": "a definition is a map that states its version under the key \"caravan\", and the one this Caravan reads is \"0.1\""}
+  ]},
+  "reject/fault-after-the-version.yaml": {"version": "current", "findings": [
+    {"code": "definition.unsupported-value", "pointer": "/since", "line": 2, "column": 1,
+     "message": "a date stands here without quotes",
+     "hint": "put it in quotes"}
+  ]},
+  "reject/fault-in-aliased-value.yaml": {"findings": [
+    {"code": "definition.unsupported-value", "pointer": "/base", "line": 2, "column": 3,
+     "message": "the integer here has a zero as its first digit",
+     "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
+    {"code": "definition.unsupported-value", "pointer": "/web", "line": 2, "column": 3,
+     "message": "the integer here has a zero as its first digit",
+     "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
+    {"code": "definition.unsupported-value", "pointer": "/worker", "line": 2, "column": 3,
+     "message": "the integer here has a zero as its first digit",
+     "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
+    {"code": "definition.unsupported-value", "pointer": "/ports/0", "line": 6, "column": 9,
+     "message": "the integer here has a zero as its first digit",
+     "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
+    {"code": "definition.unsupported-value", "pointer": "/ports/1", "line": 6, "column": 9,
+     "message": "the integer here has a zero as its first digit",
+     "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "reject/fault-in-overridden-merge.yaml": {"findings": [
+    {"code": "definition.unsupported-value", "pointer": "/web", "line": 3, "column": 9,
+     "message": "the integer here has a zero as its first digit",
+     "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
+    {"code": "definition.unsupported-value", "pointer": "/worker", "line": 6, "column": 17,
+     "message": "the integer here has a zero as its first digit",
+     "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "reject/key-list.yaml": {"findings": [
+    {"code": "definition.key-not-string", "pointer": "/ports", "line": 2, "column": 5,
+     "message": "a list or a map stands here as a key",
+     "hint": "write a string as the key"}
+  ]},
+  "reject/key-number-by-alias.yaml": {"findings": [
+    {"code": "definition.key-not-string", "pointer": "/ports", "line": 3, "column": 3,
+     "message": "the key here is not a string",
+     "hint": "a key is a string; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "reject/key-number.yaml": {"findings": [
+    {"code": "definition.key-not-string", "pointer": "/ports/80", "line": 2, "column": 3,
+     "message": "the key 80 is not a string",
+     "hint": "put it in quotes: \"80\""}
+  ]},
+  "reject/leading-zero.yaml": {"findings": [
+    {"code": "definition.unsupported-value", "pointer": "/web/port", "line": 2, "column": 3,
+     "message": "the integer here has a zero as its first digit",
+     "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes"}
+  ]},
+  "reject/lone-low-surrogate.json": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 1, "column": 24,
+     "message": "the escape here is one half of a surrogate pair, which is not a character",
+     "hint": "an escape from \\ud800 to \\udbff stands directly before one from \\udc00 to \\udfff, and the two are one character"}
+  ]},
+  "reject/lone-surrogate.json": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 2, "column": 17,
+     "message": "the escape here is one half of a surrogate pair, which is not a character",
+     "hint": "an escape from \\ud800 to \\udbff stands directly before one from \\udc00 to \\udfff, and the two are one character"}
+  ]},
+  "reject/many-aliases.yaml": {"findings": [
+    {"code": "definition.too-large", "pointer": "/a6/0/3/3/7/2/0", "line": 7, "column": 10,
+     "message": "the file holds more than 100,000 values, with each use of an alias counted",
+     "hint": "make the file smaller, or use its aliases fewer times"}
+  ]},
+  "reject/merge-item-not-a-map.yaml": {"findings": [
+    {"code": "definition.merge-invalid", "pointer": "/orders/<<", "line": 3, "column": 15,
+     "message": "the value of << is not a map or a list of maps",
+     "hint": "<< takes a map, an alias of one, or a list of these; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "reject/merge-key-twice-with-faults.yaml": {"findings": [
+    {"code": "definition.duplicate-key", "pointer": "/both/<<", "line": 4, "column": 3,
+     "message": "the key \"<<\" is already written on line 3",
+     "hint": "a map has at most one key <<, and its value can be a list of maps; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
+    {"code": "definition.unsupported-value", "pointer": "/both", "line": 4, "column": 9,
+     "message": "the integer here has a zero as its first digit",
+     "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"},
+    {"code": "definition.unsupported-value", "pointer": "/both", "line": 4, "column": 28,
+     "message": "the integer here has a zero as its first digit",
+     "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "reject/merge-key-twice.yaml": {"findings": [
+    {"code": "definition.duplicate-key", "pointer": "/both/<<", "line": 5, "column": 3,
+     "message": "the key \"<<\" is already written on line 4",
+     "hint": "a map has at most one key <<, and its value can be a list of maps; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "reject/merge-not-a-map.yaml": {"findings": [
+    {"code": "definition.merge-invalid", "pointer": "/orders/<<", "line": 2, "column": 3,
+     "message": "the value of << is not a map or a list of maps",
+     "hint": "<< takes a map, an alias of one, or a list of these; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "reject/not-finite.yaml": {"findings": [
+    {"code": "definition.unsupported-value", "pointer": "/batch", "line": 1, "column": 1,
+     "message": "the number here is not finite",
+     "hint": "put it in quotes if it is text"}
+  ]},
+  "reject/null.json": {"findings": [
+    {"code": "definition.empty", "pointer": "", "line": 0, "column": 0,
+     "message": "the file holds no definition",
+     "hint": "a definition is a map that states its version under the key \"caravan\", and the one this Caravan reads is \"0.1\""}
+  ]},
+  "reject/null.yaml": {"findings": [
+    {"code": "definition.empty", "pointer": "", "line": 0, "column": 0,
+     "message": "the file holds no definition",
+     "hint": "a definition is a map that states its version under the key \"caravan\", and the one this Caravan reads is \"0.1\""}
+  ]},
+  "reject/number-too-large.json": {"findings": [
+    {"code": "definition.unsupported-value", "pointer": "/batch", "line": 1, "column": 2,
+     "message": "the number here is too large",
+     "hint": "put it in quotes if it is text"}
+  ]},
+  "reject/number-too-large.yaml": {"findings": [
+    {"code": "definition.unsupported-value", "pointer": "/batch", "line": 1, "column": 1,
+     "message": "the number here is too large",
+     "hint": "put it in quotes if it is text"}
+  ]},
+  "reject/number-too-small.json": {"findings": [
+    {"code": "definition.unsupported-value", "pointer": "/batch", "line": 1, "column": 2,
+     "message": "the number here is too close to zero",
+     "hint": "put it in quotes if it is text"}
+  ]},
+  "reject/root-list.json": {"findings": [
+    {"code": "definition.wrong-type", "pointer": "", "line": 1, "column": 1,
+     "message": "the definition must be a map, not a list",
+     "hint": "write it as a map, with each key and its value"}
+  ]},
+  "reject/root-list.yaml": {"findings": [
+    {"code": "definition.wrong-type", "pointer": "", "line": 2, "column": 1,
+     "message": "the definition must be a map, not a list",
+     "hint": "write it as a map, with each key and its value"}
+  ]},
+  "reject/root-scalar.json": {"findings": [
+    {"code": "definition.wrong-type", "pointer": "", "line": 1, "column": 1,
+     "message": "the definition must be a map, not a number",
+     "hint": "write it as a map, with each key and its value"}
+  ]},
+  "reject/root-scalar.yaml": {"findings": [
+    {"code": "definition.wrong-type", "pointer": "", "line": 1, "column": 1,
+     "message": "the definition must be a map, not a text",
+     "hint": "write it as a map, with each key and its value"}
+  ]},
+  "reject/second-document-not-valid.yaml": {"findings": [
+    {"code": "definition.multiple-documents", "pointer": "", "line": 2, "column": 1,
+     "message": "the file goes on after the end of its one document",
+     "hint": "keep the definition you want to use in this file as a single document"}
+  ]},
+  "reject/second-document.yaml": {"findings": [
+    {"code": "definition.multiple-documents", "pointer": "", "line": 2, "column": 1,
+     "message": "the file goes on after the end of its one document",
+     "hint": "keep the definition you want to use in this file as a single document"}
+  ]},
+  "reject/several-faults.yaml": {"findings": [
+    {"code": "definition.duplicate-key", "pointer": "/name", "line": 2, "column": 1,
+     "message": "the key \"name\" is already written on line 1",
+     "hint": "remove one of the two"},
+    {"code": "definition.unsupported-value", "pointer": "/web/port", "line": 3, "column": 8,
+     "message": "the integer here has a zero as its first digit",
+     "hint": "a decimal integer of more than one digit does not have a zero as its first digit, and text that looks like a number is in quotes"},
+    {"code": "definition.duplicate-key", "pointer": "/web/port", "line": 3, "column": 19,
+     "message": "the key \"port\" is already written on line 3",
+     "hint": "remove one of the two"},
+    {"code": "definition.unsupported-value", "pointer": "/since", "line": 4, "column": 1,
+     "message": "a date stands here without quotes",
+     "hint": "put it in quotes"}
+  ]},
+  "reject/syntax-in-a-block.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 5, "column": 3,
+     "message": "the file is not valid YAML: did not find expected key, in the map that begins on line 3"}
+  ]},
+  "reject/syntax-in-a-list.json": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 5, "column": 5,
+     "message": "the file is neither well-formed JSON nor YAML: did not find expected ',' or ']', in the list that begins on line 3"}
+  ]},
+  "reject/syntax-on-first-line.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 1, "column": 11,
+     "message": "the file is not valid YAML: mapping values are not allowed in this context"}
+  ]},
+  "reject/syntax.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 2, "column": 7,
+     "message": "the file is not valid YAML: found unexpected end of stream in what begins here"}
+  ]},
+  "reject/tag-after-anchor.yaml": {"findings": [
+    {"code": "definition.unsupported-value", "pointer": "/port", "line": 1, "column": 1,
+     "message": "a value may not have a YAML tag",
+     "hint": "keys and values are written without a tag, the word that starts with !; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "reject/tag-on-key-after-an-empty-value.yaml": {"findings": [
+    {"code": "definition.unsupported-value", "pointer": "/web", "line": 2, "column": 1,
+     "message": "a value may not have a YAML tag",
+     "hint": "keys and values are written without a tag, the word that starts with !"}
+  ]},
+  "reject/tag-on-key.yaml": {"findings": [
+    {"code": "definition.unsupported-value", "pointer": "/web", "line": 1, "column": 1,
+     "message": "a value may not have a YAML tag",
+     "hint": "keys and values are written without a tag, the word that starts with !"}
+  ]},
+  "reject/tag-on-map.yaml": {"findings": [
+    {"code": "definition.unsupported-value", "pointer": "/web", "line": 1, "column": 1,
+     "message": "a value may not have a YAML tag",
+     "hint": "keys and values are written without a tag, the word that starts with !"}
+  ]},
+  "reject/tag-on-merge-key.yaml": {"findings": [
+    {"code": "definition.unsupported-value", "pointer": "/orders/ignored", "line": 4, "column": 3,
+     "message": "a value may not have a YAML tag",
+     "hint": "keys and values are written without a tag, the word that starts with !; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "reject/tag-without-a-name.yaml": {"findings": [
+    {"code": "definition.unsupported-value", "pointer": "/ports/0", "line": 2, "column": 5,
+     "message": "a value may not have a YAML tag",
+     "hint": "keys and values are written without a tag, the word that starts with !; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "reject/tag.yaml": {"findings": [
+    {"code": "definition.unsupported-value", "pointer": "/name", "line": 1, "column": 1,
+     "message": "a value may not have a YAML tag",
+     "hint": "keys and values are written without a tag, the word that starts with !"}
+  ]},
+  "reject/text-after-document-end.yaml": {"findings": [
+    {"code": "definition.multiple-documents", "pointer": "", "line": 4, "column": 1,
+     "message": "the file goes on after the end of its one document",
+     "hint": "keep the definition you want to use in this file as a single document"}
+  ]},
+  "reject/text-after-flow-list.yaml": {"findings": [
+    {"code": "definition.multiple-documents", "pointer": "", "line": 1, "column": 8,
+     "message": "the file goes on after the end of its one document",
+     "hint": "keep the definition you want to use in this file as a single document"}
+  ]},
+  "reject/text-after-flow-map.yaml": {"findings": [
+    {"code": "definition.multiple-documents", "pointer": "", "line": 2, "column": 14,
+     "message": "the file goes on after the end of its one document",
+     "hint": "keep the definition you want to use in this file as a single document"}
+  ]},
+  "reject/text-after-object.json": {"findings": [
+    {"code": "definition.multiple-documents", "pointer": "", "line": 3, "column": 3,
+     "message": "the file goes on after the end of its one document",
+     "hint": "keep the definition you want to use in this file as a single document"}
+  ]},
+  "reject/too-deep-with-aliases.yaml": {"findings": [
+    {"code": "definition.too-deep", "pointer": "/whole/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0", "line": 1, "column": 52,
+     "message": "lists and maps are nested more than 64 levels deep here",
+     "hint": "a file has at most 64 levels, those that an alias brings in included; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "reject/too-deep.json": {"findings": [
+    {"code": "definition.too-deep", "pointer": "/a/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0", "line": 1, "column": 70,
+     "message": "lists and maps are nested more than 64 levels deep here",
+     "hint": "write what stands here with fewer levels"}
+  ]},
+  "reject/unfinished-map-after-a-document.yaml": {"findings": [
+    {"code": "definition.multiple-documents", "pointer": "", "line": 6, "column": 1,
+     "message": "the file goes on after the end of its one document",
+     "hint": "keep the definition you want to use in this file as a single document"}
+  ]},
+  "reject/unfinished-map-before-a-document.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 3, "column": 1,
+     "message": "the file is not valid YAML: did not find expected ',' or '}', in the map that begins on line 2"}
+  ]},
+  "reject/unknown-alias.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 2, "column": 7,
+     "message": "the file is not valid YAML: an alias stands here for an anchor that the file does not have before it",
+     "hint": "an alias stands for a value earlier in the file that has & and the same name before it; an anchor, an alias or a merge key is at, beside, around or inside this, so a change here may reach further than this place"}
+  ]},
+  "reject/yaml-1-2.yaml": {"findings": [
+    {"code": "definition.syntax", "pointer": "", "line": 2, "column": 1,
+     "message": "a %YAML line may only say 1.1, and this one says 1.2",
+     "hint": "a file needs no %YAML line, and the only one that is read is %YAML 1.1"}
+  ]},
+  "version/absent.json": {"version": "absent", "findings": []},
+  "version/absent.yaml": {"version": "absent", "findings": []},
+  "version/current.json": {"version": "current", "findings": []},
+  "version/current.yaml": {"version": "current", "findings": []},
+  "version/not-a-string.json": {"version": "not a string", "findings": [
+    {"code": "definition.version-not-string", "pointer": "/caravan", "line": 1, "column": 2,
+     "message": "the version is not a string",
+     "hint": "put it in quotes: \"0.1\""}
+  ]},
+  "version/not-a-string.yaml": {"version": "not a string", "findings": [
+    {"code": "definition.version-not-string", "pointer": "/caravan", "line": 1, "column": 1,
+     "message": "the version is not a string",
+     "hint": "put it in quotes: \"0.1\""}
+  ]},
+  "version/null.json": {"version": "not a string", "findings": [
+    {"code": "definition.version-not-string", "pointer": "/caravan", "line": 1, "column": 2,
+     "message": "the version is not a string",
+     "hint": "the version is a string, and the one this Caravan reads is \"0.1\""}
+  ]},
+  "version/null.yaml": {"version": "not a string", "findings": [
+    {"code": "definition.version-not-string", "pointer": "/caravan", "line": 1, "column": 1,
+     "message": "the version is not a string",
+     "hint": "the version is a string, and the one this Caravan reads is \"0.1\""}
+  ]},
+  "version/other.json": {"version": "other", "findings": [
+    {"code": "definition.unsupported-version", "pointer": "/caravan", "line": 3, "column": 3,
+     "message": "this Caravan does not read version \"0.2\" of the definition",
+     "hint": "the version it reads is \"0.1\""}
+  ]},
+  "version/other.yaml": {"version": "other", "findings": [
+    {"code": "definition.unsupported-version", "pointer": "/caravan", "line": 2, "column": 1,
+     "message": "this Caravan does not read version \"0.2\" of the definition",
+     "hint": "the version it reads is \"0.1\""}
+  ]}
+}

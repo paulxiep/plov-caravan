@@ -1,0 +1,3 @@
+uses: &uses [orders, files]
+web: *uses
+worker: *uses

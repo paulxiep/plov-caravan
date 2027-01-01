@@ -1,0 +1,3 @@
+# A key in shared text is not shown, so each pointer ends at the resource.
+fate.unknown-key	/resources/first
+fate.unknown-key	/resources/second

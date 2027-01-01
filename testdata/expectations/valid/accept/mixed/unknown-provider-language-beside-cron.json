@@ -1,0 +1,17 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "definition.language-required", "pointer": "/entries/api", "severity": "error", "target": "local"}
+      ],
+      "rules_without_source": null,
+      "refusals": [
+        {"code": "target.cron", "pointer": "/entries/api/triggers/0/cron", "severity": "error", "target": "local"}
+      ],
+      "refusals_without_source": null
+    }
+  ]
+}

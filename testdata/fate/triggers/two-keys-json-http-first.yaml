@@ -1,0 +1,5 @@
+{
+  "name": "shop",
+  "entries": {"api": {"uses": ["jobs"], "triggers": [{"http": {"port": 8080}, "queue": {"from": "jobs"}}]}},
+  "resources": {"jobs": {"type": "queue"}}
+}

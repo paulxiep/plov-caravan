@@ -1,0 +1,20 @@
+services:
+  short: { build: ./app }
+  long:
+    build:
+      context: ${ROOT:-.}
+      dockerfile: docker/Dockerfile
+      target: run$$time
+      additional_contexts: { shared: ../shared, base: "docker-image://alpine", none: }
+      args:
+        VERSION: 1
+        TOKEN: ${TOKEN}
+        BARE:
+        ANYTHING: { a: !vault b }
+      dockerfile_inline: FROM scratch
+  lists:
+    build:
+      additional_contexts: [shared=../shared, "query=a=b", "${NAME}=x"]
+      args: [VERSION=1, BARE, "${NAME}=1", "NESTED=${A:-b=c}"]
+  image: { image: "registry.example:5000/shop:${TAG:-latest}" }
+  empty: { build: }

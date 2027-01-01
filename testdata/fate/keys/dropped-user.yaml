@@ -1,0 +1,3 @@
+name: shop
+resources:
+  db: {type: db.sql, database: shop, user: admin}

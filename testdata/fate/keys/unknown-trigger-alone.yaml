@@ -1,0 +1,5 @@
+name: shop
+entries:
+  api:
+    triggers:
+      - tick: 1

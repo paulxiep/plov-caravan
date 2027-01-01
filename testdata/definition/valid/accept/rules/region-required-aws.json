@@ -1,0 +1,6 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {}},
+  "targets": {"cloud": {"runtime": "aws", "backend": {"bucket": "shop-state", "lock_table": "shop-locks"}}}
+}

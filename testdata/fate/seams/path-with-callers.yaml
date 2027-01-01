@@ -1,0 +1,8 @@
+name: shop
+entries:
+  api: {path: services/api}
+  worker: {path: services/worker}
+seams:
+  Search:
+    path: services/api
+    callers: [api]

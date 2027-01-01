@@ -1,0 +1,15 @@
+4:5 compose.syntax "/services/api"
+  a key is written twice in one map
+  hint: a map has each key once
+6:5 compose.syntax "/services/api"
+  a key is written twice in one map
+  hint: a map has each key once
+9:7 compose.syntax "/services/api/environment"
+  a key is written twice in one map
+  hint: a map has each key once
+13:9 compose.syntax "/services/api/build/args"
+  a key is written twice in one map
+  hint: a map has each key once
+14:3 compose.syntax "/services"
+  a key is written twice in one map
+  hint: a map has each key once

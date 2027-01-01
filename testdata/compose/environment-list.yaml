@@ -1,0 +1,19 @@
+# The same in a list, where every item is a text.
+services:
+  api:
+    environment:
+      - PORT=8080
+      - PORT_BRACED=${PORT}
+      - PORT_UNBRACED=$PORT
+      - PORT_BARE
+      - PORT_MIXED=http://localhost:${PORT}/
+      - DEFAULT_IF_EMPTY=${PORT:-a=b}
+      - ALTERNATIVE_FILLED=${PORT:+8080}
+      - ALTERNATIVE_SET=${PORT+8080}
+      - HEXADECIMAL=0x1F
+      - EMPTY=
+      - TWO_EQUALS=a=b
+      - ${NAME}=x
+      - ${WHOLE:-A=b}
+      - REPEATED=1
+      - REPEATED=2

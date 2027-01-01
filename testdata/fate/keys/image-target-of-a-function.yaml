@@ -1,0 +1,19 @@
+name: shop
+entries:
+  api: {}
+seams:
+  Search:
+    impl: search
+    image_target: fn
+targets:
+  local:
+    runtime: docker-compose
+    entries: {api: container}
+    seams: {Search: inproc}
+  prod:
+    runtime: fargate
+    region: eu-west-1
+    aws_profile: shop
+    backend: {bucket: state, lock_table: locks}
+    entries: {api: container}
+    seams: {Search: lambda}

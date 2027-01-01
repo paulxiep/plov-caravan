@@ -1,0 +1,8 @@
+name: shop
+entries:
+  api: {}
+  worker: {}
+targets:
+  local:
+    runtime: docker-compose
+    entries: {api: container, worker: batch}

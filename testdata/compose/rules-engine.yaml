@@ -1,0 +1,6 @@
+services:
+  api:
+    image: example/api:1
+    expose: ["8080"]
+  redis:
+    image: example/redis:1

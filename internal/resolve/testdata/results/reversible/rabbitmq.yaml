@@ -1,0 +1,19 @@
+# One code set in Rust: an entry, a wagon that it provides and calls, and a queue.
+caravan: "0.1"
+name: shop
+
+entries:
+  web:
+    path: app
+    uses: [jobs]
+
+seams:
+  Billing: {provider: web}
+
+resources:
+  jobs: {type: queue, variant: rabbitmq}
+
+targets:
+  local:
+    runtime: docker-compose
+    seams: {Billing: inproc}

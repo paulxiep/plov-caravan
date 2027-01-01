@@ -1,0 +1,54 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {},
+    "worker": {
+      "uses": [
+        {
+          "resource": "jobs",
+          "access": "producer"
+        },
+        {
+          "resource": "jobs",
+          "access": "consumer"
+        },
+        {
+          "resource": "files",
+          "access": "read"
+        },
+        {
+          "resource": "files",
+          "access": "read-write"
+        },
+        {
+          "resource": "index",
+          "access": "read"
+        },
+        {
+          "resource": "index",
+          "access": "read-write"
+        }
+      ]
+    }
+  },
+  "resources": {
+    "jobs": {
+      "type": "queue"
+    },
+    "files": {
+      "type": "bucket"
+    },
+    "index": {
+      "type": "search"
+    }
+  },
+  "targets": {
+    "local": {
+      "runtime": "docker-compose",
+      "entries": {
+        "api": "container"
+      }
+    }
+  }
+}

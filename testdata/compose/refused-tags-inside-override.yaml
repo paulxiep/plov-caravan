@@ -1,0 +1,10 @@
+x-gone: &gone { replicas: !reset 3 }
+x-one: &one !reset 1
+x-whole: &whole !override { image: !reset shop }
+services:
+  one: { deploy: !override { replicas: !reset 3 } }
+  item: { expose: !override [!reset 80, 81], ports: !override [{ target: !override 80 }] }
+  alias: { deploy: !override { replicas: *one } }
+  merged: { deploy: !override { <<: *gone } }
+  service: !override { image: !other shop, healthcheck: !reset {}, environment: { A: !reset b }, build: { args: [!override A=b] } }
+  whole: *whole

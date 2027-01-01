@@ -1,0 +1,15 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [],
+      "rules_without_source": null,
+      "refusals": [
+        {"code": "target.queue-batch", "pointer": "/entries/api/triggers/0/queue/batch", "severity": "error", "target": "cloud"}
+      ],
+      "refusals_without_source": null
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+service "one" 2:3
+  key image 3:5
+  key deploy 4:5
+  image "example/one:1" literal true 3:5
+  replicas one 1 - 4:15
+service "two" 5:3
+  key image 6:5
+  key deploy 7:5
+  image "example/two:1" literal true 6:5
+  replicas other 2 - 7:15
+service "variable" 8:3
+  key image 9:5
+  key deploy 10:5
+  image "example/variable:1" literal true 9:5
+  replicas unsettled 0 variable 10:15
+service "global" 11:3
+  key image 12:5
+  key deploy 13:5
+  image "example/global:1" literal true 12:5
+  replicas unsettled 0 global 13:15
+service "extended" 14:3
+  key image 15:5
+  key extends 16:5
+  key deploy 17:5
+  extends 16:5
+  image "example/extended:1" literal true 15:5
+  replicas unsettled 0 extends 16:5
+service "settled" 18:3
+  key image 19:5
+  key extends 20:5
+  key scale 21:5
+  key deploy 22:5
+  extends 20:5
+  image "example/settled:1" literal true 19:5
+  replicas one 1 - 22:33
+service "unstated" 23:3
+  key image 24:5
+  image "example/unstated:1" literal true 24:5
+  replicas not stated 0 - 23:3

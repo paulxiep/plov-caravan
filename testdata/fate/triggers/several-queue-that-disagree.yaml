@@ -1,0 +1,10 @@
+name: shop
+entries:
+  api:
+    uses: [jobs]
+    triggers:
+      - queue: {from: jobs, batch: 1}
+      - queue: {from: jobs, batch: 5}
+      - queue: {from: jobs, batch: 9}
+resources:
+  jobs: {type: queue}

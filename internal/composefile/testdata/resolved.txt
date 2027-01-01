@@ -1,0 +1,1413 @@
+# What Docker Compose makes of small compose files that combine the tags !reset and !override with
+# merge keys, aliases and "extends". Recorded with Docker Compose 5.8.1, each file given alone:
+#   docker compose -p sample -f - config --format json
+# A case is its name after "=== ", the file, then "--- read" and what the command printed on one line,
+# or "--- refused" where it failed. After the name can stand " :: " and what was given after "config", the
+# name of a service. A line "+++ " and a name begins another file that stood beside the first, which the
+# first includes; the first was then given as a file and not on standard input.
+=== scale.plain.open.local
+services: {a: {image: sample, scale: 3}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== scale.plain.open.merge-first
+x-d: &d {scale: 3}
+services: {a: {image: sample, <<: *d , scale: 1}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.plain.open.merge-last
+x-d: &d {scale: 3}
+services: {a: {image: sample, scale: 1, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.plain.open.merged
+x-d: &d {scale: 3}
+services: {a: {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.plain.open.merged-inline
+services: {a: {image: sample, <<: {scale: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== scale.plain.open.alias
+x-n: &n 3
+services: {a: {image: sample, scale: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-n": 3}
+=== scale.plain.open.merged-under-local
+x-d: &d {scale: 3}
+services: {a: {image: sample, <<: *d , scale: 1}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.plain.open.merge-list
+x-d: &d {scale: 3}
+x-e: &e {scale: 2}
+services: {a: {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  },  "x-e": {    "scale": 2  }}
+=== scale.plain.sealed.local
+services: {a: !override {image: sample, scale: 3}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== scale.plain.sealed.merge-first
+x-d: &d {scale: 3}
+services: {a: !override {image: sample, <<: *d , scale: 1}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.plain.sealed.merge-last
+x-d: &d {scale: 3}
+services: {a: !override {image: sample, scale: 1, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.plain.sealed.merged
+x-d: &d {scale: 3}
+services: {a: !override {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.plain.sealed.merged-inline
+services: {a: !override {image: sample, <<: {scale: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== scale.plain.sealed.alias
+x-n: &n 3
+services: {a: !override {image: sample, scale: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-n": 3}
+=== scale.plain.sealed.merged-under-local
+x-d: &d {scale: 3}
+services: {a: !override {image: sample, <<: *d , scale: 1}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.plain.sealed.merge-list
+x-d: &d {scale: 3}
+x-e: &e {scale: 2}
+services: {a: !override {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  },  "x-e": {    "scale": 2  }}
+=== scale.reset.open.local
+services: {a: {image: sample, scale: !reset 3}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== scale.reset.open.merge-first
+x-d: &d {scale: 3}
+services: {a: {image: sample, <<: *d , scale: !reset 1}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.reset.open.merge-last
+x-d: &d {scale: 3}
+services: {a: {image: sample, scale: !reset 1, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.reset.open.merged
+x-d: &d {scale: !reset 3}
+services: {a: {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {}}
+=== scale.reset.open.merged-inline
+services: {a: {image: sample, <<: {scale: !reset 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== scale.reset.open.alias
+x-n: &n !reset 3
+services: {a: {image: sample, scale: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== scale.reset.open.merged-under-local
+x-d: &d {scale: !reset 3}
+services: {a: {image: sample, <<: *d , scale: 1}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {}}
+=== scale.reset.open.merge-list
+x-d: &d {scale: !reset 3}
+x-e: &e {scale: 2}
+services: {a: {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 2,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {},  "x-e": {    "scale": 2  }}
+=== scale.reset.sealed.local
+services: {a: !override {image: sample, scale: !reset 3}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== scale.reset.sealed.merge-first
+x-d: &d {scale: 3}
+services: {a: !override {image: sample, <<: *d , scale: !reset 1}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.reset.sealed.merge-last
+x-d: &d {scale: 3}
+services: {a: !override {image: sample, scale: !reset 1, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.reset.sealed.merged
+x-d: &d {scale: !reset 3}
+services: {a: !override {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {}}
+=== scale.reset.sealed.merged-inline
+services: {a: !override {image: sample, <<: {scale: !reset 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== scale.reset.sealed.alias
+x-n: &n !reset 3
+services: {a: !override {image: sample, scale: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== scale.reset.sealed.merged-under-local
+x-d: &d {scale: !reset 3}
+services: {a: !override {image: sample, <<: *d , scale: 1}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {}}
+=== scale.reset.sealed.merge-list
+x-d: &d {scale: !reset 3}
+x-e: &e {scale: 2}
+services: {a: !override {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 2,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {},  "x-e": {    "scale": 2  }}
+=== scale.override.open.local
+services: {a: {image: sample, scale: !override 3}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== scale.override.open.merge-first
+x-d: &d {scale: 3}
+services: {a: {image: sample, <<: *d , scale: !override 1}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.override.open.merge-last
+x-d: &d {scale: 3}
+services: {a: {image: sample, scale: !override 1, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.override.open.merged
+x-d: &d {scale: !override 3}
+services: {a: {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": "3"  }}
+=== scale.override.open.merged-inline
+services: {a: {image: sample, <<: {scale: !override 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== scale.override.open.alias
+x-n: &n !override 3
+services: {a: {image: sample, scale: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-n": "3"}
+=== scale.override.open.merged-under-local
+x-d: &d {scale: !override 3}
+services: {a: {image: sample, <<: *d , scale: 1}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": "3"  }}
+=== scale.override.open.merge-list
+x-d: &d {scale: !override 3}
+x-e: &e {scale: 2}
+services: {a: {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": "3"  },  "x-e": {    "scale": 2  }}
+=== scale.override.sealed.local
+services: {a: !override {image: sample, scale: !override 3}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== scale.override.sealed.merge-first
+x-d: &d {scale: 3}
+services: {a: !override {image: sample, <<: *d , scale: !override 1}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.override.sealed.merge-last
+x-d: &d {scale: 3}
+services: {a: !override {image: sample, scale: !override 1, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": 3  }}
+=== scale.override.sealed.merged
+x-d: &d {scale: !override 3}
+services: {a: !override {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": "3"  }}
+=== scale.override.sealed.merged-inline
+services: {a: !override {image: sample, <<: {scale: !override 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== scale.override.sealed.alias
+x-n: &n !override 3
+services: {a: !override {image: sample, scale: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-n": "3"}
+=== scale.override.sealed.merged-under-local
+x-d: &d {scale: !override 3}
+services: {a: !override {image: sample, <<: *d , scale: 1}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": "3"  }}
+=== scale.override.sealed.merge-list
+x-d: &d {scale: !override 3}
+x-e: &e {scale: 2}
+services: {a: !override {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "scale": "3"  },  "x-e": {    "scale": 2  }}
+=== replicas.plain.open.local
+services: {a: {image: sample, deploy: {replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== replicas.plain.open.merge-first
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: {<<: *d , replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.plain.open.merge-last
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: {replicas: 1, <<: *d }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.plain.open.merged
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: {<<: *d }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.plain.open.merged-inline
+services: {a: {image: sample, deploy: {<<: {replicas: 3}}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== replicas.plain.open.alias
+x-n: &n 3
+services: {a: {image: sample, deploy: {replicas: *n }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-n": 3}
+=== replicas.plain.open.merged-under-local
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: {<<: *d , replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.plain.open.merge-list
+x-d: &d {replicas: 3}
+x-e: &e {replicas: 2}
+services: {a: {image: sample, deploy: {<<: [*d , *e ]}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  },  "x-e": {    "replicas": 2  }}
+=== replicas.plain.sealed.local
+services: {a: {image: sample, deploy: !override {replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== replicas.plain.sealed.merge-first
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: !override {<<: *d , replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.plain.sealed.merge-last
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: !override {replicas: 1, <<: *d }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.plain.sealed.merged
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: !override {<<: *d }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.plain.sealed.merged-inline
+services: {a: {image: sample, deploy: !override {<<: {replicas: 3}}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== replicas.plain.sealed.alias
+x-n: &n 3
+services: {a: {image: sample, deploy: !override {replicas: *n }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-n": 3}
+=== replicas.plain.sealed.merged-under-local
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: !override {<<: *d , replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.plain.sealed.merge-list
+x-d: &d {replicas: 3}
+x-e: &e {replicas: 2}
+services: {a: {image: sample, deploy: !override {<<: [*d , *e ]}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  },  "x-e": {    "replicas": 2  }}
+=== replicas.reset.open.local
+services: {a: {image: sample, deploy: {replicas: !reset 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== replicas.reset.open.merge-first
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: {<<: *d , replicas: !reset 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.reset.open.merge-last
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: {replicas: !reset 1, <<: *d }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.reset.open.merged
+x-d: &d {replicas: !reset 3}
+services: {a: {image: sample, deploy: {<<: *d }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {}}
+=== replicas.reset.open.merged-inline
+services: {a: {image: sample, deploy: {<<: {replicas: !reset 3}}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== replicas.reset.open.alias
+x-n: &n !reset 3
+services: {a: {image: sample, deploy: {replicas: *n }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== replicas.reset.open.merged-under-local
+x-d: &d {replicas: !reset 3}
+services: {a: {image: sample, deploy: {<<: *d , replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {}}
+=== replicas.reset.open.merge-list
+x-d: &d {replicas: !reset 3}
+x-e: &e {replicas: 2}
+services: {a: {image: sample, deploy: {<<: [*d , *e ]}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 2,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {},  "x-e": {    "replicas": 2  }}
+=== replicas.reset.sealed.local
+services: {a: {image: sample, deploy: !override {replicas: !reset 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== replicas.reset.sealed.merge-first
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: !override {<<: *d , replicas: !reset 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.reset.sealed.merge-last
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: !override {replicas: !reset 1, <<: *d }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.reset.sealed.merged
+x-d: &d {replicas: !reset 3}
+services: {a: {image: sample, deploy: !override {<<: *d }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {}}
+=== replicas.reset.sealed.merged-inline
+services: {a: {image: sample, deploy: !override {<<: {replicas: !reset 3}}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== replicas.reset.sealed.alias
+x-n: &n !reset 3
+services: {a: {image: sample, deploy: !override {replicas: *n }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== replicas.reset.sealed.merged-under-local
+x-d: &d {replicas: !reset 3}
+services: {a: {image: sample, deploy: !override {<<: *d , replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {}}
+=== replicas.reset.sealed.merge-list
+x-d: &d {replicas: !reset 3}
+x-e: &e {replicas: 2}
+services: {a: {image: sample, deploy: !override {<<: [*d , *e ]}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 2,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {},  "x-e": {    "replicas": 2  }}
+=== replicas.override.open.local
+services: {a: {image: sample, deploy: {replicas: !override 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== replicas.override.open.merge-first
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: {<<: *d , replicas: !override 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.override.open.merge-last
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: {replicas: !override 1, <<: *d }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.override.open.merged
+x-d: &d {replicas: !override 3}
+services: {a: {image: sample, deploy: {<<: *d }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": "3"  }}
+=== replicas.override.open.merged-inline
+services: {a: {image: sample, deploy: {<<: {replicas: !override 3}}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== replicas.override.open.alias
+x-n: &n !override 3
+services: {a: {image: sample, deploy: {replicas: *n }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-n": "3"}
+=== replicas.override.open.merged-under-local
+x-d: &d {replicas: !override 3}
+services: {a: {image: sample, deploy: {<<: *d , replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": "3"  }}
+=== replicas.override.open.merge-list
+x-d: &d {replicas: !override 3}
+x-e: &e {replicas: 2}
+services: {a: {image: sample, deploy: {<<: [*d , *e ]}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": "3"  },  "x-e": {    "replicas": 2  }}
+=== replicas.override.sealed.local
+services: {a: {image: sample, deploy: !override {replicas: !override 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== replicas.override.sealed.merge-first
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: !override {<<: *d , replicas: !override 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.override.sealed.merge-last
+x-d: &d {replicas: 3}
+services: {a: {image: sample, deploy: !override {replicas: !override 1, <<: *d }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": 3  }}
+=== replicas.override.sealed.merged
+x-d: &d {replicas: !override 3}
+services: {a: {image: sample, deploy: !override {<<: *d }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": "3"  }}
+=== replicas.override.sealed.merged-inline
+services: {a: {image: sample, deploy: !override {<<: {replicas: !override 3}}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== replicas.override.sealed.alias
+x-n: &n !override 3
+services: {a: {image: sample, deploy: !override {replicas: *n }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-n": "3"}
+=== replicas.override.sealed.merged-under-local
+x-d: &d {replicas: !override 3}
+services: {a: {image: sample, deploy: !override {<<: *d , replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": "3"  }}
+=== replicas.override.sealed.merge-list
+x-d: &d {replicas: !override 3}
+x-e: &e {replicas: 2}
+services: {a: {image: sample, deploy: !override {<<: [*d , *e ]}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "replicas": "3"  },  "x-e": {    "replicas": 2  }}
+=== deploy.plain.open.local
+services: {a: {image: sample, deploy: {replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== deploy.plain.open.merge-first
+x-d: &d {deploy: {replicas: 3}}
+services: {a: {image: sample, <<: *d , deploy: {replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.plain.open.merge-last
+x-d: &d {deploy: {replicas: 3}}
+services: {a: {image: sample, deploy: {replicas: 1}, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.plain.open.merged
+x-d: &d {deploy: {replicas: 3}}
+services: {a: {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.plain.open.merged-inline
+services: {a: {image: sample, <<: {deploy: {replicas: 3}}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== deploy.plain.open.alias
+x-n: &n {replicas: 3}
+services: {a: {image: sample, deploy: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-n": {    "replicas": 3  }}
+=== deploy.plain.open.merged-under-local
+x-d: &d {deploy: {replicas: 3}}
+services: {a: {image: sample, <<: *d , deploy: {replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.plain.open.merge-list
+x-d: &d {deploy: {replicas: 3}}
+x-e: &e {deploy: {replicas: 2}}
+services: {a: {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  },  "x-e": {    "deploy": {      "replicas": 2    }  }}
+=== deploy.plain.sealed.local
+services: {a: !override {image: sample, deploy: {replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== deploy.plain.sealed.merge-first
+x-d: &d {deploy: {replicas: 3}}
+services: {a: !override {image: sample, <<: *d , deploy: {replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.plain.sealed.merge-last
+x-d: &d {deploy: {replicas: 3}}
+services: {a: !override {image: sample, deploy: {replicas: 1}, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.plain.sealed.merged
+x-d: &d {deploy: {replicas: 3}}
+services: {a: !override {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.plain.sealed.merged-inline
+services: {a: !override {image: sample, <<: {deploy: {replicas: 3}}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== deploy.plain.sealed.alias
+x-n: &n {replicas: 3}
+services: {a: !override {image: sample, deploy: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-n": {    "replicas": 3  }}
+=== deploy.plain.sealed.merged-under-local
+x-d: &d {deploy: {replicas: 3}}
+services: {a: !override {image: sample, <<: *d , deploy: {replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.plain.sealed.merge-list
+x-d: &d {deploy: {replicas: 3}}
+x-e: &e {deploy: {replicas: 2}}
+services: {a: !override {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  },  "x-e": {    "deploy": {      "replicas": 2    }  }}
+=== deploy.reset.open.local
+services: {a: {image: sample, deploy: !reset {replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== deploy.reset.open.merge-first
+x-d: &d {deploy: {replicas: 3}}
+services: {a: {image: sample, <<: *d , deploy: !reset {replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.reset.open.merge-last
+x-d: &d {deploy: {replicas: 3}}
+services: {a: {image: sample, deploy: !reset {replicas: 1}, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.reset.open.merged
+x-d: &d {deploy: !reset {replicas: 3}}
+services: {a: {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {}}
+=== deploy.reset.open.merged-inline
+services: {a: {image: sample, <<: {deploy: !reset {replicas: 3}}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== deploy.reset.open.alias
+x-n: &n !reset {replicas: 3}
+services: {a: {image: sample, deploy: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== deploy.reset.open.merged-under-local
+x-d: &d {deploy: !reset {replicas: 3}}
+services: {a: {image: sample, <<: *d , deploy: {replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {}}
+=== deploy.reset.open.merge-list
+x-d: &d {deploy: !reset {replicas: 3}}
+x-e: &e {deploy: {replicas: 2}}
+services: {a: {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 2,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {},  "x-e": {    "deploy": {      "replicas": 2    }  }}
+=== deploy.reset.sealed.local
+services: {a: !override {image: sample, deploy: !reset {replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== deploy.reset.sealed.merge-first
+x-d: &d {deploy: {replicas: 3}}
+services: {a: !override {image: sample, <<: *d , deploy: !reset {replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.reset.sealed.merge-last
+x-d: &d {deploy: {replicas: 3}}
+services: {a: !override {image: sample, deploy: !reset {replicas: 1}, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.reset.sealed.merged
+x-d: &d {deploy: !reset {replicas: 3}}
+services: {a: !override {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {}}
+=== deploy.reset.sealed.merged-inline
+services: {a: !override {image: sample, <<: {deploy: !reset {replicas: 3}}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== deploy.reset.sealed.alias
+x-n: &n !reset {replicas: 3}
+services: {a: !override {image: sample, deploy: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== deploy.reset.sealed.merged-under-local
+x-d: &d {deploy: !reset {replicas: 3}}
+services: {a: !override {image: sample, <<: *d , deploy: {replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {}}
+=== deploy.reset.sealed.merge-list
+x-d: &d {deploy: !reset {replicas: 3}}
+x-e: &e {deploy: {replicas: 2}}
+services: {a: !override {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 2,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {},  "x-e": {    "deploy": {      "replicas": 2    }  }}
+=== deploy.override.open.local
+services: {a: {image: sample, deploy: !override {replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== deploy.override.open.merge-first
+x-d: &d {deploy: {replicas: 3}}
+services: {a: {image: sample, <<: *d , deploy: !override {replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.override.open.merge-last
+x-d: &d {deploy: {replicas: 3}}
+services: {a: {image: sample, deploy: !override {replicas: 1}, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.override.open.merged
+x-d: &d {deploy: !override {replicas: 3}}
+services: {a: {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.override.open.merged-inline
+services: {a: {image: sample, <<: {deploy: !override {replicas: 3}}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== deploy.override.open.alias
+x-n: &n !override {replicas: 3}
+services: {a: {image: sample, deploy: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-n": {    "replicas": 3  }}
+=== deploy.override.open.merged-under-local
+x-d: &d {deploy: !override {replicas: 3}}
+services: {a: {image: sample, <<: *d , deploy: {replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.override.open.merge-list
+x-d: &d {deploy: !override {replicas: 3}}
+x-e: &e {deploy: {replicas: 2}}
+services: {a: {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  },  "x-e": {    "deploy": {      "replicas": 2    }  }}
+=== deploy.override.sealed.local
+services: {a: !override {image: sample, deploy: !override {replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== deploy.override.sealed.merge-first
+x-d: &d {deploy: {replicas: 3}}
+services: {a: !override {image: sample, <<: *d , deploy: !override {replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.override.sealed.merge-last
+x-d: &d {deploy: {replicas: 3}}
+services: {a: !override {image: sample, deploy: !override {replicas: 1}, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.override.sealed.merged
+x-d: &d {deploy: !override {replicas: 3}}
+services: {a: !override {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.override.sealed.merged-inline
+services: {a: !override {image: sample, <<: {deploy: !override {replicas: 3}}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== deploy.override.sealed.alias
+x-n: &n !override {replicas: 3}
+services: {a: !override {image: sample, deploy: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-n": {    "replicas": 3  }}
+=== deploy.override.sealed.merged-under-local
+x-d: &d {deploy: !override {replicas: 3}}
+services: {a: !override {image: sample, <<: *d , deploy: {replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  }}
+=== deploy.override.sealed.merge-list
+x-d: &d {deploy: !override {replicas: 3}}
+x-e: &e {deploy: {replicas: 2}}
+services: {a: !override {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {    "deploy": {      "replicas": 3    }  },  "x-e": {    "deploy": {      "replicas": 2    }  }}
+=== expose.plain.open.local
+services: {a: {image: sample, expose: [83]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  }}
+=== expose.plain.open.merge-first
+x-d: &d {expose: [83]}
+services: {a: {image: sample, <<: *d , expose: [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.plain.open.merge-last
+x-d: &d {expose: [83]}
+services: {a: {image: sample, expose: [81], <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.plain.open.merged
+x-d: &d {expose: [83]}
+services: {a: {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.plain.open.merged-inline
+services: {a: {image: sample, <<: {expose: [83]}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  }}
+=== expose.plain.open.alias
+x-n: &n [83]
+services: {a: {image: sample, expose: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  },  "x-n": [    83  ]}
+=== expose.plain.open.merged-under-local
+x-d: &d {expose: [83]}
+services: {a: {image: sample, <<: *d , expose: [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.plain.open.merge-list
+x-d: &d {expose: [83]}
+x-e: &e {expose: [82]}
+services: {a: {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  },  "x-d": {    "expose": [      83    ]  },  "x-e": {    "expose": [      82    ]  }}
+=== expose.plain.sealed.local
+services: {a: !override {image: sample, expose: [83]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  }}
+=== expose.plain.sealed.merge-first
+x-d: &d {expose: [83]}
+services: {a: !override {image: sample, <<: *d , expose: [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.plain.sealed.merge-last
+x-d: &d {expose: [83]}
+services: {a: !override {image: sample, expose: [81], <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.plain.sealed.merged
+x-d: &d {expose: [83]}
+services: {a: !override {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.plain.sealed.merged-inline
+services: {a: !override {image: sample, <<: {expose: [83]}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  }}
+=== expose.plain.sealed.alias
+x-n: &n [83]
+services: {a: !override {image: sample, expose: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  },  "x-n": [    83  ]}
+=== expose.plain.sealed.merged-under-local
+x-d: &d {expose: [83]}
+services: {a: !override {image: sample, <<: *d , expose: [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.plain.sealed.merge-list
+x-d: &d {expose: [83]}
+x-e: &e {expose: [82]}
+services: {a: !override {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  },  "x-d": {    "expose": [      83    ]  },  "x-e": {    "expose": [      82    ]  }}
+=== expose.reset.open.local
+services: {a: {image: sample, expose: !reset [83]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== expose.reset.open.merge-first
+x-d: &d {expose: [83]}
+services: {a: {image: sample, <<: *d , expose: !reset [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.reset.open.merge-last
+x-d: &d {expose: [83]}
+services: {a: {image: sample, expose: !reset [81], <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.reset.open.merged
+x-d: &d {expose: !reset [83]}
+services: {a: {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {}}
+=== expose.reset.open.merged-inline
+services: {a: {image: sample, <<: {expose: !reset [83]}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== expose.reset.open.alias
+x-n: &n !reset [83]
+services: {a: {image: sample, expose: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== expose.reset.open.merged-under-local
+x-d: &d {expose: !reset [83]}
+services: {a: {image: sample, <<: *d , expose: [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {}}
+=== expose.reset.open.merge-list
+x-d: &d {expose: !reset [83]}
+x-e: &e {expose: [82]}
+services: {a: {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "82"      ]    }  },  "x-d": {},  "x-e": {    "expose": [      82    ]  }}
+=== expose.reset.sealed.local
+services: {a: !override {image: sample, expose: !reset [83]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  }}
+=== expose.reset.sealed.merge-first
+x-d: &d {expose: [83]}
+services: {a: !override {image: sample, <<: *d , expose: !reset [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.reset.sealed.merge-last
+x-d: &d {expose: [83]}
+services: {a: !override {image: sample, expose: !reset [81], <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.reset.sealed.merged
+x-d: &d {expose: !reset [83]}
+services: {a: !override {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-d": {}}
+=== expose.reset.sealed.merged-inline
+services: {a: !override {image: sample, <<: {expose: !reset [83]}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  }}
+=== expose.reset.sealed.alias
+x-n: &n !reset [83]
+services: {a: !override {image: sample, expose: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  }}
+=== expose.reset.sealed.merged-under-local
+x-d: &d {expose: !reset [83]}
+services: {a: !override {image: sample, <<: *d , expose: [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {}}
+=== expose.reset.sealed.merge-list
+x-d: &d {expose: !reset [83]}
+x-e: &e {expose: [82]}
+services: {a: !override {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "82"      ]    }  },  "x-d": {},  "x-e": {    "expose": [      82    ]  }}
+=== expose.override.open.local
+services: {a: {image: sample, expose: !override [83]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  }}
+=== expose.override.open.merge-first
+x-d: &d {expose: [83]}
+services: {a: {image: sample, <<: *d , expose: !override [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.override.open.merge-last
+x-d: &d {expose: [83]}
+services: {a: {image: sample, expose: !override [81], <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.override.open.merged
+x-d: &d {expose: !override [83]}
+services: {a: {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.override.open.merged-inline
+services: {a: {image: sample, <<: {expose: !override [83]}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  }}
+=== expose.override.open.alias
+x-n: &n !override [83]
+services: {a: {image: sample, expose: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  },  "x-n": [    83  ]}
+=== expose.override.open.merged-under-local
+x-d: &d {expose: !override [83]}
+services: {a: {image: sample, <<: *d , expose: [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.override.open.merge-list
+x-d: &d {expose: !override [83]}
+x-e: &e {expose: [82]}
+services: {a: {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  },  "x-d": {    "expose": [      83    ]  },  "x-e": {    "expose": [      82    ]  }}
+=== expose.override.sealed.local
+services: {a: !override {image: sample, expose: !override [83]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  }}
+=== expose.override.sealed.merge-first
+x-d: &d {expose: [83]}
+services: {a: !override {image: sample, <<: *d , expose: !override [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.override.sealed.merge-last
+x-d: &d {expose: [83]}
+services: {a: !override {image: sample, expose: !override [81], <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.override.sealed.merged
+x-d: &d {expose: !override [83]}
+services: {a: !override {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.override.sealed.merged-inline
+services: {a: !override {image: sample, <<: {expose: !override [83]}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  }}
+=== expose.override.sealed.alias
+x-n: &n !override [83]
+services: {a: !override {image: sample, expose: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  },  "x-n": [    83  ]}
+=== expose.override.sealed.merged-under-local
+x-d: &d {expose: !override [83]}
+services: {a: !override {image: sample, <<: *d , expose: [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81"      ]    }  },  "x-d": {    "expose": [      83    ]  }}
+=== expose.override.sealed.merge-list
+x-d: &d {expose: !override [83]}
+x-e: &e {expose: [82]}
+services: {a: !override {image: sample, <<: [*d , *e ]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    }  },  "x-d": {    "expose": [      83    ]  },  "x-e": {    "expose": [      82    ]  }}
+=== item.plain.open.expose
+services: {a: {image: sample, expose: [80, 90]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "80",        "90"      ]    }  }}
+=== item.plain.open.expose-middle
+services: {a: {image: sample, expose: [80, 90, 91]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "80",        "90",        "91"      ]    }  }}
+=== item.plain.sealed.expose
+services: {a: {image: sample, expose: !override [80, 90]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "80",        "90"      ]    }  }}
+=== item.plain.open.ports
+services: {a: {image: sample, ports: ["8080:80", "9090:90"]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "ports": [        {          "mode": "ingress",          "target": 80,          "published": "8080",          "protocol": "tcp"        },        {          "mode": "ingress",          "target": 90,          "published": "9090",          "protocol": "tcp"        }      ]    }  }}
+=== item.plain.open.alias
+x-n: &n 80
+services: {a: {image: sample, expose: [*n , 90]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "80",        "90"      ]    }  },  "x-n": 80}
+=== service.plain.open.local
+services: {a: {image: sample, scale: 3}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== service.plain.open.merge-first
+x-s: &s {a: {image: sample, scale: 3}}
+services: {<<: *s , a: {image: sample}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-s": {    "a": {      "image": "sample",      "scale": 3    }  }}
+=== service.plain.open.alias
+x-s: &s {image: sample, scale: 3}
+services: {a: *s }
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-s": {    "image": "sample",    "scale": 3  }}
+=== service.plain.sealed.local
+services: !override {a: {image: sample, scale: 3}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== item.reset.open.expose
+services: {a: {image: sample, expose: [!reset 80, 90]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "90"      ]    }  }}
+=== item.reset.open.expose-middle
+services: {a: {image: sample, expose: [80, !reset 90, 91]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "80",        "91"      ]    }  }}
+=== item.reset.sealed.expose
+services: {a: {image: sample, expose: !override [!reset 80, 90]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "80",        "90"      ]    }  }}
+=== item.reset.open.ports
+services: {a: {image: sample, ports: [!reset "8080:80", "9090:90"]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "ports": [        {          "mode": "ingress",          "target": 90,          "published": "9090",          "protocol": "tcp"        }      ]    }  }}
+=== item.reset.open.alias
+x-n: &n !reset 80
+services: {a: {image: sample, expose: [*n , 90]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "90"      ]    }  }}
+=== service.reset.open.local
+services: {a: !reset {image: sample, scale: 3}}
+--- read
+{  "name": "sample",  "services": {}}
+=== service.reset.open.merge-first
+x-s: &s {a: {image: sample, scale: 3}}
+services: {<<: *s , a: !reset {image: sample}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-s": {    "a": {      "image": "sample",      "scale": 3    }  }}
+=== service.reset.open.alias
+x-s: &s !reset {image: sample, scale: 3}
+services: {a: *s }
+--- read
+{  "name": "sample",  "services": {}}
+=== service.reset.sealed.local
+services: !override {a: {image: sample, scale: !reset 3}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== item.override.open.expose
+services: {a: {image: sample, expose: [!override 80, 90]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "80",        "90"      ]    }  }}
+=== item.override.open.expose-middle
+services: {a: {image: sample, expose: [80, !override 90, 91]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "80",        "90",        "91"      ]    }  }}
+=== item.override.sealed.expose
+services: {a: {image: sample, expose: !override [!override 80, 90]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "80",        "90"      ]    }  }}
+=== item.override.open.ports
+services: {a: {image: sample, ports: [!override "8080:80", "9090:90"]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "ports": [        {          "mode": "ingress",          "target": 80,          "published": "8080",          "protocol": "tcp"        },        {          "mode": "ingress",          "target": 90,          "published": "9090",          "protocol": "tcp"        }      ]    }  }}
+=== item.override.open.alias
+x-n: &n !override 80
+services: {a: {image: sample, expose: [*n , 90]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "80",        "90"      ]    }  },  "x-n": "80"}
+=== service.override.open.local
+services: {a: !override {image: sample, scale: 3}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== service.override.open.merge-first
+x-s: &s {a: {image: sample, scale: 3}}
+services: {<<: *s , a: !override {image: sample}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-s": {    "a": {      "image": "sample",      "scale": 3    }  }}
+=== service.override.open.alias
+x-s: &s !override {image: sample, scale: 3}
+services: {a: *s }
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-s": {    "image": "sample",    "scale": 3  }}
+=== service.override.sealed.local
+services: !override {a: {image: sample, scale: !override 3}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== twice.override-service-anchored
+x-s: &s !override {image: sample, scale: !reset 3}
+services: {a: *s }
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-s": {    "image": "sample",    "scale": "3"  }}
+=== twice.override-deploy-anchored
+x-o: &o !override {replicas: !reset 3}
+services: {a: {image: sample, deploy: *o }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-o": {    "replicas": "3"  }}
+=== twice.override-inside-anchored
+x-s: &s {image: sample, deploy: !override {replicas: !reset 3}}
+services: {a: *s }
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-s": {    "deploy": {      "replicas": "3"    },    "image": "sample"  }}
+=== twice.override-inside-anchored-two
+x-s: &s {image: sample, deploy: !override {replicas: !reset 3}}
+services: {a: *s , b: *s }
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "b": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-s": {    "deploy": {      "replicas": "3"    },    "image": "sample"  }}
+=== twice.reset-defined-inside-override
+x-x: !override {k: &n !reset 3}
+services: {a: {image: sample, scale: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-x": {    "k": "3"  }}
+=== twice.reset-used-inside-override
+x-n: &n !reset 3
+services: {a: {image: sample, deploy: !override {replicas: *n }}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== counts.scale-reset-beside-replicas
+services: {a: {image: sample, scale: !reset 3, deploy: {replicas: 2}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 2,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== counts.replicas-reset-beside-scale
+services: {a: {image: sample, scale: 2, deploy: {replicas: !reset 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 2,        "resources": {},        "placement": {}      },      "scale": 2,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== counts.both-agree
+services: {a: {image: sample, scale: 1, deploy: {mode: replicated, replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== counts.both-differ
+services: {a: {image: sample, scale: 3, deploy: {replicas: 2}}}
+--- refused
+=== counts.zero-scale
+services: {a: {image: sample, scale: 0}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 0,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== counts.zero-replicas
+services: {a: {image: sample, deploy: {replicas: 0}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 0,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.scale.start
+services: {base: {image: sample, scale: 2}, a: {extends: base}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 2,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "scale": 2,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.scale.deploy-alone
+services: {base: {image: sample, scale: 2}, a: {extends: base, deploy: {mode: replicated, replicas: 1}}}
+--- refused
+=== extends.scale.both-counts
+services: {base: {image: sample, scale: 2}, a: {extends: base, scale: 1, deploy: {mode: replicated, replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "scale": 2,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.scale.scale-alone
+services: {base: {image: sample, scale: 2}, a: {extends: base, scale: 1}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "scale": 2,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.replicas.start
+services: {base: {image: sample, deploy: {replicas: 2}}, a: {extends: base}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 2,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "deploy": {        "replicas": 2,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.replicas.scale-alone
+services: {base: {image: sample, deploy: {replicas: 2}}, a: {extends: base, scale: 1}}
+--- refused
+=== extends.replicas.scale-and-mode
+services: {base: {image: sample, deploy: {replicas: 2}}, a: {extends: base, deploy: {mode: replicated}, scale: 1}}
+--- refused
+=== extends.replicas.deploy-alone
+services: {base: {image: sample, deploy: {replicas: 2}}, a: {extends: base, deploy: {mode: replicated, replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "deploy": {        "replicas": 2,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.replicas.both-counts
+services: {base: {image: sample, deploy: {replicas: 2}}, a: {extends: base, scale: 1, deploy: {mode: replicated, replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "deploy": {        "replicas": 2,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.global.start
+services: {base: {image: sample, deploy: {mode: global}}, a: {extends: base, deploy: {replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "global",        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "deploy": {        "mode": "global",        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.global.both-counts
+services: {base: {image: sample, deploy: {mode: global}}, a: {extends: base, scale: 1, deploy: {mode: replicated, replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "deploy": {        "mode": "global",        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.zero.scale-alone
+services: {base: {image: sample, scale: 2}, a: {extends: base, scale: 0}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 0,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "scale": 2,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.zero.both-counts
+services: {base: {image: sample, scale: 2}, a: {extends: base, scale: 0, deploy: {mode: replicated, replicas: 0}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 0,        "resources": {},        "placement": {}      },      "scale": 0,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "scale": 2,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.zero.against-replicas
+services: {base: {image: sample, deploy: {replicas: 2}}, a: {extends: base, scale: 0}}
+--- refused
+=== extends.reset.scale-reset
+services: {base: {image: sample, scale: 2}, a: {extends: base, scale: !reset 1, deploy: {mode: replicated, replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "scale": 2,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.reset.scale-reset-alone
+services: {base: {image: sample, scale: 2}, a: {extends: base, scale: !reset 1}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "scale": 2,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.override.deploy
+services: {base: {image: sample, deploy: {replicas: 2, mode: global}}, a: {extends: base, deploy: !override {replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "deploy": {        "mode": "global",        "replicas": 2,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.zero.against-replicas-both-counts
+services: {base: {image: sample, deploy: {replicas: 2}}, a: {extends: base, scale: 0, deploy: {mode: replicated, replicas: 0}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 0,        "resources": {},        "placement": {}      },      "scale": 0,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "deploy": {        "replicas": 2,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.override.deploy-both-counts
+services: {base: {image: sample, deploy: {replicas: 2, mode: global}}, a: {extends: base, scale: 1, deploy: !override {replicas: 1, mode: replicated}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "deploy": {        "mode": "global",        "replicas": 2,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.merge.scale-reset-over-merged
+services: {base: {image: sample, deploy: {replicas: 2}}, a: {extends: base, <<: {scale: 1}, scale: !reset 5, deploy: {mode: replicated}}}
+--- refused
+=== extends.merge.expose-reset-over-merged
+services: {base: {image: sample, expose: [80]}, a: {extends: base, <<: {expose: [83]}, expose: !reset [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "83"      ]    },    "base": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "80"      ]    }  }}
+=== twice.reset-merged-from-inside-override
+x-x: !override {d: &d {scale: !reset 3}}
+services: {a: {image: sample, <<: *d }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-x": {    "d": {}  }}
+=== include.count.scale-in-included
+include: [o.yaml]
+services: {a: {image: sample, expose: [80]}}
++++ o.yaml
+services: {a: {image: sample, scale: 3, expose: [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81",        "80"      ]    }  }}
+=== include.count.replicas-in-included
+include: [o.yaml]
+services: {a: {image: sample}}
++++ o.yaml
+services: {a: {image: sample, deploy: {replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== include.count.one-stated
+include: [o.yaml]
+services: {a: {image: sample, deploy: {mode: replicated, replicas: 1}}}
++++ o.yaml
+services: {a: {image: sample, scale: 3}}
+--- refused
+=== include.count.all-stated
+include: [o.yaml]
+services: {a: {image: sample, scale: 1, deploy: {mode: replicated, replicas: 1}}}
++++ o.yaml
+services: {a: {image: sample, scale: 3}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== include.count.all-stated-over-global
+include: [o.yaml]
+services: {a: {image: sample, scale: 1, deploy: {mode: replicated, replicas: 1}}}
++++ o.yaml
+services: {a: {image: sample, deploy: {mode: global, replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== include.absent.start
+include: [o.yaml]
+services: {b: {image: sample}}
++++ o.yaml
+services: {a: {image: sample, deploy: {replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "b": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== include.absent.scale-alone
+include: [o.yaml]
+services: {b: {image: sample}, a: {scale: 1}}
++++ o.yaml
+services: {a: {image: sample, deploy: {replicas: 3}}}
+--- refused
+=== include.absent.all-stated
+include: [o.yaml]
+services: {b: {image: sample}, a: {scale: 1, deploy: {mode: replicated, replicas: 1}}}
++++ o.yaml
+services: {a: {image: sample, deploy: {replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "b": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== include.ports.other-file
+include: [o.yaml]
+services: {a: {image: sample, expose: [80]}, b: {image: sample, expose: [90]}}
++++ o.yaml
+services: {a: {image: sample, expose: [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81",        "80"      ]    },    "b": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "90"      ]    }  }}
+=== profile.extends.one-count :: a
+services: {b: {image: sample, scale: 3}, a: {image: sample, profiles: [p], extends: b, deploy: {mode: replicated, replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "profiles": [        "p"      ],      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== profile.extends.zero :: a
+services: {b: {image: sample, scale: 3}, a: {image: sample, profiles: [p], extends: b, deploy: {mode: replicated, replicas: 0}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "profiles": [        "p"      ],      "deploy": {        "mode": "replicated",        "replicas": 0,        "resources": {},        "placement": {}      },      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== profile.extends.base-profile :: a
+services: {b: {image: sample, scale: 3, profiles: [p]}, a: {image: sample, extends: b, deploy: {mode: replicated, replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "profiles": [        "p"      ],      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== profile.extends.all-stated :: a
+services: {b: {image: sample, scale: 3}, a: {image: sample, profiles: [p], extends: b, scale: 1, deploy: {mode: replicated, replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "profiles": [        "p"      ],      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== profile.extends.scale-stated :: a
+services: {b: {image: sample, deploy: {replicas: 3}}, a: {image: sample, profiles: [p], extends: b, scale: 1, deploy: {mode: replicated}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "profiles": [        "p"      ],      "deploy": {        "mode": "replicated",        "replicas": 3,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== profile.include.one-count :: a
+include: [o.yaml]
+services: {a: {image: sample, profiles: [p], deploy: {mode: replicated, replicas: 1}}}
++++ o.yaml
+services: {a: {image: sample, scale: 3}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "profiles": [        "p"      ],      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== profile.plain.one-count :: a
+services: {a: {image: sample, profiles: [p], deploy: {mode: replicated, replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "profiles": [        "p"      ],      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== override.scalar.extends-null
+services: {"null": {image: sample, scale: 3}, a: {image: sample, extends: !override null}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "null": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== override.scalar.extends-null-alias
+x-n: &n !override null
+services: {"null": {image: sample, scale: 3}, a: {image: sample, extends: *n }}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "null": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  },  "x-n": "null"}
+=== override.scalar.extends-tilde
+services: {"~": {image: sample, scale: 3}, a: {image: sample, extends: !override ~}}
+--- refused
+=== override.scalar.scale-number
+services: {a: {image: sample, scale: !override 3}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== override.scalar.scale-quoted
+services: {a: {image: sample, scale: !override "3"}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== override.scalar.scale-null
+services: {a: {image: sample, scale: !override null}}
+--- refused
+=== override.scalar.replicas-null
+services: {a: {image: sample, deploy: {replicas: !override null}}}
+--- refused
+=== override.scalar.mode-global
+services: {a: {image: sample, deploy: {mode: !override global, replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "global",        "replicas": 1,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== override.scalar.environment
+services: {a: {image: sample, environment: {A: !override null, B: !override true, C: !override 1.0, D: !override ~, E: !override , F: null}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "environment": {        "A": "null",        "B": "true",        "C": "1.0",        "D": "~",        "E": "",        "F": null      },      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== override.scalar.image-null
+services: {a: {image: !override null}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "null",      "networks": {        "default": null      }    }  }}
+=== override.scalar.expose-item
+services: {a: {image: sample, expose: [!override 80, 90]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "80",        "90"      ]    }  }}
+=== override.scalar.expose-null-item
+services: {a: {image: sample, expose: [!override null, 80]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "null",        "80"      ]    }  }}
+=== override.scalar.ports-item
+services: {a: {image: sample, ports: [!override "8080:80"]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "ports": [        {          "mode": "ingress",          "target": 80,          "published": "8080",          "protocol": "tcp"        }      ]    }  }}
+=== override.scalar.deploy-null
+services: {a: {image: sample, deploy: !override null}}
+--- refused
+=== include.count.scale-in-included-all-stated
+include: [o.yaml]
+services: {a: {image: sample, expose: [80], scale: 1, deploy: {replicas: 1, mode: replicated}}}
++++ o.yaml
+services: {a: {image: sample, scale: 3, expose: [81]}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      },      "expose": [        "81",        "80"      ]    }  }}
+=== include.count.replicas-in-included-all-stated
+include: [o.yaml]
+services: {a: {image: sample, scale: 1, deploy: {replicas: 1, mode: replicated}}}
++++ o.yaml
+services: {a: {image: sample, deploy: {replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== profile.include.all-stated :: a
+include: [o.yaml]
+services: {a: {image: sample, profiles: [p], scale: 1, deploy: {mode: replicated, replicas: 1}}}
++++ o.yaml
+services: {a: {image: sample, scale: 3}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "profiles": [        "p"      ],      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== profile.extends.zero-all-stated :: a
+services: {b: {image: sample, scale: 3}, a: {image: sample, profiles: [p], extends: b, scale: 0, deploy: {mode: replicated, replicas: 0}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "profiles": [        "p"      ],      "deploy": {        "mode": "replicated",        "replicas": 0,        "resources": {},        "placement": {}      },      "scale": 0,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== profile.extends.base-profile-all-stated :: a
+services: {b: {image: sample, scale: 3, profiles: [p]}, a: {image: sample, extends: b, scale: 1, deploy: {mode: replicated, replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "profiles": [        "p"      ],      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.merge.scale-merged-under-reset
+services: {base: {image: sample, scale: 2}, a: {image: sample, extends: base, <<: {scale: 1}, scale: !reset 5, deploy: {mode: replicated, replicas: 1}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "base": {      "scale": 2,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== profile.count.replicas-against-scale :: a
+services: {b: {image: sample, scale: 1}, a: {image: sample, profiles: [p], extends: b, deploy: {replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "profiles": [        "p"      ],      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== profile.count.replicas-against-included-scale :: a
+include: [o.yaml]
+services: {a: {image: sample, profiles: [p], deploy: {replicas: 3}}}
++++ o.yaml
+services: {a: {image: sample, scale: 1}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "profiles": [        "p"      ],      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== extends.count.both-above-one
+services: {b: {image: sample, scale: 1}, a: {image: sample, extends: b, scale: 3, deploy: {replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    },    "b": {      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== profile.variable.scale-one-beside-replicas :: a
+services: {a: {image: sample, profiles: [p], scale: '${SAMPLE_COUNT_NOT_SET:-1}', deploy: {mode: replicated, replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "profiles": [        "p"      ],      "deploy": {        "mode": "replicated",        "replicas": 3,        "resources": {},        "placement": {}      },      "scale": 1,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== profile.variable.scale-four-beside-replicas :: a
+services: {a: {image: sample, profiles: [p], scale: '${SAMPLE_COUNT_NOT_SET:-4}', deploy: {mode: replicated, replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "profiles": [        "p"      ],      "deploy": {        "mode": "replicated",        "replicas": 3,        "resources": {},        "placement": {}      },      "scale": 4,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== profile.variable.replicas-beside-scale :: a
+services: {a: {image: sample, profiles: [p], scale: 3, deploy: {mode: replicated, replicas: '${SAMPLE_COUNT_NOT_SET:-1}'}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "profiles": [        "p"      ],      "deploy": {        "mode": "replicated",        "replicas": 1,        "resources": {},        "placement": {}      },      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== variable.scale-equal-to-replicas
+services: {a: {image: sample, scale: '${SAMPLE_COUNT_NOT_SET:-3}', deploy: {mode: replicated, replicas: 3}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "mode": "replicated",        "replicas": 3,        "resources": {},        "placement": {}      },      "scale": 3,      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== variable.replicas-alone
+services: {a: {image: sample, deploy: {replicas: '${SAMPLE_COUNT_NOT_SET:-3}'}}}
+--- read
+{  "name": "sample",  "networks": {    "default": {      "name": "sample_default",      "ipam": {}    }  },  "services": {    "a": {      "deploy": {        "replicas": 3,        "resources": {},        "placement": {}      },      "command": null,      "entrypoint": null,      "image": "sample",      "networks": {        "default": null      }    }  }}
+=== variable.scale-differs-from-replicas
+services: {a: {image: sample, scale: '${SAMPLE_COUNT_NOT_SET:-1}', deploy: {mode: replicated, replicas: 3}}}
+--- refused

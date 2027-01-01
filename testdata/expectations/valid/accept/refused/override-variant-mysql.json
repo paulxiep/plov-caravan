@@ -1,0 +1,15 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [],
+      "rules_without_source": null,
+      "refusals": [
+        {"code": "target.resource-property", "pointer": "/targets/local/composition/db/variant", "severity": "error", "target": "local"}
+      ],
+      "refusals_without_source": null
+    }
+  ]
+}

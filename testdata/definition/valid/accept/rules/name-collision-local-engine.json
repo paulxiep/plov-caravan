@@ -1,0 +1,8 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {"language": "rust"}},
+  "seams": {"Redis": {}},
+  "targets": {"local": {"runtime": "docker-compose", "seams": {"Redis": "container"}}},
+  "resources": {"sessions": {"type": "cache"}}
+}

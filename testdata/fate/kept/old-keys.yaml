@@ -1,0 +1,33 @@
+name: shop
+default_target: local
+output_dir: out
+entries:
+  api:
+    path: services/api
+    triggers:
+      - http: {port: 8080}
+      - queue: {from: jobs}
+      - cron: {schedule: "0 4 * * *", path: /tick}
+    uses: [jobs, db, files, hits, index, pairs, api_key]
+seams:
+  Search: {service_name: search}
+resources:
+  jobs: {type: queue, composition: oss-local}
+  db: {type: db.sql, database: shop}
+  files: {type: bucket}
+  hits: {type: cache}
+  index: {type: search}
+  pairs: {type: kv}
+secrets:
+  api_key: {from: env, name: API_KEY}
+targets:
+  local:
+    runtime: docker-compose
+    default_composition: oss-local
+    region: us-east-1
+    creds_passthrough: false
+    entries: {api: container}
+    seams: {Search: inproc}
+    composition:
+      jobs: oss-local
+      db: {mode: oss-local}

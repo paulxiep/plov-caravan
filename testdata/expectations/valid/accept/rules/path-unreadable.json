@@ -1,0 +1,15 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-api-only.yaml",
+      "source": "none",
+      "reads": [".", "notes.txt"],
+      "rules": [
+        {"code": "source.path-unreadable", "pointer": "/entries/api/path", "severity": "error", "target": null}
+      ],
+      "rules_without_source": [],
+      "refusals": [],
+      "refusals_without_source": null
+    }
+  ]
+}

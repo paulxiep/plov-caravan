@@ -1,0 +1,72 @@
+2:20 compose.syntax "/services/short/ports/0"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+2:23 compose.syntax "/services/short/ports/1"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+2:30 compose.syntax "/services/short/ports/2"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+2:35 compose.syntax "/services/short/ports/3"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+2:40 compose.syntax "/services/short/ports/4"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+2:46 compose.syntax "/services/short/ports/5"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+2:52 compose.syntax "/services/short/ports/6"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+2:58 compose.syntax "/services/short/ports/7"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+2:62 compose.syntax "/services/short/ports/8"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+2:71 compose.syntax "/services/short/ports/9"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+2:82 compose.syntax "/services/short/ports/10"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+2:91 compose.syntax "/services/short/ports/11"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+2:96 compose.syntax "/services/short/ports/12"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+2:104 compose.syntax "/services/short/ports/13"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+2:119 compose.syntax "/services/short/ports/14"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+3:19 compose.syntax "/services/long/ports/0"
+  the port here states no container port
+  hint: a port written as a map has its container port under the key target
+3:40 compose.syntax "/services/long/ports/1/target"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+3:59 compose.syntax "/services/long/ports/2"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+3:86 compose.syntax "/services/long/ports/3"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+3:118 compose.syntax "/services/long/ports/4/protocol"
+  what stands here is not a text
+  hint: this place takes a text, and one that looks like a number, a date, true or false is in quotes
+4:22 compose.syntax "/services/expose/expose/0"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+4:33 compose.syntax "/services/expose/expose/1"
+  what stands here is not a container port
+  hint: a container port is a number from 1 to 65535 in decimal digits with no zero before them, or in the short form a range such as 3000-3005, and its protocol is tcp, udp or sctp
+5:17 compose.syntax "/services/not_a_list/ports"
+  what stands here is not a list
+  hint: this place takes a list
+5:28 compose.syntax "/services/not_a_list/expose"
+  what stands here is not a list
+  hint: this place takes a list

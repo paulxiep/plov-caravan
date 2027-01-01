@@ -1,0 +1,16 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [],
+      "rules_without_source": null,
+      "refusals": [
+        {"code": "target.resource-property", "pointer": "/resources/jobs/retention", "severity": "error", "target": "local"},
+        {"code": "target.resource-property", "pointer": "/resources/jobs/max_message_bytes", "severity": "error", "target": "local"}
+      ],
+      "refusals_without_source": null
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+name: s
+entries:
+  api: {path: a, uses: [p]}
+secrets:
+  p: {from: env, name: P}
+resources:
+  b00: {type: bucket, settings: {bucket: B00_B, endpoint: B00_E, region: B00_R, access_key_id: P, secret_access_key: B00_S}}
+  b01: {type: bucket, settings: {bucket: B01_B, endpoint: B01_E, region: B01_R, access_key_id: P, secret_access_key: B01_S}}
+  b02: {type: bucket, settings: {bucket: B02_B, endpoint: B02_E, region: B02_R, access_key_id: P, secret_access_key: B02_S}}
+  b03: {type: bucket, settings: {bucket: B03_B, endpoint: B03_E, region: B03_R, access_key_id: P, secret_access_key: B03_S}}
+  b04: {type: bucket, settings: {bucket: B04_B, endpoint: B04_E, region: B04_R, access_key_id: P, secret_access_key: B04_S}}
+seams:
+  W: {impl: x, path: a, uses: [b00, b01, b02, b03, b04]}
+targets:
+  dev:
+    runtime: docker-compose
+    entries: {api: container}
+    default_composition: by-id

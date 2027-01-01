@@ -1,0 +1,11 @@
+{
+  "hexadecimal": 31,
+  "octal": 15,
+  "binary": 5,
+  "negative": -31,
+  "underscores": 1000,
+  "plus": 5,
+  "no_whole_part": 0.5,
+  "no_fraction": -1.0,
+  "zeros_before_a_point": 7.5
+}

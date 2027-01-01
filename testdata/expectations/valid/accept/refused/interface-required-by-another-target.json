@@ -1,0 +1,17 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-three-services.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "definition.language-no-sdk", "pointer": "/entries/processing/language", "severity": "warning", "target": null}
+      ],
+      "rules_without_source": null,
+      "refusals": [
+        {"code": "target.caller-no-sdk", "pointer": "/targets/staging/seams/Billing", "severity": "error", "target": "staging"}
+      ],
+      "refusals_without_source": null
+    }
+  ]
+}

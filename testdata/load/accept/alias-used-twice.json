@@ -1,0 +1,5 @@
+{
+  "uses": ["orders", "files"],
+  "web": ["orders", "files"],
+  "worker": ["orders", "files"]
+}

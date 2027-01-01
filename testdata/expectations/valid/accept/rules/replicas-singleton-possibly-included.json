@@ -1,0 +1,15 @@
+{
+  "contexts": [
+    {
+      "compose": "rules-include.yaml",
+      "source": "no-manifest",
+      "reads": [],
+      "rules": [
+        {"code": "compose.replicas", "pointer": "/entries/jobs/singleton", "severity": "error", "target": "local"}
+      ],
+      "rules_without_source": null,
+      "refusals": [],
+      "refusals_without_source": null
+    }
+  ]
+}

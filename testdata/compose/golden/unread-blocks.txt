@@ -1,0 +1,11 @@
+service "api" 13:3
+  key image 14:5
+  key healthcheck 15:5
+  key x-notes 16:5
+  key depends_on 17:5
+  key deploy 18:5
+  key build 19:5
+  image "shop" literal true 14:5
+  build map 19:5
+    context "." literal true 19:14
+  replicas one 1 - 18:39

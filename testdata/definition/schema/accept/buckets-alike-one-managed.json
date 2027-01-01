@@ -1,0 +1,7 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {"api": {}},
+  "resources": {"invoice-blobs": {"type": "bucket"}, "invoice_blobs": {"type": "bucket", "composition": "cloud-managed"}},
+  "targets": {"local": {"runtime": "docker-compose"}}
+}

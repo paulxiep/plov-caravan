@@ -1,0 +1,5 @@
+name: shop
+entries:
+  api:
+    triggers:
+      - http: {port: 8080, timeout: 5}

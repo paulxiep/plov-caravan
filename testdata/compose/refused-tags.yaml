@@ -1,0 +1,10 @@
+services:
+  api:
+    image: !!str shop
+    ports: [!!str 80, ! 81]
+    environment:
+      LEVEL: !vault abc
+      !!str REGION: eu
+    build: { args: [!vault A=1] }
+  worker: !service { image: shop }
+include: !other [a.yaml]

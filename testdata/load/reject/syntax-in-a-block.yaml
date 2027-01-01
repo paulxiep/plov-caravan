@@ -1,0 +1,5 @@
+name: shop
+resources:
+  jobs: { type: queue }
+  mail: { type: queue }
+  - files

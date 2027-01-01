@@ -1,0 +1,4 @@
+# One notice for each entry at the seam's path.
+fate.dropped	/seams/Search/path
+fate.default-changed	/targets/local
+fate.default-changed	/targets/local

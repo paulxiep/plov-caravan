@@ -1,0 +1,7 @@
+name: shop
+entries:
+  api:
+    uses: [first, second]
+resources:
+  first: {type: kv}
+  second: {type: kv}

@@ -1,0 +1,5 @@
+# The model was the only managed resource. Without it the target passes credentials for
+# nothing, and is refused until the author says what it is for.
+# remains definition.passthrough-invalid /targets/local/creds_passthrough
+fate.not-carried	/resources/model/type
+fate.dropped	/targets/local/aws_profile

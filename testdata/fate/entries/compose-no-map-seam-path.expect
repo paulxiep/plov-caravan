@@ -1,0 +1,3 @@
+# The seam's path is dropped, and the entry at that path gains the wagon settings.
+fate.dropped	/seams/Search/path
+fate.default-changed	/targets/local

@@ -1,0 +1,6 @@
+{
+  "strings": ["yes", "no", "on", "off", "0.1.0", "12:30", "2026-12-25", "010", "1e400", "2026-13-45"],
+  "booleans": [true, false, true],
+  "nulls": [null, null],
+  "on": "a key that is a string"
+}

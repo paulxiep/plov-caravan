@@ -1,0 +1,5 @@
+services:
+  api: { image: shop }
+---
+services:
+  api: { ports: ["8080:80"] }

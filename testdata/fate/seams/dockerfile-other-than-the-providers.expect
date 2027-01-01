@@ -1,0 +1,3 @@
+# The entry's own dockerfile moves as well.
+fate.moved	/entries/api/dockerfile
+fate.dropped	/seams/Search/dockerfile

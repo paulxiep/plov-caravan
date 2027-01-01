@@ -1,0 +1,11 @@
+name: shop
+entries:
+  api:
+    uses: [photos, orders]
+resources:
+  photos: {type: bucket}
+  orders: {type: db.sql, database: orders, composition: cloud-managed}
+targets:
+  local:
+    runtime: docker-compose
+    entries: {api: container}

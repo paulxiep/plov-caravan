@@ -1,0 +1,9 @@
+services:
+  silent:
+    image: example/silent:1
+  several:
+    image: example/several:1
+    expose: ["80", "81"]
+  variable:
+    image: example/variable:1
+    ports: ["8000:${PORT}"]

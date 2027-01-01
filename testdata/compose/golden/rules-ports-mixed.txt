@@ -1,0 +1,10 @@
+service "mixed" 2:3
+  key image 3:5
+  key expose 4:5
+  key ports 5:5
+  image "example/mixed:1" literal true 3:5
+  port not settled from ports 5:13
+  port 80-80/tcp from expose 4:14
+  port 81-81/tcp from expose 4:20
+    only 0 false, open true variable
+  replicas not stated 0 - 2:3

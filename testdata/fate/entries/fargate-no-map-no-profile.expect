@@ -1,0 +1,4 @@
+# Two notices at the target: the missing map and the missing profile.
+fate.default-changed	/targets/prod
+fate.default-changed	/targets/prod
+fate.value-renamed	/targets/prod/runtime

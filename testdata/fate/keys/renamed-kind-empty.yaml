@@ -1,0 +1,3 @@
+name: shop
+resources:
+  jobs: {type: queue, kind: ""}

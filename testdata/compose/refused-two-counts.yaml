@@ -1,0 +1,6 @@
+# Everything here is well-formed but for the two numbers.
+services:
+  api:
+    image: shop
+    scale: 2
+    deploy: { replicas: 3 }

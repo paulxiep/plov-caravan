@@ -1,0 +1,2 @@
+# "database" is text, so the number that is there cannot be kept: what "dbname" says is offered.
+fate.renamed	/resources/db/dbname

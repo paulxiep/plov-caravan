@@ -1,0 +1,4 @@
+name: shop
+resources:
+  first: &queue {type: queue, note: x}
+  second: *queue

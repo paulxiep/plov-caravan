@@ -1,0 +1,8 @@
+name: shop
+entries:
+  api:
+    triggers:
+      - {<<: {queue: {from: jobs}}, http: {port: 8080}}
+    uses: [jobs]
+resources:
+  jobs: {type: queue}

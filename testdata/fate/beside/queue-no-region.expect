@@ -1,0 +1,3 @@
+# The target states no region, so the entry is given none. The second one is about the access keys.
+fate.default-changed	/targets/local
+fate.default-changed	/targets/local

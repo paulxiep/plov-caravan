@@ -1,0 +1,16 @@
+{
+	"caravan": "0.1",
+	"name": "shop",
+	"entries": {
+		"ключ": {"path": "ü", "😀": 1, "last": true},
+		"web": {"path": "./web", "uses": ["orders", {"resource": "orders", "access": "read"}]}
+	},
+	"resources": {
+		"orders": {"type": "queue", "batch": 1.0},
+		"copy": {"type": "queue", "batch": 1.0},
+		"merged": {"type": "queue", "batch": 1.0, "label": "shop"},
+		"a/b~c": null,
+		"empty": {},
+		"none": []
+	}
+}

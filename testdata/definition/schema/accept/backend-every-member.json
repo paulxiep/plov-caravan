@@ -1,0 +1,19 @@
+{
+  "caravan": "0.1",
+  "name": "shop",
+  "entries": {
+    "api": {}
+  },
+  "targets": {
+    "cloud": {
+      "runtime": "aws",
+      "region": "eu-west-1",
+      "backend": {
+        "bucket": "shop-state",
+        "lock_table": "shop-locks",
+        "region": "eu-central-1",
+        "key": "shop/cloud.tfstate"
+      }
+    }
+  }
+}

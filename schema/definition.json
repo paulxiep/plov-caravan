@@ -1,0 +1,452 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://caravanserai.build/schema/definition.json",
+  "title": "Caravan definition, format build.caravanserai.definition 0.1",
+  "description": "The structure of a definition at version 0.1. A conforming reader also enforces the rules this schema cannot express: that every name refers to something declared, that entries, resources and secrets share one namespace, which members belong to which resource type, and which placements a target's runtime allows.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["caravan", "entries", "name", "targets"],
+  "properties": {
+    "caravan": {
+      "description": "The version of this format.",
+      "type": "string",
+      "const": "0.1"
+    },
+    "compose": {
+      "description": "The project's compose file. When absent, it is looked for beside the definition.",
+      "$ref": "#/$defs/path"
+    },
+    "default_target": {
+      "description": "The target used when none is named. When absent, it is the sole target.",
+      "$ref": "#/$defs/id"
+    },
+    "entries": {
+      "description": "The processes the backend runs, by id. At least one.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "patternProperties": { "^[a-z][a-z0-9_-]{0,62}$": { "$ref": "#/$defs/entry" } }
+    },
+    "name": {
+      "description": "The backend's name, which prefixes the names of what Caravan creates. An id of at most 40 characters.",
+      "type": "string",
+      "maxLength": 40,
+      "$ref": "#/$defs/id"
+    },
+    "output_dir": {
+      "description": "The directory the command line writes its artifacts to. When absent, it is caravan-out.",
+      "$ref": "#/$defs/path"
+    },
+    "resources": {
+      "description": "The databases, queues, buckets and other resources the entries use, by id.",
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^[a-z][a-z0-9_-]{0,62}$": { "$ref": "#/$defs/resource" } }
+    },
+    "seams": {
+      "description": "The wagons, by interface name.",
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^[A-Z][A-Za-z0-9]*$": { "$ref": "#/$defs/seam" } }
+    },
+    "secrets": {
+      "description": "The secrets the entries receive, by id.",
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^[a-z][a-z0-9_-]{0,62}$": { "$ref": "#/$defs/secret" } }
+    },
+    "targets": {
+      "description": "The places the backend runs in, by id. At least one.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "patternProperties": { "^[a-z][a-z0-9_-]{0,62}$": { "$ref": "#/$defs/target" } }
+    }
+  },
+  "$defs": {
+    "id": {
+      "description": "The name of an entry, a resource, a secret or a target: a lowercase letter, then lowercase letters, digits, underscores and hyphens, at most 63 characters.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+    },
+    "path": {
+      "description": "A path relative to the definition's directory, which is written \".\". It is not empty, separates its components with \"/\" only, and begins with neither \"/\" nor a drive letter.",
+      "type": "string",
+      "pattern": "^([A-Za-z]|([^/\\\\A-Za-z]|[A-Za-z][^:\\\\])[^\\\\]*)$"
+    },
+    "text": {
+      "description": "A text of at least one character, on a single line.",
+      "type": "string",
+      "pattern": "^[^\n\r]+$"
+    },
+    "setting": {
+      "description": "The name of a setting, as a process reads it from its environment.",
+      "type": "string",
+      "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
+    },
+    "composition": {
+      "description": "Whether a resource is a local engine or the cloud provider's managed service.",
+      "type": "string",
+      "enum": ["oss-local", "cloud-managed"]
+    },
+    "variant": {
+      "description": "The engine of a resource. Which ones are legal depends on the resource's type.",
+      "type": "string",
+      "enum": ["postgres", "mysql", "redis-streams", "rabbitmq", "minio", "redis", "opensearch"]
+    },
+    "entry": {
+      "description": "A process the backend runs.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "description": "The language the entry is written in, as a lowercase word. When absent, it is detected from the files in the entry's path.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9+#-]*$"
+        },
+        "path": {
+          "description": "The directory of the entry's code. Two entries with the same path share their code.",
+          "$ref": "#/$defs/path"
+        },
+        "singleton": {
+          "description": "Whether two instances of the entry must never run at once.",
+          "type": "boolean"
+        },
+        "triggers": {
+          "description": "What starts work in the entry.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/trigger" }
+        },
+        "uses": {
+          "description": "The resources and secrets the entry receives.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/use" }
+        }
+      }
+    },
+    "use": {
+      "description": "A resource or secret by its id, or a resource together with the access the entry needs.",
+      "oneOf": [
+        { "$ref": "#/$defs/id" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["access", "resource"],
+          "properties": {
+            "access": {
+              "description": "What the entry may do with the resource. Which values are legal depends on the resource's type.",
+              "type": "string",
+              "enum": ["read", "read-write", "producer", "consumer", "mount"]
+            },
+            "resource": {
+              "description": "The id of the resource.",
+              "$ref": "#/$defs/id"
+            }
+          }
+        }
+      ]
+    },
+    "trigger": {
+      "description": "One trigger: an object with exactly one of the members http, queue and cron.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["http"],
+          "properties": {
+            "http": {
+              "description": "The entry serves HTTP requests.",
+              "$ref": "#/$defs/httpTrigger"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["queue"],
+          "properties": {
+            "queue": {
+              "description": "The entry consumes a queue's messages.",
+              "$ref": "#/$defs/queueTrigger"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cron"],
+          "properties": {
+            "cron": {
+              "description": "The entry is called on a schedule.",
+              "$ref": "#/$defs/cronTrigger"
+            }
+          }
+        }
+      ]
+    },
+    "httpTrigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "port": {
+          "description": "The container port requests reach. When absent, it is the sole container port of the entry's compose service.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    },
+    "queueTrigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from"],
+      "properties": {
+        "batch": {
+          "description": "How many messages one delivery may hold. When absent, it is 1.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "from": {
+          "description": "The id of the queue.",
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "cronTrigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "schedule"],
+      "properties": {
+        "path": {
+          "description": "The URL path each call is posted to. It begins with \"/\".",
+          "type": "string",
+          "pattern": "^/"
+        },
+        "schedule": {
+          "description": "When to call, as a cron expression of five fields.",
+          "$ref": "#/$defs/text"
+        },
+        "timezone": {
+          "description": "The IANA name of the time zone the schedule is read in. When absent, it is UTC.",
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "seam": {
+      "description": "A wagon: an interface one entry implements and others call.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "callers": {
+          "description": "The ids of the entries that call the wagon. When absent, every entry may; an empty list means that none does.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "function_stage": {
+          "description": "The build stage of the provider's image used where the wagon is placed as a function.",
+          "$ref": "#/$defs/text"
+        },
+        "interface": {
+          "description": "The file that describes the interface.",
+          "$ref": "#/$defs/path"
+        },
+        "provider": {
+          "description": "The id of the entry that implements the wagon. When absent, it is the sole entry.",
+          "$ref": "#/$defs/id"
+        },
+        "service_name": {
+          "description": "The name the serving side is reached under, as a DNS label. When absent, it is the interface name in kebab case.",
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+        }
+      }
+    },
+    "resource": {
+      "description": "A resource the entries use. A volume states its size.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "composition": {
+          "description": "How the resource is provided. When absent, the target's default applies.",
+          "$ref": "#/$defs/composition"
+        },
+        "database": {
+          "description": "The name of a SQL database. When absent, it is the resource's id.",
+          "$ref": "#/$defs/text"
+        },
+        "extensions": {
+          "description": "The extensions a SQL database needs.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/text" }
+        },
+        "max_message_bytes": {
+          "description": "The largest message a queue takes, in bytes.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "public_read": {
+          "description": "Whether anyone may read a bucket's objects.",
+          "type": "boolean"
+        },
+        "retention": {
+          "description": "How long a queue keeps a message: a whole number and one of the units s, m, h and d.",
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(s|m|h|d)$"
+        },
+        "settings": {
+          "description": "The setting names the resource's connection details are delivered under, by detail.",
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": { "^[a-z][a-z0-9_]*$": { "$ref": "#/$defs/setting" } }
+        },
+        "size_gib": {
+          "description": "The size of a volume, in GiB. Required for a volume.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "type": {
+          "description": "What the resource is.",
+          "type": "string",
+          "enum": ["db.sql", "queue", "bucket", "cache", "kv", "search", "volume"]
+        },
+        "variant": {
+          "description": "The local engine. When absent, it is the first one of the resource's type.",
+          "$ref": "#/$defs/variant"
+        },
+        "version": {
+          "description": "The engine's major version.",
+          "$ref": "#/$defs/text"
+        }
+      },
+      "if": { "required": ["type"], "properties": { "type": { "const": "volume" } } },
+      "then": { "required": ["size_gib"], "properties": { "size_gib": true } }
+    },
+    "secret": {
+      "description": "A secret the entries receive. One kept in a store names the store's entry.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "Where the value comes from: the user's environment, or an existing entry of the cloud provider's secret store. When absent, it is env.",
+          "type": "string",
+          "enum": ["env", "store"]
+        },
+        "id": {
+          "description": "The existing entry of the store. Required when the value comes from one.",
+          "$ref": "#/$defs/text"
+        },
+        "name": {
+          "description": "The setting the entries receive the value under. When absent, it is the secret's id in upper snake case.",
+          "$ref": "#/$defs/setting"
+        }
+      },
+      "if": { "required": ["from"], "properties": { "from": { "const": "store" } } },
+      "then": { "required": ["id"], "properties": { "id": true } }
+    },
+    "target": {
+      "description": "A place the backend runs in.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runtime"],
+      "properties": {
+        "backend": {
+          "description": "Where the state of the created infrastructure is kept. When absent, it is a local file.",
+          "$ref": "#/$defs/backend"
+        },
+        "composition": {
+          "description": "How single resources are provided on this target, by resource id.",
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": { "^[a-z][a-z0-9_-]{0,62}$": { "$ref": "#/$defs/compositionOverride" } }
+        },
+        "creds_passthrough": {
+          "description": "Whether local containers receive the user's cloud credentials, so that they can use managed resources.",
+          "type": "boolean"
+        },
+        "default_composition": {
+          "description": "How resources are provided on this target unless they say otherwise. When absent, it is oss-local.",
+          "$ref": "#/$defs/composition"
+        },
+        "entries": {
+          "description": "Where each entry runs, by entry id. When absent, every entry is a container; when present, it lists every entry the target has.",
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": { "^[a-z][a-z0-9_-]{0,62}$": { "$ref": "#/$defs/entryPlacement" } }
+        },
+        "region": {
+          "description": "The cloud provider's region.",
+          "$ref": "#/$defs/text"
+        },
+        "runtime": {
+          "description": "The kind of target.",
+          "type": "string",
+          "enum": ["docker-compose", "aws"]
+        },
+        "seams": {
+          "description": "Where each wagon's serving side runs, by interface name. A wagon not listed runs in its callers' process.",
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": { "^[A-Z][A-Za-z0-9]*$": { "$ref": "#/$defs/seamPlacement" } }
+        }
+      }
+    },
+    "backend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bucket", "lock_table"],
+      "properties": {
+        "bucket": {
+          "description": "The bucket that holds the state.",
+          "$ref": "#/$defs/text"
+        },
+        "key": {
+          "description": "The state's key in the bucket. When absent, it is made of the backend's name and the target's.",
+          "$ref": "#/$defs/text"
+        },
+        "lock_table": {
+          "description": "The table that holds the lock on the state.",
+          "$ref": "#/$defs/text"
+        },
+        "region": {
+          "description": "The bucket's region. When absent, it is the target's.",
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "compositionOverride": {
+      "description": "How one resource is provided on one target: a composition, or an object with a composition, an engine or both.",
+      "oneOf": [
+        { "$ref": "#/$defs/composition" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "mode": {
+              "description": "How the resource is provided.",
+              "$ref": "#/$defs/composition"
+            },
+            "variant": {
+              "description": "The engine.",
+              "$ref": "#/$defs/variant"
+            }
+          }
+        }
+      ]
+    },
+    "entryPlacement": {
+      "description": "Where an entry runs: in a container Caravan starts, or in a process someone else runs.",
+      "type": "string",
+      "enum": ["container", "external"]
+    },
+    "seamPlacement": {
+      "description": "Where a wagon's serving side runs: in its callers' process, in a container or as a function Caravan starts, or in a process someone else runs.",
+      "type": "string",
+      "enum": ["inproc", "container", "function", "external"]
+    }
+  }
+}

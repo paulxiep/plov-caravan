@@ -1,0 +1,3 @@
+2:17 compose.syntax ""
+  the compose file is not well-formed YAML
+  hint: check the file from this place on, or a little before it: a quote or a bracket that is not closed is noticed only later

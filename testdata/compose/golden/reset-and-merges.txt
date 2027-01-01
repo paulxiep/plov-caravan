@@ -1,0 +1,38 @@
+service "reset_first" 5:3
+  key scale 1:19
+  key expose 1:29
+  port 83-83/tcp from expose 1:38 shared
+    only 83 true, open false -
+  replicas other 3 - 1:19 shared
+service "reset_last" 6:3
+  key expose 6:46
+  key scale 1:19
+  port 81-81/tcp from expose 6:55
+    only 81 true, open false -
+  replicas other 3 - 1:19 shared
+service "merged_reset" 7:3
+  key image 2:55
+  image "gone" literal true 2:55 shared
+  replicas not stated 0 - 7:3
+service "merged_reset_under_own" 8:3
+  key scale 8:40
+  key image 2:55
+  image "gone" literal true 2:55 shared
+  replicas one 1 - 8:40
+service "list" 9:3
+  key image 2:55
+  key scale 3:15
+  image "gone" literal true 2:55 shared
+  replicas other 2 - 3:15 shared
+service "deploy_inside" 10:3
+  key deploy 10:20
+  replicas other 3 - 10:36 shared
+service "environment" 11:3
+  key environment 11:18
+  environment "A" literal  text 11:39
+  environment "B" literal  text 11:50
+  replicas not stated 0 - 11:3
+service "web" 12:9 name shared
+  key image 12:16
+  image "merged" literal true 12:16 shared
+  replicas not stated 0 - 12:9

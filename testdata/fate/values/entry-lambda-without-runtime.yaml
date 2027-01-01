@@ -1,0 +1,6 @@
+name: shop
+entries:
+  api: {}
+targets:
+  local:
+    entries: {api: lambda}

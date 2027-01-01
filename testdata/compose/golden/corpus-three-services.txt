@@ -1,0 +1,21 @@
+service "api" 2:3
+  key image 3:5
+  key expose 4:5
+  image "example/api:1" literal true 3:5
+  port 8080-8080/tcp from expose 5:9
+    only 8080 true, open false -
+  replicas not stated 0 - 2:3
+service "worker" 6:3
+  key image 7:5
+  key expose 8:5
+  image "example/worker:1" literal true 7:5
+  port 1-1/tcp from expose 9:9
+    only 1 true, open false -
+  replicas not stated 0 - 6:3
+service "processing" 10:3
+  key image 11:5
+  key expose 12:5
+  image "example/processing:1" literal true 11:5
+  port 65535-65535/tcp from expose 13:9
+    only 65535 true, open false -
+  replicas not stated 0 - 10:3

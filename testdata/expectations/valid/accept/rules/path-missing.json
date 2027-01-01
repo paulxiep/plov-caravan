@@ -1,0 +1,15 @@
+{
+  "contexts": [
+    {
+      "compose": "corpus-api-only.yaml",
+      "source": "no-manifest",
+      "reads": [".", "nowhere"],
+      "rules": [
+        {"code": "source.path-missing", "pointer": "/entries/api/path", "severity": "error", "target": null}
+      ],
+      "rules_without_source": [],
+      "refusals": [],
+      "refusals_without_source": null
+    }
+  ]
+}

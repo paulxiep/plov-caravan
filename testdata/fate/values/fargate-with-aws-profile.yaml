@@ -1,0 +1,10 @@
+name: shop
+entries:
+  api: {}
+targets:
+  prod:
+    runtime: fargate
+    aws_profile: dev
+    region: us-east-1
+    backend: {bucket: state, lock_table: locks}
+    entries: {api: container}

@@ -1,0 +1,8 @@
+name: shop
+resources:
+  hits: {type: cache}
+targets:
+  local:
+    runtime: docker-compose
+    composition:
+      hits: {mode: by-id, variant: redis}
